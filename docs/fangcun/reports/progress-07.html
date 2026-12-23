@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>方寸设计套件 · 开发进度报告（第 7 轮）</title>
+<style>
+  :root{--indigo:#261CE5;--indigo2:#0D09AD;--indigo3:#00026A;--orange:#FD8601;
+    --bg:#F4F5FB;--card:#fff;--text:#1B1E3C;--muted:#6B7093;--line:#E3E5F3;
+    --ok:#0E9F6E;--warn:#D97706;--todo:#9AA0C3;--purple:#7B2CBF;}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif;line-height:1.6}
+  header{background:linear-gradient(135deg,var(--indigo),var(--indigo2) 55%,var(--indigo3));color:#fff;padding:28px 32px}
+  header .row{display:flex;align-items:center;gap:18px}
+  header img{width:64px;height:64px;border-radius:14px;background:#fff;padding:6px}
+  header h1{margin:0;font-size:26px} header p{margin:4px 0 0;opacity:.9}
+  .tag{display:inline-block;background:var(--orange);color:#fff;border-radius:999px;padding:2px 12px;font-size:13px;margin-left:10px;vertical-align:middle}
+  main{max-width:1120px;margin:0 auto;padding:24px 20px 60px}
+  section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin-bottom:18px}
+  h2{margin:0 0 12px;font-size:19px;display:flex;align-items:center;gap:8px}
+  h2::before{content:"";width:6px;height:20px;border-radius:3px;background:var(--orange)}
+  h3{margin:16px 0 8px;font-size:15px;color:var(--indigo2)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+  .grid4{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+  @media(max-width:760px){.grid4{grid-template-columns:1fr}}
+  .kpi{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:#FAFBFF}
+  .kpi .n{font-size:26px;font-weight:700;color:var(--indigo)} .kpi .l{color:var(--muted);font-size:13px}
+  .bar{height:12px;border-radius:999px;background:#ECEEFA;overflow:hidden;margin:8px 0 4px}
+  .bar>i{display:block;height:100%;background:linear-gradient(90deg,var(--indigo),var(--orange))}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:600;background:#FAFBFF}
+  code{background:#F1F2FB;border-radius:5px;padding:1px 6px;font-family:Consolas,monospace;font-size:13px}
+  .st{display:inline-block;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:600}
+  .st.done{background:#E6F6EF;color:var(--ok)} .st.doing{background:#FEF3C7;color:var(--warn)}
+  .st.todo{background:#EEF0FA;color:var(--todo)} .st.merge{background:#F1E8FF;color:var(--purple)}
+  figure{margin:12px 0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
+  figure img{width:100%;display:block}
+  figure figcaption{padding:10px 14px;font-size:13px;color:var(--muted);background:#FAFBFF}
+  .note{border-left:4px solid var(--orange);background:#FFF8EF;padding:10px 14px;border-radius:8px;font-size:14px}
+  .note.ok{border-left-color:var(--ok);background:#F1FBF6}
+  ul{margin:6px 0 0 20px;padding:0} li{margin:4px 0}
+  .pill-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .pill{border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--muted)}
+  .pill.on{border-color:var(--indigo);color:var(--indigo);background:#F1F0FE}
+  .flow{background:#FAFBFF;border:1px solid var(--line);border-radius:10px;padding:14px;font-size:13px;
+    font-family:Consolas,monospace;color:var(--indigo2);line-height:2;overflow-x:auto}
+  footer{text-align:center;color:var(--muted);font-size:12px;margin-top:24px}
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <img src="img/app-icon-256.png" alt="方寸图标" />
+    <div>
+      <h1>方寸设计套件 · 开发进度报告<span class="tag">第 7 轮</span></h1>
+      <p>方寸之间，创意无限。｜本轮：B02 字号与颜色（PR #19）与编译修复（PR #20）｜2026-12-23</p>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section>
+    <h2>一、总体进度</h2>
+    <div class="grid">
+      <div class="kpi"><div class="n">6 / 130</div><div class="l">已 DONE（A01–A06）</div></div>
+      <div class="kpi"><div class="n">+6 项</div><div class="l">已实现合入待 CI 确认（A07–A10、B01、B02）</div></div>
+      <div class="kpi"><div class="n">2 个 PR</div><div class="l">本轮合并（#19 B02、#20 编译修复）</div></div>
+      <div class="kpi"><div class="n">37 项</div><div class="l">累计本轮新增测试（含 B02 4 项）</div></div>
+    </div>
+    <div class="bar"><i style="width:9.2%"></i></div>
+    <div style="color:var(--muted);font-size:13px">任务表 DONE 6/130（4.6%）；含 6 项 REVIEW 代码完成则为 12/130（9.2%）｜下一项：<b>B03 计划校验器</b></div>
+    <div class="pill-row">
+      <span class="pill on">A 接入与回退 6 DONE + 4 REVIEW</span>
+      <span class="pill on">B 指令到校样 2 REVIEW</span>
+      <span class="pill">Q 0/10</span>
+      <span class="pill">U 0/10</span>
+      <span class="pill">R 0/10</span>
+      <span class="pill">P 0/10</span>
+      <span class="pill">C/D/V 0/30</span>
+      <span class="pill">E/F 0/20</span>
+      <span class="pill">G 0/10</span>
+      <span class="pill">H 0/10</span>
+    </div>
+  </section>
+
+  <section>
+    <h2>二、本轮合并</h2>
+    <table>
+      <thead><tr><th style="width:74px">PR</th><th style="width:150px">任务 / 主题</th><th style="width:110px">合并提交</th><th>内容</th></tr></thead>
+      <tbody>
+        <tr><td>#19</td><td>B02 字号与颜色</td><td><code>c581cee</code></td><td>`assistant/style.rs`：字号倍率缩放（24→28.8 pt）与纯色填充保留透明度；4 项测试</td></tr>
+        <tr><td>#20</td><td>B02 编译修复</td><td><code>854d06d</code></td><td>修复云端 CI 暴露的 `style.rs` 三处编译错误（模块名 `intention`→`intent`、两处 `&Shape` 借用解构）</td></tr>
+      </tbody>
+    </table>
+    <div class="grid4" style="margin-top:12px">
+      <figure><img src="img/pr19-merged.png" alt="PR 19 已合并" /><figcaption>PR #19：B02 字号与颜色实现。</figcaption></figure>
+      <figure><img src="img/pr20-merged.png" alt="PR 20 已合并" /><figcaption>PR #20：按云端 CI 反馈修复 B02 编译错误。</figcaption></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>三、B02 字号与颜色实现</h2>
+    <p style="margin-top:0">规格：24 pt 加 20% 得 28.8 pt，纯色填充保留透明度。实现位于 <code>apps/tracedraw/src/assistant/style.rs</code>，复用 A03 已确认的命令链路。</p>
+    <h3>字号：scale_fonts(app, factor)</h3>
+    <div class="flow">
+factor 校验：有限、> 0、不超过 B01 上限（+1000%），否则 InvalidFactor<br>
+A06 守卫放行（空选 / 锁定 / 隐藏 / 只读 / 组内剪裁成员 → Blocked）<br>
+对选区每个文本对象：spans[*].size_pt ×= factor（只改 size_pt）<br>
+Command::SetShapeKind { shape, kind: Text{spans, origin, frame, align, para, on_path} }<br>
+engine.run_batch("Text Style", cmds) → 全部文本一步撤销、一步重做
+    </div>
+    <h3>填充：fill_solid(app, color)</h3>
+    <div class="flow">
+A06 守卫放行<br>
+Command::SetFill { shapes: 选区, fill: Fill::Solid(color) }<br>
+SetFill 只写填充：对象 opacity 原样保留（透明度 0.5 → 填充后仍 0.5）
+    </div>
+    <ul>
+      <li>24 pt × 1.2 = 28.8 pt 验证：一步 Undo 回 24 pt、一步 Redo 回 28.8 pt。</li>
+      <li>缩减 0.75 → 18 pt，且文字、字体、origin 等 span 其余属性不变。</li>
+      <li>4 项测试覆盖倍率缩放、属性保留、透明度保留与撤销恢复、非法倍率与锁定目标拒绝。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>四、验证与如实记录</h2>
+    <div class="note ok">
+      <b>静态检查：</b>新增 `style.rs` 与 `mod.rs` 通过 <code>rustfmt</code> 纯语法解析；本地 <code>check_merged_work.py</code> 通过（2 个 Rust 文件测试 0 → 4，无删除）。
+    </div>
+    <div class="note" style="margin-top:10px">
+      <b>云端 CI 的反馈已处理：</b>PR #19 分片 2 报出 3 个编译错误（E0432 模块名误写为 `intention`，E0507 测试中从 `&Shape` 移动 `Vec<TextSpan>` 两处）——按「不本地编译、由云端 CI 反馈修正」的方式，PR #20 立即修复并合并，`main` 编译链路已恢复；修正后主线新一轮云端 CI 会重新验证全部测试。
+    </div>
+    <div class="note" style="margin-top:10px">
+      <b>早前 PR #15–#17 分片红的原因：</b>其提交基线包含 PR #18 修复之前的旧 A07 测试断言（#18 修复的是测试断言本身，产品实现正确），修复合并后新提交的 CI 会自动包含修正。
+    </div>
+    <div class="note" style="margin-top:10px">
+      <b>状态：</b>B02 在任务表为 <code>REVIEW</code>（待云端 CI 对修复后的提交跑绿后转 <code>DONE</code>）。
+    </div>
+  </section>
+
+  <section>
+    <h2>五、任务明细（A 阶段 + B01/B02）</h2>
+    <table>
+      <thead><tr><th style="width:66px">编号</th><th style="width:140px">任务</th><th style="width:88px">状态</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>A01–A06</td><td>接入与回退基础</td><td><span class="st done">DONE</span></td><td>基线、诊断、命令映射、面板开关、选区快照、目标守卫</td></tr>
+        <tr><td>A07–A10</td><td>精确移动/隔离预览/原子批处理/历史防重</td><td><span class="st doing">REVIEW</span></td><td>已实现合入（PR #14–#16），测试断言修复 #18</td></tr>
+        <tr><td>B01</td><td>中文指令与单位</td><td><span class="st doing">REVIEW</span></td><td>纯解析器（PR #17）</td></tr>
+        <tr><td>B02</td><td>字号与颜色</td><td><span class="st doing">REVIEW</span></td><td>字号倍率缩放 24→28.8 pt、纯色填充保留透明度（PR #19，编译修复 #20）</td></tr>
+        <tr><td>B03</td><td>计划校验器</td><td><span class="st todo">下一项</span></td><td>正确样例通过，未知操作、附加字段和越权目标被拒</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>六、下一步</h2>
+    <ul>
+      <li><b>B03 计划校验器</b>：校验计划样例（schema/字段/步数/目标别名），拒绝未知操作、附加字段与越权目标，并回归 B01 的解析与 B02 的执行结果一致性。</li>
+      <li><b>状态推进</b>：云端 CI 对 A07–A10、B01、B02 修复后提交跑绿后，把对应任务表状态由 <code>REVIEW</code> 更新为 <code>DONE</code>。</li>
+      <li>随后 B04 模型适配器（一个兼容接口连接测试、模拟响应离线回放）等按依赖继续推进。</li>
+    </ul>
+  </section>
+
+  <footer>方寸设计套件 · 第 7 轮进度报告 · 2026-12-23</footer>
+</main>
+</body>
+</html>

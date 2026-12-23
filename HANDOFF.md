@@ -5,15 +5,15 @@
 - 规格：`docs/fangcun/DesignSuite-v1.1.md`
 - 任务表：`docs/fangcun/DesignTasks-v1.1.csv`（130 项，状态列维护）
 - 长期路线图：`docs/fangcun/ROADMAP.md`（13 阶段全量计划、依赖、阻塞项）
-- 进度报告：`docs/fangcun/reports/progress-01.html`、`progress-02.html`、`progress-03.html`、`progress-04.html`、`progress-05.html`、`progress-06.html`
+- 进度报告：`docs/fangcun/reports/progress-01.html`、`progress-02.html`、`progress-03.html`、`progress-04.html`、`progress-05.html`、`progress-06.html`、`progress-07.html`
 - 上游：https://github.com/tracedraw/tracedraw
 - 基线提交：`9795a6812705190a909c7eddc38ef402b6cb8165`（v0.62.0）
 - 开发分支：`fangcun-dev`（本地提交，未推送）
 - 公开仓库：https://github.com/mxl2498/fangcun-draw （公开分支 `main`，协作者 `liaoyouyue` 已受邀）
 - 工具链：rustc 1.99.1 / cargo 1.99.1 / Windows 10.0.26300 x64
-- 已完成：A01–A06（DONE）；A07 精确移动、A08 隔离预览、A09 原子批处理、A10 历史与防重、B01 中文指令与单位已实现并合入（**REVIEW**，待云端 CI 绿色后转 DONE）；品牌替换完成；**UI 设计系统层完成**；**上游 0.63 同步、发版品牌方寸化、云端 Windows 预览构建**
-- 当前任务：**B02 字号与颜色**（24 pt 加 20% 得 28.8 pt，纯色填充保留透明度；依赖 B01，开发条件已满足）
-- 下一任务：B03 计划校验器（依赖 B02）
+- 已完成：A01–A06（DONE）；A07–A10、B01、**B02** 已实现并合入（**REVIEW**，待云端 CI 绿色后转 DONE）；品牌替换完成；**UI 设计系统层完成**；**上游 0.63 同步、发版品牌方寸化、云端 Windows 预览构建**
+- 当前任务：**B03 计划校验器**（正确样例通过，未知操作、附加字段和越权目标被拒；依赖 B02）
+- 下一任务：B04 模型适配器（依赖 B03）
 
 ## 全阶段进度（13 阶段 / 130 项）
 
@@ -86,6 +86,15 @@
 - PR #17（合并提交 `cc654df`）**B01 中文指令与单位**：`assistant/intent.rs` 纯本地解析四方向移动、字号增减百分比（+20% → 1.2，-10% → 0.9）、`mm/毫米`、`cm/厘米/公分`（×10 换算毫米）、`%/％`，支持全角数字/符号与负距离，错误分类完整。7 项测试。
 - PR #18（合并提交 `bd53e3c`）修复云端 CI 暴露的两处 A07 测试断言错误：文字移动改用页面空间 `shape_on_page(id).bounds()` 校验（文字移动改 `transform`，本地 `origin` 不变）；负坐标 y1 期望值由 3.5 修正为 2.5。产品代码未改；合并后主线 `check_merged_work.py` 复核通过。
 - 本轮均未本地编译：`rustfmt` 纯语法解析、24 语言包键校验、`check_merged_work.py` 门禁均通过（本轮新增 33 项测试）。
+
+## B02 字号与颜色（REVIEW，2026-12-23 合入）
+
+- PR #19（合并提交 `c581cee`）**B02 字号与颜色**：新增 `assistant/style.rs`：
+  - `scale_fonts(app, factor)`：按倍率缩放选区文本各 span 的 `size_pt`（24 pt × 1.2 = 28.8 pt），只改 `size_pt`；经 `Command::SetShapeKind` + `engine.run_batch("Text Style")` 一步撤销、一步重做；非有限 / 0 / 负数 / 超 B01 上限的倍率返回 `InvalidFactor`，A06 守卫拦截返回 `Blocked`；
+  - `fill_solid(app, color)`：`Command::SetFill` 纯色填充选区，不触碰对象 `opacity`，透明度原样保留（透明度 0.5 的对象填充后仍 0.5）。
+  - 4 项测试：+20% → 28.8 pt 一步撤销/重做、缩减 0.75 保留 span 其余属性、纯色填充保留透明度与撤销恢复、非法倍率与锁定拒绝。
+- PR #20（合并提交 `854d06d`）修复云端 CI 暴露的 `style.rs` 三处编译错误（B01 模块名误写为 `intention`、两处测试从 `&Shape` 移动 `Vec<TextSpan>`）；按规则未本地编译，由云端 CI 定位后修正合并，`main` 编译恢复。
+- 说明：PR #15–#17 早先的分片失败来自其提交基线包含 #18 修复之前的旧 A07 测试断言；修复合并后主线新一轮 CI 会自动包含修正。
 
 ## 剩余风险 / 备注
 
