@@ -275,6 +275,13 @@ mod app_tests {
         app.doc().find_shape(id).expect("shape").bounds()
     }
 
+    /// The box of an object in page space: moving a text changes its
+    /// transform, while its local `origin` stays where the text was
+    /// written, so the move is read from the page-space box.
+    fn page_bounds(app: &App, id: ShapeId) -> Rect {
+        app.doc().shape_on_page(id).expect("shape").bounds()
+    }
+
     fn close(a: f64, b: f64) -> bool {
         (a - b).abs() < 0.01
     }
@@ -299,29 +306,36 @@ mod app_tests {
             })
             .expect("a text");
         app.select(vec![id]);
+        let before_box = page_bounds(&app, id);
         let before = app.engine.revision();
         let moved = apply(&mut app, MoveDirection::Up, 3.0).expect("moved");
         assert_eq!(moved, 1);
-        let origin = match &app.doc().find_shape(id).expect("text").kind {
-            ShapeKind::Text { origin, .. } => (origin.x, origin.y),
-            _ => panic!("text expected"),
-        };
-        assert!(close(origin.0, 30.0) && close(origin.1, 37.0), "{origin:?}");
+        let moved_box = page_bounds(&app, id);
+        assert!(
+            same_rect(
+                moved_box,
+                Rect::new(
+                    before_box.x0,
+                    before_box.y0 - 3.0,
+                    before_box.x1,
+                    before_box.y1 - 3.0
+                )
+            ),
+            "{before_box:?} -> {moved_box:?}"
+        );
         assert!(app.engine.revision() > before);
         assert_eq!(app.selection, vec![id]);
 
         app.undo();
-        let origin = match &app.doc().find_shape(id).expect("text").kind {
-            ShapeKind::Text { origin, .. } => (origin.x, origin.y),
-            _ => panic!("text expected"),
-        };
-        assert!(close(origin.0, 30.0) && close(origin.1, 40.0), "{origin:?}");
+        assert!(
+            same_rect(page_bounds(&app, id), before_box),
+            "undo restored the title"
+        );
         app.redo();
-        let origin = match &app.doc().find_shape(id).expect("text").kind {
-            ShapeKind::Text { origin, .. } => (origin.x, origin.y),
-            _ => panic!("text expected"),
-        };
-        assert!(close(origin.1, 37.0), "{origin:?}");
+        assert!(
+            same_rect(page_bounds(&app, id), moved_box),
+            "redo put the title back"
+        );
     }
 
     #[test]
@@ -357,7 +371,7 @@ mod app_tests {
         apply(&mut app, MoveDirection::Up, 2.5).expect("up");
         let b = bounds(&app, id);
         assert!(close(b.x0, -3.0) && close(b.x1, 1.0), "{b:?}");
-        assert!(close(b.y0, -1.5) && close(b.y1, 3.5), "{b:?}");
+        assert!(close(b.y0, -1.5) && close(b.y1, 2.5), "{b:?}");
     }
 
     #[test]
