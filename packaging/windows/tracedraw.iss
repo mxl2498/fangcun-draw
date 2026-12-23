@@ -14,14 +14,14 @@
 #endif
 
 [Setup]
-AppId={{7E6E3B5C-4C1E-4F7B-9D7A-2B9D5C1A0E11}
-AppName=TraceDraw
+AppId={{8F3C2B71-4D5A-4E9B-A6C2-7B1E9F0D5A34}
+AppName=方寸 Draw
 AppVersion={#Version}
-AppPublisher=TraceDraw
-AppCopyright=Copyright (c) 2026 TraceDraw members and contributors
-AppPublisherURL=https://github.com/tracedraw/tracedraw
-DefaultDirName={autopf}\TraceDraw
-DefaultGroupName=TraceDraw
+AppPublisher=方寸 Draw
+AppCopyright=Copyright (c) 2026 Fangcun Draw contributors, based on TraceDraw
+AppPublisherURL=https://github.com/mxl2498/fangcun-draw
+DefaultDirName={autopf}\Fangcun Draw
+DefaultGroupName=方寸 Draw
 UninstallDisplayIcon={app}\tracedraw.exe
 OutputDir=..\..\dist
 OutputBaseFilename=tracedraw-{#Version}-windows-{#Arch}-setup
@@ -85,18 +85,18 @@ Name: "turkish"; MessagesFile: "compiler:Languages\Turkish.isl"
 
 [CustomMessages]
 ; The 32-bit setup run on 64-bit Windows (InitializeSetup).
-Use64Setup=This is the 32-bit TraceDraw for 32-bit Windows. Your Windows is 64-bit: the x86_64 setup (tracedraw-...-windows-x86_64-setup.exe) runs faster and can use all the memory. Install the 32-bit version anyway?
-brazilianportuguese.Use64Setup=Este é o TraceDraw de 32 bits, para Windows de 32 bits. Seu Windows é de 64 bits: o instalador x86_64 (tracedraw-...-windows-x86_64-setup.exe) é mais rápido e pode usar toda a memória. Instalar a versão de 32 bits mesmo assim?
-czech.Use64Setup=Toto je 32bitový TraceDraw pro 32bitová Windows. Vaše Windows jsou 64bitová: instalátor x86_64 (tracedraw-...-windows-x86_64-setup.exe) je rychlejší a může využít veškerou paměť. Přesto nainstalovat 32bitovou verzi?
-dutch.Use64Setup=Dit is de 32-bits TraceDraw voor 32-bits Windows. Uw Windows is 64-bits: de x86_64-installatie (tracedraw-...-windows-x86_64-setup.exe) is sneller en kan al het geheugen gebruiken. Toch de 32-bits versie installeren?
-french.Use64Setup=Ceci est TraceDraw 32 bits, pour Windows 32 bits. Votre Windows est en 64 bits : l'installateur x86_64 (tracedraw-...-windows-x86_64-setup.exe) est plus rapide et peut utiliser toute la mémoire. Installer quand même la version 32 bits ?
-german.Use64Setup=Dies ist das 32-Bit-TraceDraw für 32-Bit-Windows. Ihr Windows ist 64-Bit: Das x86_64-Setup (tracedraw-...-windows-x86_64-setup.exe) ist schneller und kann den ganzen Arbeitsspeicher nutzen. Trotzdem die 32-Bit-Version installieren?
-italian.Use64Setup=Questo è TraceDraw a 32 bit, per Windows a 32 bit. Il tuo Windows è a 64 bit: il setup x86_64 (tracedraw-...-windows-x86_64-setup.exe) è più veloce e può usare tutta la memoria. Installare comunque la versione a 32 bit?
-japanese.Use64Setup=これは 32 ビット版 Windows 用の 32 ビット版 TraceDraw です。お使いの Windows は 64 ビット版です。x86_64 版のセットアップ (tracedraw-...-windows-x86_64-setup.exe) の方が速く、すべてのメモリを使えます。それでも 32 ビット版をインストールしますか?
-polish.Use64Setup=To jest 32-bitowy TraceDraw dla 32-bitowego systemu Windows. Twój Windows jest 64-bitowy: instalator x86_64 (tracedraw-...-windows-x86_64-setup.exe) działa szybciej i może używać całej pamięci. Zainstalować mimo to wersję 32-bitową?
-russian.Use64Setup=Это 32-битный TraceDraw для 32-битной Windows. Ваша Windows 64-битная: установщик x86_64 (tracedraw-...-windows-x86_64-setup.exe) работает быстрее и может использовать всю память. Всё равно установить 32-битную версию?
-spanish.Use64Setup=Este es TraceDraw de 32 bits, para Windows de 32 bits. Su Windows es de 64 bits: el instalador x86_64 (tracedraw-...-windows-x86_64-setup.exe) es más rápido y puede usar toda la memoria. ¿Instalar la versión de 32 bits de todos modos?
-turkish.Use64Setup=Bu, 32 bit Windows için 32 bit TraceDraw'dur. Windows'unuz 64 bit: x86_64 kurulumu (tracedraw-...-windows-x86_64-setup.exe) daha hızlıdır ve tüm belleği kullanabilir. Yine de 32 bit sürüm kurulsun mu?
+Use64Setup=This is the 32-bit Fangcun Draw for 32-bit Windows. Your Windows is 64-bit: the x86_64 setup (tracedraw-...-windows-x86_64-setup.exe) runs faster and can use all the memory. Install the 32-bit version anyway?
+brazilianportuguese.Use64Setup=Este é o Fangcun Draw de 32 bits, para Windows de 32 bits. Seu Windows é de 64 bits: o instalador x86_64 (tracedraw-...-windows-x86_64-setup.exe) é mais rápido e pode usar toda a memória. Instalar a versão de 32 bits mesmo assim?
+czech.Use64Setup=Toto je 32bitový Fangcun Draw pro 32bitová Windows. Vaše Windows jsou 64bitová: instalátor x86_64 (tracedraw-...-windows-x86_64-setup.exe) je rychlejší a může využít veškerou paměť. Přesto nainstalovat 32bitovou verzi?
+dutch.Use64Setup=Dit is de 32-bits Fangcun Draw voor 32-bits Windows. Uw Windows is 64-bits: de x86_64-installatie (tracedraw-...-windows-x86_64-setup.exe) is sneller en kan al het geheugen gebruiken. Toch de 32-bits versie installeren?
+french.Use64Setup=Ceci est Fangcun Draw 32 bits, pour Windows 32 bits. Votre Windows est en 64 bits : l'installateur x86_64 (tracedraw-...-windows-x86_64-setup.exe) est plus rapide et peut utiliser toute la mémoire. Installer quand même la version 32 bits ?
+german.Use64Setup=Dies ist das 32-Bit-Fangcun Draw für 32-Bit-Windows. Ihr Windows ist 64-Bit: Das x86_64-Setup (tracedraw-...-windows-x86_64-setup.exe) ist schneller und kann den ganzen Arbeitsspeicher nutzen. Trotzdem die 32-Bit-Version installieren?
+italian.Use64Setup=Questo è Fangcun Draw a 32 bit, per Windows a 32 bit. Il tuo Windows è a 64 bit: il setup x86_64 (tracedraw-...-windows-x86_64-setup.exe) è più veloce e può usare tutta la memoria. Installare comunque la versione a 32 bit?
+japanese.Use64Setup=これは 32 ビット版 Windows 用の 32 ビット版 Fangcun Draw です。お使いの Windows は 64 ビット版です。x86_64 版のセットアップ (tracedraw-...-windows-x86_64-setup.exe) の方が速く、すべてのメモリを使えます。それでも 32 ビット版をインストールしますか?
+polish.Use64Setup=To jest 32-bitowy Fangcun Draw dla 32-bitowego systemu Windows. Twój Windows jest 64-bitowy: instalator x86_64 (tracedraw-...-windows-x86_64-setup.exe) działa szybciej i może używać całej pamięci. Zainstalować mimo to wersję 32-bitową?
+russian.Use64Setup=Это 32-битный Fangcun Draw для 32-битной Windows. Ваша Windows 64-битная: установщик x86_64 (tracedraw-...-windows-x86_64-setup.exe) работает быстрее и может использовать всю память. Всё равно установить 32-битную версию?
+spanish.Use64Setup=Este es Fangcun Draw de 32 bits, para Windows de 32 bits. Su Windows es de 64 bits: el instalador x86_64 (tracedraw-...-windows-x86_64-setup.exe) es más rápido y puede usar toda la memoria. ¿Instalar la versión de 32 bits de todos modos?
+turkish.Use64Setup=Bu, 32 bit Windows için 32 bit Fangcun Draw'dur. Windows'unuz 64 bit: x86_64 kurulumu (tracedraw-...-windows-x86_64-setup.exe) daha hızlıdır ve tüm belleği kullanabilir. Yine de 32 bit sürüm kurulsun mu?
 english.ExplorerTags=Show drawing tags, authors and rating in Explorer (all users)
 brazilianportuguese.ExplorerTags=Mostrar etiquetas, autores e classificação dos desenhos no Explorer (todos os usuários)
 czech.ExplorerTags=Zobrazit štítky, autory a hodnocení kreseb v Průzkumníku (všichni uživatelé)
@@ -133,41 +133,41 @@ spanish.AddToPath=Añadir tracedraw-cli al PATH
 spanish.CommandLine=Línea de comandos:
 turkish.AddToPath=tracedraw-cli'yi PATH'e ekle
 turkish.CommandLine=Komut satırı:
-english.AppLanguageTitle=TraceDraw's language
-english.AppLanguageDescription=Choose the language TraceDraw starts in. System language follows the language of Windows. You can change it later in Tools > Options > Global > General.
+english.AppLanguageTitle=Fangcun Draw's language
+english.AppLanguageDescription=Choose the language Fangcun Draw starts in. System language follows the language of Windows. You can change it later in Tools > Options > Global > General.
 english.AppLanguageSystem=System language
-brazilianportuguese.AppLanguageTitle=Idioma do TraceDraw
-brazilianportuguese.AppLanguageDescription=Escolha o idioma em que o TraceDraw inicia. Idioma do sistema segue o idioma do Windows. Você pode mudá-lo depois em Ferramentas > Opções > Global > Geral.
+brazilianportuguese.AppLanguageTitle=Idioma do Fangcun Draw
+brazilianportuguese.AppLanguageDescription=Escolha o idioma em que o Fangcun Draw inicia. Idioma do sistema segue o idioma do Windows. Você pode mudá-lo depois em Ferramentas > Opções > Global > Geral.
 brazilianportuguese.AppLanguageSystem=Idioma do sistema
-czech.AppLanguageTitle=Jazyk aplikace TraceDraw
-czech.AppLanguageDescription=Vyberte jazyk, ve kterém se TraceDraw spustí. Jazyk systému se řídí jazykem Windows. Později jej můžete změnit v Nástroje > Možnosti > Globální > Obecné.
+czech.AppLanguageTitle=Jazyk aplikace Fangcun Draw
+czech.AppLanguageDescription=Vyberte jazyk, ve kterém se Fangcun Draw spustí. Jazyk systému se řídí jazykem Windows. Později jej můžete změnit v Nástroje > Možnosti > Globální > Obecné.
 czech.AppLanguageSystem=Jazyk systému
-dutch.AppLanguageTitle=Taal van TraceDraw
-dutch.AppLanguageDescription=Kies de taal waarin TraceDraw start. Systeemtaal volgt de taal van Windows. U kunt dit later wijzigen via Extra > Opties > Algemeen > Algemeen.
+dutch.AppLanguageTitle=Taal van Fangcun Draw
+dutch.AppLanguageDescription=Kies de taal waarin Fangcun Draw start. Systeemtaal volgt de taal van Windows. U kunt dit later wijzigen via Extra > Opties > Algemeen > Algemeen.
 dutch.AppLanguageSystem=Systeemtaal
-french.AppLanguageTitle=Langue de TraceDraw
-french.AppLanguageDescription=Choisissez la langue dans laquelle TraceDraw démarre. Langue du système suit la langue de Windows. Vous pourrez la changer plus tard dans Outils > Options > Global > Général.
+french.AppLanguageTitle=Langue de Fangcun Draw
+french.AppLanguageDescription=Choisissez la langue dans laquelle Fangcun Draw démarre. Langue du système suit la langue de Windows. Vous pourrez la changer plus tard dans Outils > Options > Global > Général.
 french.AppLanguageSystem=Langue du système
-german.AppLanguageTitle=Sprache von TraceDraw
-german.AppLanguageDescription=Wählen Sie die Sprache, in der TraceDraw startet. Systemsprache folgt der Sprache von Windows. Sie können sie später unter Extras > Optionen > Global > Allgemein ändern.
+german.AppLanguageTitle=Sprache von Fangcun Draw
+german.AppLanguageDescription=Wählen Sie die Sprache, in der Fangcun Draw startet. Systemsprache folgt der Sprache von Windows. Sie können sie später unter Extras > Optionen > Global > Allgemein ändern.
 german.AppLanguageSystem=Systemsprache
-italian.AppLanguageTitle=Lingua di TraceDraw
-italian.AppLanguageDescription=Scegli la lingua in cui si avvia TraceDraw. Lingua del sistema segue la lingua di Windows. Potrai cambiarla in seguito in Strumenti > Opzioni > Globale > Generale.
+italian.AppLanguageTitle=Lingua di Fangcun Draw
+italian.AppLanguageDescription=Scegli la lingua in cui si avvia Fangcun Draw. Lingua del sistema segue la lingua di Windows. Potrai cambiarla in seguito in Strumenti > Opzioni > Globale > Generale.
 italian.AppLanguageSystem=Lingua del sistema
-japanese.AppLanguageTitle=TraceDraw の言語
-japanese.AppLanguageDescription=TraceDraw を起動する言語を選んでください。「システムの言語」は Windows の言語に従います。あとから [ツール] > [オプション] > [グローバル] > [全般] で変更できます。
+japanese.AppLanguageTitle=Fangcun Draw の言語
+japanese.AppLanguageDescription=Fangcun Draw を起動する言語を選んでください。「システムの言語」は Windows の言語に従います。あとから [ツール] > [オプション] > [グローバル] > [全般] で変更できます。
 japanese.AppLanguageSystem=システムの言語
-polish.AppLanguageTitle=Język programu TraceDraw
-polish.AppLanguageDescription=Wybierz język, w którym uruchomi się TraceDraw. Język systemu podąża za językiem Windows. Możesz go później zmienić w Narzędzia > Opcje > Globalne > Ogólne.
+polish.AppLanguageTitle=Język programu Fangcun Draw
+polish.AppLanguageDescription=Wybierz język, w którym uruchomi się Fangcun Draw. Język systemu podąża za językiem Windows. Możesz go później zmienić w Narzędzia > Opcje > Globalne > Ogólne.
 polish.AppLanguageSystem=Język systemu
-russian.AppLanguageTitle=Язык TraceDraw
-russian.AppLanguageDescription=Выберите язык, на котором запускается TraceDraw. «Язык системы» следует языку Windows. Его можно изменить позже: Сервис > Параметры > Общие > Основные.
+russian.AppLanguageTitle=Язык Fangcun Draw
+russian.AppLanguageDescription=Выберите язык, на котором запускается Fangcun Draw. «Язык системы» следует языку Windows. Его можно изменить позже: Сервис > Параметры > Общие > Основные.
 russian.AppLanguageSystem=Язык системы
-spanish.AppLanguageTitle=Idioma de TraceDraw
-spanish.AppLanguageDescription=Elija el idioma en que se inicia TraceDraw. Idioma del sistema sigue el idioma de Windows. Puede cambiarlo más tarde en Herramientas > Opciones > Global > General.
+spanish.AppLanguageTitle=Idioma de Fangcun Draw
+spanish.AppLanguageDescription=Elija el idioma en que se inicia Fangcun Draw. Idioma del sistema sigue el idioma de Windows. Puede cambiarlo más tarde en Herramientas > Opciones > Global > General.
 spanish.AppLanguageSystem=Idioma del sistema
-turkish.AppLanguageTitle=TraceDraw dili
-turkish.AppLanguageDescription=TraceDraw'ın hangi dilde başlayacağını seçin. Sistem dili, Windows'un dilini izler. Daha sonra Araçlar > Seçenekler > Genel > Genel bölümünden değiştirebilirsiniz.
+turkish.AppLanguageTitle=Fangcun Draw dili
+turkish.AppLanguageDescription=Fangcun Draw'ın hangi dilde başlayacağını seçin. Sistem dili, Windows'un dilini izler. Daha sonra Araçlar > Seçenekler > Genel > Genel bölümünden değiştirebilirsiniz.
 turkish.AppLanguageSystem=Sistem dili
 
 [Tasks]
@@ -188,19 +188,19 @@ Source: "..\..\LICENSE-MIT"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE-APACHE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\TraceDraw"; Filename: "{app}\tracedraw.exe"
-Name: "{group}\{cm:UninstallProgram,TraceDraw}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\TraceDraw"; Filename: "{app}\tracedraw.exe"; Tasks: desktopicon
+Name: "{group}\方寸 Draw"; Filename: "{app}\tracedraw.exe"
+Name: "{group}\{cm:UninstallProgram,方寸 Draw}"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\方寸 Draw"; Filename: "{app}\tracedraw.exe"; Tasks: desktopicon
 
 [Registry]
 ; .tdraw file association
 Root: HKA; Subkey: "Software\Classes\.tdraw"; ValueType: string; ValueName: ""; ValueData: "TraceDraw.Document"; Flags: uninsdeletevalue
-Root: HKA; Subkey: "Software\Classes\TraceDraw.Document"; ValueType: string; ValueName: ""; ValueData: "TraceDraw Document"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\TraceDraw.Document"; ValueType: string; ValueName: ""; ValueData: "Fangcun Draw Document"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\TraceDraw.Document\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\tracedraw.exe,0"
 Root: HKA; Subkey: "Software\Classes\TraceDraw.Document\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\tracedraw.exe"" ""%1"""
 ; Explorer shows a .tdraw file as a picture of its first page: the
 ; thumbnail provider in tracedraw_thumbnailer.dll (apps/tracedraw-thumbnailer)
-Root: HKA; Subkey: "Software\Classes\CLSID\{{6B1E5D3A-2F41-4C8E-9B7A-1D2C3E4F5A60}"; ValueType: string; ValueName: ""; ValueData: "TraceDraw thumbnails"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\CLSID\{{6B1E5D3A-2F41-4C8E-9B7A-1D2C3E4F5A60}"; ValueType: string; ValueName: ""; ValueData: "Fangcun Draw thumbnails"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\CLSID\{{6B1E5D3A-2F41-4C8E-9B7A-1D2C3E4F5A60}\InprocServer32"; ValueType: string; ValueName: ""; ValueData: "{app}\tracedraw_thumbnailer.dll"
 Root: HKA; Subkey: "Software\Classes\CLSID\{{6B1E5D3A-2F41-4C8E-9B7A-1D2C3E4F5A60}\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"
 Root: HKA; Subkey: "Software\Classes\CLSID\{{6B1E5D3A-2F41-4C8E-9B7A-1D2C3E4F5A60}"; ValueType: dword; ValueName: "DisableProcessIsolation"; ValueData: "0"
@@ -217,7 +217,7 @@ Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.cdr\ShellEx\{{e357f
 ; preview handler in the same DLL, run by Windows in its preview host
 ; (the AppID: prevhost.exe, the 32-bit one for the x86 build on 64-bit
 ; Windows).
-Root: HKA; Subkey: "Software\Classes\CLSID\{{3C9B0727-3F4F-4DFB-9993-68CAF8283667}"; ValueType: string; ValueName: ""; ValueData: "TraceDraw preview"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\CLSID\{{3C9B0727-3F4F-4DFB-9993-68CAF8283667}"; ValueType: string; ValueName: ""; ValueData: "Fangcun Draw preview"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\CLSID\{{3C9B0727-3F4F-4DFB-9993-68CAF8283667}\InprocServer32"; ValueType: string; ValueName: ""; ValueData: "{app}\tracedraw_thumbnailer.dll"
 Root: HKA; Subkey: "Software\Classes\CLSID\{{3C9B0727-3F4F-4DFB-9993-68CAF8283667}\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"
 #if Arch == "x86"
@@ -226,7 +226,7 @@ Root: HKA; Subkey: "Software\Classes\CLSID\{{3C9B0727-3F4F-4DFB-9993-68CAF828366
 #else
 Root: HKA; Subkey: "Software\Classes\CLSID\{{3C9B0727-3F4F-4DFB-9993-68CAF8283667}"; ValueType: string; ValueName: "AppID"; ValueData: "{{6d2b5079-2f0b-48dd-ab7f-97cec514d30b}"
 #endif
-Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\PreviewHandlers"; ValueType: string; ValueName: "{{3C9B0727-3F4F-4DFB-9993-68CAF8283667}"; ValueData: "TraceDraw preview"; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\PreviewHandlers"; ValueType: string; ValueName: "{{3C9B0727-3F4F-4DFB-9993-68CAF8283667}"; ValueData: "Fangcun Draw preview"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.tdraw\ShellEx\{{8895b1c6-b41f-4c1c-a562-0d564250836f}"; ValueType: string; ValueName: ""; ValueData: "{{3C9B0727-3F4F-4DFB-9993-68CAF8283667}"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\TraceDraw.Document\ShellEx\{{8895b1c6-b41f-4c1c-a562-0d564250836f}"; ValueType: string; ValueName: ""; ValueData: "{{3C9B0727-3F4F-4DFB-9993-68CAF8283667}"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.tdraw\ShellEx\{{8895b1c6-b41f-4c1c-a562-0d564250836f}"; ValueType: string; ValueName: ""; ValueData: "{{3C9B0727-3F4F-4DFB-9993-68CAF8283667}"; Flags: uninsdeletekey
@@ -235,7 +235,7 @@ Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.cdr\ShellEx\{{8895b
 ; Explorer's Tags, Authors, Subject, Comments, Copyright and Rating of a
 ; .tdraw drawing, from File > Document Properties (#5344): the property
 ; handler in tracedraw_thumbnailer.dll, when the setup task is ticked.
-Root: HKA; Subkey: "Software\Classes\CLSID\{{5AD640E7-E716-4FF3-9671-85DC6BF28EA6}"; ValueType: string; ValueName: ""; ValueData: "TraceDraw properties"; Flags: uninsdeletekey; Tasks: explorertags
+Root: HKA; Subkey: "Software\Classes\CLSID\{{5AD640E7-E716-4FF3-9671-85DC6BF28EA6}"; ValueType: string; ValueName: ""; ValueData: "Fangcun Draw properties"; Flags: uninsdeletekey; Tasks: explorertags
 Root: HKA; Subkey: "Software\Classes\CLSID\{{5AD640E7-E716-4FF3-9671-85DC6BF28EA6}\InprocServer32"; ValueType: string; ValueName: ""; ValueData: "{app}\tracedraw_thumbnailer.dll"; Tasks: explorertags
 Root: HKA; Subkey: "Software\Classes\CLSID\{{5AD640E7-E716-4FF3-9671-85DC6BF28EA6}\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"; Tasks: explorertags
 Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\PropertySystem\PropertyHandlers\.tdraw"; ValueType: string; ValueName: ""; ValueData: "{{5AD640E7-E716-4FF3-9671-85DC6BF28EA6}"; Flags: uninsdeletekey; Tasks: explorertags
@@ -267,7 +267,7 @@ Root: HKA; Subkey: "Software\TraceDraw"; ValueType: string; ValueName: "Installe
 Root: HKA; Subkey: "{code:PathRegKey}"; ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}"; Tasks: addtopath; Check: NeedsAddPath('{app}')
 
 [Run]
-Filename: "{app}\tracedraw.exe"; Description: "{cm:LaunchProgram,TraceDraw}"; Flags: nowait postinstall skipifsilent shellexec runasoriginaluser
+Filename: "{app}\tracedraw.exe"; Description: "{cm:LaunchProgram,方寸 Draw}"; Flags: nowait postinstall skipifsilent shellexec runasoriginaluser
 ; Help > Updates > Install runs this setup quietly with /relaunch=1 once TraceDraw has
 ; exited; the new version then starts by itself (the entry above is for the wizard).
 Filename: "{app}\tracedraw.exe"; Flags: nowait shellexec runasoriginaluser; Check: RelaunchRequested

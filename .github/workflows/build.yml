@@ -707,11 +707,16 @@ jobs:
           if [[ -n "$RELEASE_TAG" ]]; then
             # The version's section of CHANGELOG.md ("## 0.3.0 (date)").
             echo "## Changes" >> release-notes.md
-            awk -v head="## ${v} " 'index($0, head) == 1 { p = 1; next } /^## / && p { exit } p' CHANGELOG.md >> release-notes.md
+            awk -v head="## ${v} " 'index($0, head) == 1 { p = 1; next } /^## / && p { exit } p' CHANGELOG.md > changes.txt
+            if [[ -s changes.txt ]]; then
+              cat changes.txt >> release-notes.md
+            else
+              echo "方寸 Draw ${v}（基于 TraceDraw 上游代码）云端构建版本。" >> release-notes.md
+            fi
           else
-            echo "Installers built from ${GITHUB_SHA} on main. Replaced on every push." >> release-notes.md
+            echo "方寸 Draw 开发测试版（基于 TraceDraw 上游代码），由 GitHub Actions 从 main 的 ${GITHUB_SHA} 云端构建，每次推送自动更新。" >> release-notes.md
           fi
-          printf '\nCode signing policy: https://github.com/%s#code-signing-policy\n' "$GITHUB_REPOSITORY" >> release-notes.md
+          printf '\nCode signing policy: https://github.com/%s/blob/main/docs/code-signing.md\n' "$GITHUB_REPOSITORY" >> release-notes.md
           cat release-notes.md
       # A version's Flathub manifest (#2054), with the SHA-256 of the
       # tar.gz files it attaches: what the Flathub repository is given.
@@ -732,7 +737,7 @@ jobs:
         with:
           files: artifacts/*
           tag_name: ${{ env.RELEASE_TAG != '' && env.RELEASE_TAG || 'nightly' }}
-          name: ${{ env.RELEASE_TAG != '' && env.RELEASE_TAG || 'Nightly build' }}
+          name: ${{ env.RELEASE_TAG != '' && format('方寸 Draw {0}', env.RELEASE_TAG) || '方寸 Draw 开发测试版' }}
           target_commitish: ${{ github.sha }}
           prerelease: ${{ env.RELEASE_TAG == '' }}
           make_latest: ${{ env.RELEASE_TAG != '' && 'true' || 'false' }}

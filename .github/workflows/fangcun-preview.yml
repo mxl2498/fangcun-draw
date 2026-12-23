@@ -1,0 +1,78 @@
+name: fangcun-preview
+
+# Cloud-built Windows preview for Fangcun Draw (fork of TraceDraw).
+# Run by hand: Actions > fangcun-preview > Run workflow.
+# Compiles tracedraw.exe, tracedraw-cli.exe and the thumbnailer on GitHub's
+# Windows runner, packages the Inno Setup installer and the portable zip,
+# uploads them as run artifacts and attaches them to a pre-release tagged
+# preview-v<version>. Asset file names keep the upstream tracedraw-* pattern
+# so the in-app updater's asset_names stay valid.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Preview version, like 0.1.0-preview.1 (release tag: preview-v<version>)"
+        required: true
+        default: "0.1.0-preview.1"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fangcun-preview-${{ github.ref }}-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  windows-x64:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-x64-preview
+
+      - name: Build
+        run: cargo build --release --target x86_64-pc-windows-msvc -p tracedraw -p tracedraw-cli -p tracedraw-thumbnailer
+
+      - name: Package (Windows)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $src = "target\x86_64-pc-windows-msvc\release"
+          $version = "${{ inputs.version }}"
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DVersion=$version /DArch=x86_64 /DSrcDir="$PWD\$src" packaging\windows\tracedraw.iss
+          Copy-Item -Recurse -Force packaging\windows\portable\tracedraw-settings "$src\tracedraw-settings"
+          Compress-Archive -Path "$src\tracedraw.exe","$src\tracedraw-cli.exe","$src\tracedraw-settings",README.md,LICENSE-MIT,LICENSE-APACHE -DestinationPath "dist\tracedraw-$version-windows-x86_64-portable.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fangcun-draw-windows-x64-preview
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Drop a previous build of this preview
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release delete "preview-v${{ inputs.version }}" --repo "${{ github.repository }}" --cleanup-tag --yes || true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          tag_name: preview-v${{ inputs.version }}
+          name: 方寸 Draw 预览版 ${{ inputs.version }}
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          make_latest: 'false'
+          body: |
+            方寸 Draw 云端构建预览版（基于 TraceDraw 上游代码）。
+
+            由 GitHub Actions 在 Windows 云端编译生成，包含安装程序与免安装便携包。
+
+            注意：这是未做代码签名的测试预览版，Windows 首次运行可能提示未知发布者，选择「仍要运行」即可。
