@@ -556,7 +556,7 @@ mod app_tests {
     #[test]
     fn headless_empty_selection_is_reported_and_refused() {
         let app = App::headless();
-        let report = check_app(app, &GuardPolicy::default());
+        let report = check_app(&app, &GuardPolicy::default());
         assert_eq!(report.total, 0);
         assert!(!report.can_apply());
     }
