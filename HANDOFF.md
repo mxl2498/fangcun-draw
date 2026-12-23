@@ -5,21 +5,21 @@
 - 规格：`docs/fangcun/DesignSuite-v1.1.md`
 - 任务表：`docs/fangcun/DesignTasks-v1.1.csv`（130 项，状态列维护）
 - 长期路线图：`docs/fangcun/ROADMAP.md`（13 阶段全量计划、依赖、阻塞项）
-- 进度报告：`docs/fangcun/reports/progress-01.html`、`progress-02.html`、`progress-03.html`、`progress-04.html`
+- 进度报告：`docs/fangcun/reports/progress-01.html`、`progress-02.html`、`progress-03.html`、`progress-04.html`、`progress-05.html`
 - 上游：https://github.com/tracedraw/tracedraw
 - 基线提交：`9795a6812705190a909c7eddc38ef402b6cb8165`（v0.62.0）
 - 开发分支：`fangcun-dev`（本地提交，未推送）
 - 公开仓库：https://github.com/mxl2498/fangcun-draw （公开分支 `main`，协作者 `liaoyouyue` 已受邀）
 - 工具链：rustc 1.99.1 / cargo 1.99.1 / Windows 10.0.26300 x64
-- 已完成：A01、A02、A03、A04、**A05**；**A06 目标守卫（REVIEW，待云端 CI 验证）**；品牌替换完成；**UI 设计系统层完成**
-- 当前任务：**A06 目标守卫**（REVIEW：代码与 17 项测试已写好，由 GitHub Actions 云端 CI 编译并验证后转 DONE）
-- 下一任务：A07 精确移动（依赖 A06 转 DONE）
+- 已完成：A01、A02、A03、A04、A05、**A06**；品牌替换完成；**UI 设计系统层完成**；**上游 0.63 同步、发版品牌方寸化、云端 Windows 预览构建**
+- 当前任务：**A07 精确移动**（依赖 A03、A06；A06 已 DONE）
+- 下一任务：A08 隔离预览（依赖 A07）
 
 ## 全阶段进度（13 阶段 / 130 项）
 
 | 阶段 | 里程碑 | 任务数 | 已完成 | 剩余 |
 |---|---|---|---|---|
-| A 原生接入与可回退编辑 | 0.1 | 10 | 5 | 5 |
+| A 原生接入与可回退编辑 | 0.1 | 10 | 6 | 4 |
 | B 从指令到可交付校样 | 0.1 | 10 | 0 | 10 |
 | Q 快速开始、AI 控制与生图 | 0.1 | 10 | 0 | 10 |
 | U 新手与专业共用画布 | 0.1 | 10 | 0 | 10 |
@@ -32,7 +32,7 @@
 | F 批量制作与节省材料 | 0.3 | 10 | 0 | 10 |
 | G 多方案与自动复查 | 0.4 | 10 | 0 | 10 |
 | H 双端深度集成 | 0.5 | 10 | 0 | 10 |
-| **合计** | | **130** | **5** | **125** |
+| **合计** | | **130** | **6** | **124** |
 
 ## 本轮完成（A04 面板开关 + UI 设计系统层）
 
@@ -63,17 +63,23 @@
 - **用户明确规则（2026-12-23 起生效）：后续不需要再在本地编译。** 即不再在本机执行 cargo build / cargo test 等重型编译验证；PR 与代码验证以代码审查、既有测试记录、远端 CI 或协作者验证结果为准。
 - 未合入 `fangcun-dev`：公开 `main` 与本地 `fangcun-dev` 为不同根历史，后续按需要在 `fangcun-dev` 上单独评估 cherry-pick 上游文件级改动（注意公开 `main` 含敏感信息清理后的文案差异）。
 
-## A06 目标守卫（REVIEW）与云端验证（2026-12-23）
+## A06 目标守卫（DONE）与云端验证（2026-12-23）
 
 - 新增 `apps/tracedraw/src/assistant/guard.rs`：`GuardReason` 8 类原因（空选、对象锁定、图层锁定、对象隐藏、图层隐藏、源文件只读、组内成员、剪裁框成员）+ `GuardPolicy`（组/剪裁成员默认 Block，permissive 时降为 Warn）+ `GuardReport::can_apply`（空选拒绝且绝不自动扩到整页；只读或任一对象阻断则整批拒绝，绝不静默丢对象只做剩余子集，对应 T03）。
 - App 桥接 `check_app` 走 `selected_rc()`、`layers_for_page`（含母版层）、`doc.ancestors` 判断组/剪裁祖先，`layer_holding` 递归找到所在图层；只读由源文件磁盘只读位判断。
 - 面板 `ui/assistant_docker.rs` 新增「可编辑性检查」区块（最多列 8 个阻断对象及具体原因，超出用 `assistant.guard_more` 提示）。
 - 测试：新增 17 项（guard 纯逻辑与文件权限 8 项、App headless 命令场景 6 项、面板无头渲染 3 项）。
 - 语言包：实际共 24 个语言包，12 个新键已补齐（zh-CN/zh-TW 用繁简中文，其余用英文源文本）。
-- 验证方式：按用户规则不在本机编译；由 GitHub Actions 云端 CI 编译并运行全部测试，通过后 CSV 状态由 REVIEW 改为 DONE 并补面板实机截图。
-- 上游同步（已完成）：PR #10 已将上游 TraceDraw 0.63.0 及后续修复（基线 9795a681 → bb52b0e，37 提交）合入公开 `main`（合并提交 `50483af`）；发版品牌改方寸由 PR #11 完成。
+- 验证结果（DONE）：PR #12 的 GitHub Actions 云端 CI 全部通过（`test`、`app-test`、4 个 `app-test-shard`、`merged-work` 共 7 项全绿），合并进 `main`（合并提交 `bf2413f`）；17 项新增测试在云端全部通过，任务表 A06 状态由 `REVIEW` 改为 `DONE`。
+- 上游同步（已完成）：PR #10 将上游 TraceDraw 0.63.0 及后续修复（基线 `9795a681` → `bb52b0e`，37 提交、93 文件）合入 `main`（合并提交 `50483af`）。冲突仅 24 个语言包（新增 `status.saved_fitted_text_as_curves`）与 `mcp.rs`（保留 `open_for_mcp` 并叠加 `finish_opening`），全部解决；上游把测试 `fitting_notes_the_path_and_following_is_off` 更名为 `fitting_notes_the_path_and_the_text_follows_it`，已按 `merged-work` 规则在 PR 描述列明。
+- 发版品牌与云端预览（PR #11，合并提交 `ebb6fbb`）：Windows 安装向导显示名/发布者/安装目录/快捷方式/12 种向导语言改为方寸品牌（机器名、`.tdraw`、ProgID、`tracedraw-*` 资产名保持不变）；自动更新器 `LATEST_URL`、`RELEASES_PAGE` 及帮助/崩溃反馈/欢迎页发布链接指向 `mxl2498/fangcun-draw`；`build.yml` Release 标题与说明中文化；新增 `.github/workflows/fangcun-preview.yml`（手动触发、云端 Windows x64 编译、产出安装包 + 便携 zip 并发布预发布 Release）。
+- 首次云端预览发布成功：`preview-v0.1.0-preview.1`（方寸 Draw 预览版 0.1.0-preview.1），附件 `tracedraw-0.1.0-preview.1-windows-x86_64-setup.exe`（约 47 MB）与 `tracedraw-0.1.0-preview.1-windows-x86_64-portable.zip`（约 62 MB）；已实机运行云端编译的便携包验证可正常启动（窗口标题「方寸 Draw - 欢迎屏幕」）。
+- 协作者 PR #13（`liaoyouyue`，合并提交 `07312d5`）补齐 #1/#6：CDR 7–11 有损文字保存/另存/选区另存前确认（取消零副作用）、MCP 拒绝有损写入、CLI `convert` 警告；命令搜索与助手面板新增「定位当前选区」。审查通过；修复其唯一 CI 失败 `no_text_only_command_buttons`（改为 `Ib::with_text` 图标按钮，提交 `ca2d1e5`）；#1、#6 按 PR 约定保持 open 待实测验收后关闭。
 
 ## 剩余风险 / 备注
+
+- **用户规则（2026-12-23 更新）**：协作者 PR 直接做代码审核，没问题就通过合并；不再等待或依赖编译、CI 结果与下载测试，后续同此。
+- 云端预览构建流水线已跑通；正式版可在 GitHub Actions 手动触发 `build` 并填写版本号发版，或重跑 `fangcun-preview` 指定新版本号。
 
 - 上游为 egui/eframe 原生 Rust 桌面应用；旧 MCP 插件（Tauri 工具箱）需在 fork 内用原生模块重做，保留原 MCP 入口。
 - `cargo clippy --workspace -D warnings` 在 `crates/core` 有 11 处上游既有报错（deprecated `fetch_update`、`chunks_exact` 等），本机 rustc 1.99.1 比上游 CI 的 1.97.0 严；本次改动的 `apps/tracedraw` 文件零告警。后续任务需按上游规则用固定工具链复核。

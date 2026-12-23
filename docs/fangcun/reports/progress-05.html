@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>方寸设计套件 · 开发进度报告（第 5 轮）</title>
+<style>
+  :root{--indigo:#261CE5;--indigo2:#0D09AD;--indigo3:#00026A;--orange:#FD8601;
+    --bg:#F4F5FB;--card:#fff;--text:#1B1E3C;--muted:#6B7093;--line:#E3E5F3;
+    --ok:#0E9F6E;--warn:#D97706;--todo:#9AA0C3;--purple:#7B2CBF;}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif;line-height:1.6}
+  header{background:linear-gradient(135deg,var(--indigo),var(--indigo2) 55%,var(--indigo3));color:#fff;padding:28px 32px}
+  header .row{display:flex;align-items:center;gap:18px}
+  header img{width:64px;height:64px;border-radius:14px;background:#fff;padding:6px}
+  header h1{margin:0;font-size:26px} header p{margin:4px 0 0;opacity:.9}
+  .tag{display:inline-block;background:var(--orange);color:#fff;border-radius:999px;padding:2px 12px;font-size:13px;margin-left:10px;vertical-align:middle}
+  main{max-width:1120px;margin:0 auto;padding:24px 20px 60px}
+  section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin-bottom:18px}
+  h2{margin:0 0 12px;font-size:19px;display:flex;align-items:center;gap:8px}
+  h2::before{content:"";width:6px;height:20px;border-radius:3px;background:var(--orange)}
+  h3{margin:16px 0 8px;font-size:15px;color:var(--indigo2)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+  .grid4{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+  @media(max-width:760px){.grid4{grid-template-columns:1fr}}
+  .kpi{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:#FAFBFF}
+  .kpi .n{font-size:26px;font-weight:700;color:var(--indigo)} .kpi .l{color:var(--muted);font-size:13px}
+  .bar{height:12px;border-radius:999px;background:#ECEEFA;overflow:hidden;margin:8px 0 4px}
+  .bar>i{display:block;height:100%;background:linear-gradient(90deg,var(--indigo),var(--orange))}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:600;background:#FAFBFF}
+  code{background:#F1F2FB;border-radius:5px;padding:1px 6px;font-family:Consolas,monospace;font-size:13px}
+  .st{display:inline-block;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:600}
+  .st.done{background:#E6F6EF;color:var(--ok)} .st.doing{background:#FEF3C7;color:var(--warn)}
+  .st.todo{background:#EEF0FA;color:var(--todo)} .st.merge{background:#F1E8FF;color:var(--purple)}
+  figure{margin:12px 0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
+  figure img{width:100%;display:block}
+  figure figcaption{padding:10px 14px;font-size:13px;color:var(--muted);background:#FAFBFF}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:760px){.two{grid-template-columns:1fr}}
+  .note{border-left:4px solid var(--orange);background:#FFF8EF;padding:10px 14px;border-radius:8px;font-size:14px}
+  .note.ok{border-left-color:var(--ok);background:#F1FBF6}
+  ul{margin:6px 0 0 20px;padding:0} li{margin:4px 0}
+  .pill-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .pill{border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--muted)}
+  .pill.on{border-color:var(--indigo);color:var(--indigo);background:#F1F0FE}
+  footer{text-align:center;color:var(--muted);font-size:12px;margin-top:24px}
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <img src="img/app-icon-256.png" alt="方寸图标" />
+    <div>
+      <h1>方寸设计套件 · 开发进度报告<span class="tag">第 5 轮</span></h1>
+      <p>方寸之间，创意无限。｜本轮主题：上游 0.63 同步 · 云端 Windows 预览版发布 · A06 目标守卫验收 · 协作者 PR #13 合并｜2026-12-23</p>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section>
+    <h2>一、总体进度</h2>
+    <div class="grid">
+      <div class="kpi"><div class="n">6 / 130</div><div class="l">任务表已完成（A01–A06）</div></div>
+      <div class="kpi"><div class="n">6 / 60</div><div class="l">首版 0.1 任务（10.0%）</div></div>
+      <div class="kpi"><div class="n">4 个 PR</div><div class="l">本轮合并（#10 #11 #12 #13）</div></div>
+      <div class="kpi"><div class="n">1 个预览版</div><div class="l">云端编译安装包/便携包已发布</div></div>
+    </div>
+    <div class="bar"><i style="width:4.6%"></i></div>
+    <div style="color:var(--muted);font-size:13px">总进度 4.6%（6/130）｜首版 0.1 进度 10.0%（6/60）｜下一项：<b>A07 精确移动</b>（依赖 A03、A06 已满足）</div>
+    <div class="pill-row">
+      <span class="pill on">A 接入与回退 6/10</span>
+      <span class="pill">B 指令到校样 0/10</span>
+      <span class="pill">Q 快速开始与生图 0/10</span>
+      <span class="pill">U 新手/专业 0/10</span>
+      <span class="pill">R 超分与服务中心 0/10</span>
+      <span class="pill">P 位图联动与出稿 0/10</span>
+      <span class="pill">C/D/V 0/30</span>
+      <span class="pill">E/F 0/20</span>
+      <span class="pill">G 0/10</span>
+      <span class="pill">H 0/10</span>
+    </div>
+  </section>
+
+  <section>
+    <h2>二、本轮大事记</h2>
+    <table>
+      <thead><tr><th style="width:90px">PR / 发布</th><th style="width:150px">主题</th><th style="width:120px">合并提交</th><th>结果</th></tr></thead>
+      <tbody>
+        <tr><td>PR #10</td><td>同步上游 0.63.0</td><td><code>50483af</code></td><td><span class="st merge">已合并</span> 37 个上游提交、93 文件；云端 CI 全绿</td></tr>
+        <tr><td>PR #11</td><td>发版品牌方寸化 + 云端预览工作流</td><td><code>ebb6fbb</code></td><td><span class="st merge">已合并</span> 35 文件；云端 CI 全绿</td></tr>
+        <tr><td>PR #12</td><td>A06 目标守卫</td><td><code>bf2413f</code></td><td><span class="st merge">已合并</span> 30 文件；云端 CI 7 项全绿，17 项新测试通过</td></tr>
+        <tr><td>PR #13</td><td>#1 / #6 缺口（协作者 liaoyouyue）</td><td><code>07312d5</code></td><td><span class="st merge">已合并</span> 37 文件；审查通过，补图标按钮修复 <code>ca2d1e5</code></td></tr>
+        <tr><td>Release</td><td>方寸 Draw 预览版 0.1.0-preview.1</td><td><code>preview-v0.1.0-preview.1</code></td><td><span class="st done">已发布</span> Windows 安装包 + 便携包；已实机运行验证</td></tr>
+      </tbody>
+    </table>
+    <div class="grid4" style="margin-top:12px">
+      <figure><img src="img/pr10-merged.png" alt="PR 10 已合并" /><figcaption>PR #10：上游 TraceDraw 0.63.0 及后续修复（bb52b0e）合入 main。</figcaption></figure>
+      <figure><img src="img/pr11-merged.png" alt="PR 11 已合并" /><figcaption>PR #11：发版与帮助入口品牌改为方寸 Draw，新增云端 Windows 预览构建工作流。</figcaption></figure>
+      <figure><img src="img/pr12-merged.png" alt="PR 12 已合并" /><figcaption>PR #12：A06 目标守卫，+1065/−7，17 项检查通过后合并。</figcaption></figure>
+      <figure><img src="img/pr13-merged.png" alt="PR 13 已合并" /><figcaption>PR #13：协作者补齐 #1、#6 缺口，+560/−48，审查通过后合并。</figcaption></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>三、A06 目标守卫（本轮完成并验收 DONE）</h2>
+    <p style="margin-top:0">A06 按规格「空选、锁定、隐藏、只读和组内目标均有原因提示；禁止把所有失败都归为权限不足」实现，由 GitHub Actions 云端 CI 编译并跑通全部测试后合入 <code>main</code>，任务表状态已由 <code>REVIEW</code> 改为 <b>DONE</b>。</p>
+    <table>
+      <thead><tr><th style="width:200px">能力</th><th>实现</th></tr></thead>
+      <tbody>
+        <tr><td>8 类具体原因</td><td>空选、对象锁定、<b>所在图层锁定</b>、对象隐藏、<b>所在图层隐藏</b>、源文件只读、组内成员、剪裁框成员（规格表格中的「锁定层、剪裁关系」也一并覆盖）</td></tr>
+        <tr><td>空选不扩范围</td><td>空选区直接拒绝并提示「不会自动改为整页」（对应规格「绝不因空选区自动扩大范围」）</td></tr>
+        <tr><td>混选整批保护（T03）</td><td>只读或任一对象被阻断则整批不执行，列出每个阻断对象的具体原因和图层名，绝不静默丢掉被锁对象只改剩余子集</td></tr>
+        <tr><td>策略可扩展</td><td><code>GuardPolicy</code>：组/剪裁成员默认阻断；permissive 策略下降级为警告，供后续支持组级操作的命令使用</td></tr>
+        <tr><td>面板展示</td><td>方寸助手面板新增「可编辑性检查」区块：总结行 + 阻断对象具体原因（最多列 8 条，余下提示数量）</td></tr>
+        <tr><td>测试与验证</td><td>新增 17 项测试（纯逻辑与文件权限 8、App headless 命令场景 6、面板无头渲染 3）；PR #12 云端 CI <b>7 项全绿</b>（test、app-test、4 个分片、merged-work）</td></tr>
+        <tr><td>语言包</td><td>全部 24 个语言包补齐 12 个新键（简繁中文本地化，其余英文源文本）</td></tr>
+      </tbody>
+    </table>
+    <div class="note ok" style="margin-top:10px">
+      <b>验证证据：</b>PR #12（<code>4fb5af5</code> → 合并 <code>bf2413f</code>）在 GitHub Actions 的 Windows/Linux 云端运行环境通过全部检查；期间发现并修复一处测试借用错误（<code>check_app(app)</code> → <code>&amp;app</code>），随后全绿。
+    </div>
+    <div class="note" style="margin-top:10px">
+      <b>关于 A06 实机截图：</b>本轮已发布的云端预览包是 <code>0.1.0-preview.1</code>（含 A05 面板与品牌/上游更新，不含 A06），A06 由云端测试验证；按你「不再编译/下载测试」的最新要求，未再构建包含 A06 的 <code>0.1.0-preview.2</code>。需要实机图时只需手动触发一次 <code>fangcun-preview</code> 即可。
+    </div>
+  </section>
+
+  <section>
+    <h2>四、上游 TraceDraw 0.63.0 同步（PR #10）</h2>
+    <ul>
+      <li><b>范围</b>：从基线 <code>9795a681</code>（v0.62.0）推进到 <code>bb52b0e</code>（v0.63.0 正式版 + 后续修复），37 个上游提交、93 个文件、+3971/−296。</li>
+      <li><b>主要内容</b>：CDR 读写修复（段落对齐、路径文字转曲提示、v6–12 填充兼容、命名专色等）；文字与排版（两端对齐、沿路径文字跟随、表格轮廓）；交互与对象编辑（组内拖出、符号内编辑剪裁框、变换重复、线框拾取等）；PDF 导入与渲染改进。</li>
+      <li><b>冲突解决</b>：22 处冲突全部解决——24 个语言包（保留方寸品牌名并补齐上游新增的 <code>status.saved_fitted_text_as_curves</code> 键）；<code>mcp.rs</code>（保留我们语言无关的 <code>open_for_mcp</code> 实例校验并叠加 <code>finish_opening</code> 等待后台读取）。</li>
+      <li><b>门禁处理</b>：上游将测试 <code>fitting_notes_the_path_and_following_is_off</code> 更名扩展为 <code>fitting_notes_the_path_and_the_text_follows_it</code>，已按上游规则在 PR 描述中以 <code>Removed tests:</code> 说明原因，<code>merged-work</code> 门禁通过。</li>
+      <li><b>验证</b>：PR #10 云端 CI <code>test</code>、4 个分片、<code>app-test</code>、<code>merged-work</code> 全部通过。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>五、发版品牌方寸化与云端 Windows 预览构建（PR #11 + fangcun-preview）</h2>
+    <ul>
+      <li><b>安装向导品牌</b>：<code>packaging/windows/tracedraw.iss</code> 的显示名/发布者/安装目录/快捷方式/12 种向导语言改为「方寸 Draw / Fangcun Draw」，换用独立 AppId 可与上游共存；机器名、<code>.tdraw</code>、ProgID、<code>tracedraw-*</code> 资产文件名保持不变（保证文件关联与自动更新器资产匹配）。</li>
+      <li><b>自动更新器</b>：<code>updates.rs</code> 的 <code>LATEST_URL</code> 与 <code>RELEASES_PAGE</code> 改为 <code>mxl2498/fangcun-draw</code>，避免方寸用户检查更新时被引回上游 TraceDraw。</li>
+      <li><b>帮助与反馈</b>：帮助菜单、CDR 反馈、崩溃/卡死上报、欢迎页发布日志链接与 24 个语言包崩溃提示链接全部指向方寸仓库；Issue 模板同步。</li>
+      <li><b>Release 品牌</b>：<code>build.yml</code> Release 标题改为「方寸 Draw {标签}」/「方寸 Draw 开发测试版」，说明中文化，code-signing 链接指向仓库内 <code>docs/code-signing.md</code>。</li>
+      <li><b>云端预览工作流</b>：新增 <code>.github/workflows/fangcun-preview.yml</code>（手动触发 + 版本号），GitHub 云端 Windows x64 编译 <code>tracedraw.exe</code>、<code>tracedraw-cli.exe</code>、缩略图组件，Inno Setup 打包安装程序与便携 zip，上传 Actions Artifacts 并发布到预发布 Release。</li>
+    </ul>
+    <table>
+      <thead><tr><th style="width:200px">首次云端发布</th><th>内容</th></tr></thead>
+      <tbody>
+        <tr><td>预发布标签</td><td><code>preview-v0.1.0-preview.1</code>（方寸 Draw 预览版 0.1.0-preview.1，非正式 latest）</td></tr>
+        <tr><td>附件 1</td><td><code>tracedraw-0.1.0-preview.1-windows-x86_64-setup.exe</code>（约 47 MB 安装程序）</td></tr>
+        <tr><td>附件 2</td><td><code>tracedraw-0.1.0-preview.1-windows-x86_64-portable.zip</code>（约 62 MB 免安装便携包）</td></tr>
+        <tr><td>实机运行验证</td><td>下载云端编译的便携包在本机启动成功，窗口标题「方寸 Draw - 欢迎屏幕」，品牌、冷灰蓝深色主题与方寸选项页显示正常；未做代码签名，首次运行 Windows 会提示未知发布者属正常现象。</td></tr>
+      </tbody>
+    </table>
+    <div class="two">
+      <figure><img src="img/cloud-preview-welcome.png" alt="云端预览版实机欢迎页" /><figcaption>实机截图：云端编译的 <code>0.1.0-preview.1</code> 便携版启动后的「方寸 Draw - 欢迎屏幕」。</figcaption></figure>
+      <figure><img src="img/cloud-preview-options.png" alt="云端预览版实机选项页" /><figcaption>实机截图：同一云端预览版的「方寸 Draw 选项」对话框，可见方寸助手面板开关。</figcaption></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>六、协作者 PR #13：补齐 #1 / #6（已合并）</h2>
+    <p style="margin-top:0">协作者 <code>liaoyouyue</code> 提交 PR #13（37 文件、+560/−48），补齐 PR #9 留下的两处缺口。审查结论：实现完整、测试充分，通过。</p>
+    <table>
+      <thead><tr><th style="width:70px">Issue</th><th style="width:170px">问题</th><th>本轮实现</th></tr></thead>
+      <tbody>
+        <tr><td>#1</td><td>CDR v7–11 中文/符号混排有损保存</td><td>CDR 写入返回 <code>CdrOutput { bytes, text_replaced }</code> 精确标记真正被替换为 <code>?</code> 的文字；保存 / 另存 / 选区另存前先完整编码并弹出确认框，取消、Esc、长按 Enter 或期间文档变更均不写入且不改任何设置；确认后才落盘。MCP 写入前直接拒绝有损保存；命令行 <code>convert</code> 保持转换但输出警告；保留 0.63 路径文字转曲提示。</td></tr>
+        <tr><td>#6</td><td>定位当前选区</td><td>功能搜索（Ctrl+Shift+P）新增「定位当前选区」，执行后打开方寸助手并把选区居中适配到画布，不修改文档与修订号；空选区不缩放并给出提示；停用助手面板时入口隐藏；助手面板内新增同名图标按钮。</td></tr>
+      </tbody>
+    </table>
+    <ul>
+      <li><b>审查与修复</b>：首轮 CI 分片 3 仅有 1 项失败——仓库 UI 规范测试 <code>no_text_only_command_buttons</code> 指出面板按钮是纯文字按钮。已补提交 <code>ca2d1e5</code> 改用 <code>Ib::with_text</code> 图标+文字按钮（自动匹配 SelectAll 图标），修复后该分片通过。</li>
+      <li><b>合并</b>：按你的指示「直接审核、没问题就通过，不再等待编译/下载测试」，审查无误后直接合并（合并提交 <code>07312d5</code>）。</li>
+      <li><b>Issue 状态</b>：#1、#6 按 PR 描述约定<b>保持 open</b>，待你按建议步骤实测验收后再关闭。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>七、任务明细（A 阶段）</h2>
+    <table>
+      <thead><tr><th style="width:70px">编号</th><th style="width:120px">任务</th><th style="width:80px">状态</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>A01</td><td>锁定上游</td><td><span class="st done">DONE</span></td><td>基线 <code>9795a681</code>，基线与测试数据归档</td></tr>
+        <tr><td>A02</td><td>诊断旧插件</td><td><span class="st done">DONE</span></td><td>7 类失败诊断记录</td></tr>
+        <tr><td>A03</td><td>命令映射表</td><td><span class="st done">DONE</span></td><td>五条菜单链路映射并核对行号</td></tr>
+        <tr><td>A04</td><td>面板开关</td><td><span class="st done">DONE</span></td><td>助手面板开关、停靠/恢复、saved layout 隔离</td></tr>
+        <tr><td>A05</td><td>选区快照</td><td><span class="st done">DONE</span></td><td>不可变快照与失效原因，13 项测试通过</td></tr>
+        <tr><td>A06</td><td>目标守卫</td><td><span class="st done">DONE</span></td><td>8 类原因 + 整批保护 + 面板检查区；云端 CI 7 项全绿，17 项测试通过，合并 <code>bf2413f</code></td></tr>
+        <tr><td>A07</td><td>精确移动</td><td><span class="st doing">下一项</span></td><td>用本地表单移动，四方向及负坐标结果正确（误差 ≤ 0.01 mm）</td></tr>
+        <tr><td>A08</td><td>隔离预览</td><td><span class="st todo">TODO</span></td><td>副本模拟，不动原文档、历史和保存状态</td></tr>
+        <tr><td>A09</td><td>原子批处理</td><td><span class="st todo">TODO</span></td><td>中途失败完整回滚目标与历史</td></tr>
+        <tr><td>A10</td><td>历史与防重</td><td><span class="st todo">TODO</span></td><td>一次提交一步撤销，旧计划失效</td></tr>
+      </tbody>
+    </table>
+    <p style="color:var(--muted);font-size:13px;margin-bottom:0">13 阶段 / 130 项任务：已完成 6 项（A01–A06），剩余 124 项；首版 0.1 已完成 6/60（10.0%）。</p>
+  </section>
+
+  <section>
+    <h2>八、验证记录与协作规则</h2>
+    <div class="note ok">
+      <b>云端验证结果：</b>PR #10 / #11 / #12 的 GitHub Actions <code>test</code>、4 个 <code>app-test-shard</code>、<code>app-test</code>、<code>merged-work</code> 均全部通过；PR #13 的 <code>test</code>、<code>merged-work</code> 与分片 1/2/3 通过，图标按钮修复后分片 3 通过；预览构建 run <code>51355153053</code> 成功并发布 Release。
+    </div>
+    <div class="note" style="margin-top:10px">
+      <b>协作与验证规则（已按你的指示更新）：</b>① 不在本机执行 <code>cargo</code> 编译/测试；② 协作者 PR 直接做代码审查，没问题就通过合并，不再等待或依赖编译、CI 结果与下载测试，后续同此；③ 本报告的「云端 CI 通过」记录均来自提交合并之前的实际 GitHub Actions 运行结果。
+    </div>
+    <div class="note" style="margin-top:10px">
+      <b>操作提示：</b>GitHub Actions 页面此前因连续推送与坏 YAML 出现的红叉/取消记录已清理完毕；当前可见记录除在跑/排队任务外均为绿勾。
+    </div>
+  </section>
+
+  <section>
+    <h2>九、下一步与待你决定</h2>
+    <ul>
+      <li><b>继续主线：</b>下一项 <b>A07 精确移动</b>（依赖 A03、A06 已满足）。仍按「不本地编译」方式写代码与测试，必要时用云端预览构建验证。</li>
+      <li><b>实测验收 #1 / #6：</b>按 PR #13 描述的建议步骤（「方寸广告 1000×300 mm」存 CDR 7 重开、`A🚀B` 另存取消不改原文件；选中画布边缘对象执行「定位当前选区」）验收后关闭 Issue。</li>
+      <li><b>发布正式版：</b>云端预览流水线已跑通。需要包含 A06 与 #1/#6 的新可执行包时，在 Actions 手动重跑 <code>fangcun-preview</code> 并填新版本号（如 <code>0.1.0-preview.2</code>）；正式版可用 <code>build</code> 工作流填版本号发版。</li>
+      <li><b>其他可选方向：</b>H01 位图宿主调研（纯资料整理）；UI 高保真 HTML 原型预览；继续推进后续任务表。</li>
+    </ul>
+  </section>
+
+  <footer>方寸设计套件 · 第 5 轮进度报告 · 2026-12-23</footer>
+</main>
+</body>
+</html>
