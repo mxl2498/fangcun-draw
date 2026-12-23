@@ -14652,3 +14652,7 @@ options.extract_frees_frame = "A tartalom kivétele visszaadja az egyszerű alak
 options.extract_frees_frame_tip = "Objektum > Keretbe vágás > Tartalom kivétele: a tartalom kikerül, a keret pedig visszaváltozik az egyszerű objektummá, amelyből készült. Kikapcsolva a keret üres keret marad új tartalomnak."
 dialog.embed_profile = "Színprofil beágyazása"
 dialog.embed_profile_desc = "A fájl magával viszi a színei színprofilját, hogy más programok a szándék szerint mutassák és nyomtassák: a Színkezelésben választott RGB-profilt, különben sRGB-t (CMYK PDF esetén a CMYK-profilt). Kikapcsolva a fájl nem tartalmaz profilt, mint eddig."
+
+file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
+dialog.cdr_rect_curve = "A 15–20. verzióban a téglalapok görbékké alakulnak."
+dialog.psd_raster_layers = "A PSD-rétegek raszterizálódnak. A szöveg és az alakzatok szerkesztéséhez tartsa meg az eredetit."

@@ -14651,3 +14651,7 @@ options.extract_frees_frame = "내용 추출 시 일반 도형으로 되돌리�
 options.extract_frees_frame_tip = "개체 > 프레임에 자르기 > 내용 추출: 내용이 빠져나오고 프레임은 원래의 일반 개체로 돌아갑니다. 끄면 프레임은 새 내용을 위한 빈 클립 프레임으로 남습니다."
 dialog.embed_profile = "색상 프로필 포함"
 dialog.embed_profile_desc = "파일에 색상이 속한 색상 프로필을 담아 다른 프로그램이 의도대로 표시하고 인쇄하게 합니다. 색상 관리에서 고른 RGB 프로필, 없으면 sRGB(CMYK PDF는 CMYK 프로필). 끄면 이전처럼 프로필을 담지 않습니다."
+
+file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
+dialog.cdr_rect_curve = "버전 15~20에서는 사각형이 곡선으로 변환됩니다."
+dialog.psd_raster_layers = "PSD 레이어가 래스터화됩니다. 텍스트와 도형을 편집하려면 원본을 보관하세요."

@@ -6497,6 +6497,9 @@ fn export_dialog(app: &mut App, ctx: &Context, st: &mut ExportState, close: &mut
                 let scripted = st.script.is_some();
                 let (_, ext) = EXPORT_FORMATS[st.format.min(EXPORT_FORMATS.len() - 1)];
                 let raster = !scripted && ((2..=7).contains(&st.format) || st.format == 15);
+                if !scripted && ext == "psd" {
+                    ui.label(tr("dialog.psd_raster_layers"));
+                }
                 if !scripted && ext == "ico" {
                     ui.horizontal(|ui| {
                         let label = ui.label(tr("docker.size"));

@@ -14650,3 +14650,7 @@ options.extract_frees_frame = "Extrair conteúdo devolve a forma normal"
 options.extract_frees_frame_tip = "Objeto > Recortar na moldura > Extrair conteúdo: o conteúdo sai e a moldura volta a ser o objeto normal de onde veio. Desligado, a moldura continua moldura, vazia e pronta para novo conteúdo."
 dialog.embed_profile = "Incorporar perfil de cor"
 dialog.embed_profile_desc = "O arquivo leva o perfil de cor em que estão as suas cores, para outros programas as mostrarem e imprimirem como deve ser: o perfil RGB escolhido na Gestão de cores, senão sRGB (num PDF em CMYK: o perfil CMYK). Desligado, o arquivo não leva perfil, como antes."
+
+file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
+dialog.cdr_rect_curve = "As versões 15 a 20 convertem retângulos em curvas."
+dialog.psd_raster_layers = "As camadas PSD são rasterizadas. Guarde o original para editar texto e formas."

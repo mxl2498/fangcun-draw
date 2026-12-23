@@ -14650,3 +14650,7 @@ options.extract_frees_frame = "Extraire le contenu rend la forme simple"
 options.extract_frees_frame_tip = "Objet > Découper dans un cadre > Extraire le contenu : le contenu sort et le cadre redevient l'objet simple dont il est issu. Désactivé, le cadre reste un cadre, vide et prêt pour un nouveau contenu."
 dialog.embed_profile = "Incorporer le profil couleur"
 dialog.embed_profile_desc = "Le fichier porte le profil couleur de ses couleurs, pour que d'autres programmes les affichent et les impriment comme prévu : le profil RVB choisi dans la Gestion des couleurs, sinon sRGB (un PDF CMJN : le profil CMJN). Désactivé, le fichier n'en porte aucun, comme avant."
+
+file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
+dialog.cdr_rect_curve = "Les versions 15 à 20 convertissent les rectangles en courbes."
+dialog.psd_raster_layers = "Les calques PSD sont pixellisés. Conservez l’original pour modifier le texte et les formes."

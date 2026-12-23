@@ -621,7 +621,8 @@ impl App {
     /// set; the system asks before replacing a file.
     fn system_save_as(&mut self) {
         let mut st = SaveAsState::new(self);
-        let tdraw = ("TraceDraw (*.tdraw)", TDRAW);
+        let name = tr("file.fangcun_tdraw");
+        let tdraw = (name.as_str(), TDRAW);
         let cdr = ("CorelDRAW (*.cdr)", CDR);
         let (first, second) = if st.cdr { (cdr, tdraw) } else { (tdraw, cdr) };
         let mut d = files::Dialog::new()
@@ -1580,7 +1581,7 @@ fn fields(ui: &mut Ui, st: &mut SaveAsState) {
                 if cdr {
                     tr("file.cdr_files")
                 } else {
-                    "TraceDraw (*.tdraw)".to_string()
+                    tr("file.fangcun_tdraw")
                 }
             },
             260.0,
@@ -1618,6 +1619,11 @@ fn fields(ui: &mut Ui, st: &mut SaveAsState) {
             }
         });
         ui.end_row();
+        if st.cdr && (15..=20).contains(&st.version) {
+            ui.label("");
+            ui.label(tr("dialog.cdr_rect_curve"));
+            ui.end_row();
+        }
         // Only the selected objects go into the file (#2195).
         ui.label("");
         ui.add_enabled(

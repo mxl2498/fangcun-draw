@@ -14650,3 +14650,7 @@ options.extract_frees_frame = "İçeriği Çıkar düz şekli geri verir"
 options.extract_frees_frame_tip = "Nesne > Çerçeveye Kırp > İçeriği Çıkar: içerik dışarı çıkar ve çerçeve yapıldığı düz nesneye geri döner. Kapalıyken çerçeve, yeni içerik için boş bir çerçeve olarak kalır."
 dialog.embed_profile = "Renk profilini göm"
 dialog.embed_profile_desc = "Dosya, renklerinin ait olduğu renk profilini taşır; böylece diğer programlar renkleri amaçlandığı gibi gösterir ve yazdırır: Renk Yönetiminde seçilen RGB profili, yoksa sRGB (CMYK PDF'de CMYK profili). Kapalıyken dosya eskisi gibi profil taşımaz."
+
+file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
+dialog.cdr_rect_curve = "15 ile 20 arasındaki sürümlerde dikdörtgenler eğrilere dönüşür."
+dialog.psd_raster_layers = "PSD katmanları rasterleştirilir. Metin ve şekilleri düzenlemek için asıl dosyayı saklayın."

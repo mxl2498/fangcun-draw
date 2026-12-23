@@ -14650,3 +14650,7 @@ options.extract_frees_frame = "内容の抽出で通常の図形に戻す"
 options.extract_frees_frame_tip = "オブジェクト > フレームにクリップ > 内容の抽出：内容が取り出され、フレームは元の通常のオブジェクトに戻ります。オフのときは、フレームは空のクリップ フレームのまま新しい内容を待ちます。"
 dialog.embed_profile = "カラー プロファイルを埋め込む"
 dialog.embed_profile_desc = "ファイルに色が属するカラー プロファイルを含め、他のプログラムで意図どおりに表示・印刷されるようにします。カラー マネジメントで選んだ RGB プロファイル、なければ sRGB（CMYK の PDF では CMYK プロファイル）。オフでは従来どおりプロファイルを含めません。"
+
+file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
+dialog.cdr_rect_curve = "バージョン 15～20 では長方形が曲線になります。"
+dialog.psd_raster_layers = "PSD レイヤーはラスタライズされます。文字や図形の編集には元のファイルを残してください。"

@@ -11216,6 +11216,34 @@ impl App {
     }
 
     pub fn open_path_with_password(&mut self, path: PathBuf, password: &str) {
+        self.open_path_with_background_policy(path, password, true);
+    }
+
+    /// MCP returns the active drawing immediately. It cannot rely on a later
+    /// UI frame to finish loading the file, or on translated status strings.
+    pub(crate) fn open_for_mcp(&mut self, path: PathBuf) -> Result<(), String> {
+        if self.opening.is_some() || self.open_notice.is_some() {
+            return Err("another drawing is opening".into());
+        }
+        if !is_template_path(&path) {
+            if let Some(i) = self.tab_with_file(&path) {
+                self.switch_document(i);
+                return if self.active_doc == i {
+                    Ok(())
+                } else {
+                    Err("could not activate the requested drawing".into())
+                };
+            }
+        }
+        let before = self.engine.instance();
+        self.open_path_with_background_policy(path.clone(), "", false);
+        if self.engine.instance() == before {
+            return Err(format!("could not open {}: {}", path.display(), self.status));
+        }
+        Ok(())
+    }
+
+    fn open_path_with_background_policy(&mut self, path: PathBuf, password: &str, background: bool) {
         let ext = Self::file_kind(&path);
         // A format kept closed by its maker (#2589): say how to bring the
         // drawing in, instead of a reading error.
@@ -11245,7 +11273,8 @@ impl App {
         // as a large picture did.
         // A damaged `.cdr` opened anyway is read here, where the flag that
         // says so is set (#4332).
-        if matches!(ext.as_str(), "tdraw" | "cdr" | "cmx")
+        if background
+            && matches!(ext.as_str(), "tdraw" | "cdr" | "cmx")
             && opened_read.is_none()
             && !(ext == "cdr" && self.open_damaged_anyway)
         {
@@ -11278,7 +11307,8 @@ impl App {
         // interface's thread: its notice dropped what was read, so the
         // file was read again and again, the two windows taking turns
         // (#4525).
-        if ext != "tdraw"
+        if background
+            && ext != "tdraw"
             && ext != "pdf"
             && ext != "ai"
             && opened_read.is_none()
@@ -11581,7 +11611,7 @@ impl App {
             // A large PDF is read off the interface's thread, with the
             // window that shows how far it got; the open goes on here
             // once it is read (#5126).
-            if opened_read.is_none() {
+            if background && opened_read.is_none() {
                 if let Some(size) = crate::opening::wants_background(&path) {
                     if let Some(old) = &self.opening {
                         if old.path != path {

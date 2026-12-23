@@ -22133,10 +22133,14 @@ fn the_three_dot_button_lists_the_panels_with_their_pictures() {
     );
     // Every panel has a row (the replay walk counts the rows drawn), and
     // the list, taller than the window, is held within it.
-    replay::start(usize::MAX);
-    frame(&ctx, &mut app, Vec::new(), Modifiers::NONE);
-    let (_, rows) = replay::finish();
-    assert_eq!(rows, DockerTab::ALL.len());
+    // The optional assistant is separate from the permanent panels.
+    for enabled in [false, true] {
+        app.settings.assistant_panel = enabled;
+        replay::start(usize::MAX);
+        frame(&ctx, &mut app, Vec::new(), Modifiers::NONE);
+        let (_, rows) = replay::finish();
+        assert_eq!(rows, DockerTab::ALL.len() + usize::from(enabled));
+    }
     let area = ctx
         .memory(|m| m.area_rect(menu))
         .expect("the list is shown");

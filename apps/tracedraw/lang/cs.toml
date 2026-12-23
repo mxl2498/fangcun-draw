@@ -14650,3 +14650,7 @@ options.extract_frees_frame = "Vyjmout obsah vrátí obyčejný tvar"
 options.extract_frees_frame_tip = "Objekt > Oříznout do rámečku > Vyjmout obsah: obsah se vyjme a rámeček se vrátí na obyčejný objekt, ze kterého vznikl. Vypnuto: rámeček zůstane prázdným rámečkem pro nový obsah."
 dialog.embed_profile = "Vložit barevný profil"
 dialog.embed_profile_desc = "Soubor nese barevný profil svých barev, aby je jiné programy zobrazily a vytiskly správně: profil RGB zvolený ve Správě barev, jinak sRGB (PDF v CMYK: profil CMYK). Vypnuto: soubor žádný nenese, jako dosud."
+
+file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
+dialog.cdr_rect_curve = "Ve verzích 15 až 20 se obdélníky převedou na křivky."
+dialog.psd_raster_layers = "Vrstvy PSD se rastrují. Pro úpravy textu a tvarů si ponechte originál."

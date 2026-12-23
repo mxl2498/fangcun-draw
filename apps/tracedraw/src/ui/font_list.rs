@@ -2104,7 +2104,12 @@ mod tests {
             tints.clear();
             for s in &out.shapes {
                 if let egui::Shape::Mesh(m) = &s.shape {
-                    if m.texture_id != egui::TextureId::default() {
+                    // Only the family name preview, not icons in the same row.
+                    if app.font_previews.pictures.iter().any(|(key, picture)| {
+                        key.family == family
+                            && key.text == family
+                            && picture.as_ref().is_some_and(|p| p.texture.id() == m.texture_id)
+                    }) {
                         tints.extend(m.vertices.iter().map(|v| v.color));
                     }
                 }
@@ -2112,7 +2117,9 @@ mod tests {
         }
         assert!(!tints.is_empty());
         assert!(tints.iter().all(|c| *c != Color32::WHITE), "{tints:?}");
-        assert!(tints.iter().all(|c| c.r() == c.g() && c.g() == c.b()));
+        // The theme's foreground can have a hue.
+        let expected = Tokens::text();
+        assert!(tints.iter().all(|c| *c == expected), "{expected:?}: {tints:?}");
     }
 
     /// The list draws open, with every filter, styles shown, a long list

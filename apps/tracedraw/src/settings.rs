@@ -4477,11 +4477,16 @@ impl Settings {
     /// they hold, the light theme included; [`Settings::default`] stays
     /// as it was for them and for the tests.
     pub fn first_run() -> Settings {
-        Settings {
+        let mut settings = Settings {
             theme: crate::theme::Theme::Dark.id().to_string(),
             colored_icons: true,
             ..Settings::default()
+        };
+        if crate::shortcuts::mac_keys() {
+            settings.close_quit_keys = true;
+            crate::shortcuts::set_close_quit_keys(&mut settings.shortcuts, true);
         }
+        settings
     }
 
     pub fn save(&self) {
@@ -4941,6 +4946,11 @@ mod tests {
     #[test]
     fn a_new_install_starts_dark_with_coloured_icons_and_saved_ones_stay() {
         let s = Settings::first_run();
+        assert_eq!(s.close_quit_keys, crate::shortcuts::mac_keys());
+        assert_eq!(
+            s.shortcuts.iter().any(|(id, key)| id == "menu.window.close_window" && key == "Ctrl+W"),
+            crate::shortcuts::mac_keys()
+        );
         assert_eq!(s.theme, "dark");
         assert!(s.colored_icons);
         assert_eq!(effective_theme_with(&s, crate::system_prefs::SystemPrefs::default()), "dark");

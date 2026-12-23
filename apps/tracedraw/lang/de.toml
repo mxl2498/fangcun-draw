@@ -14650,3 +14650,7 @@ options.extract_frees_frame = "Inhalt extrahieren gibt die einfache Form zurück
 options.extract_frees_frame_tip = "Objekt > In Rahmen beschneiden > Inhalt extrahieren: Der Inhalt kommt heraus und der Rahmen wird wieder das einfache Objekt, aus dem er gemacht wurde. Aus bleibt der Rahmen ein leerer Rahmen für neuen Inhalt."
 dialog.embed_profile = "Farbprofil einbetten"
 dialog.embed_profile_desc = "Die Datei trägt das Farbprofil ihrer Farben, damit andere Programme sie wie gemeint anzeigen und drucken: das im Farbmanagement gewählte RGB-Profil, sonst sRGB (bei einem CMYK-PDF das CMYK-Profil). Aus trägt die Datei keines, wie bisher."
+
+file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
+dialog.cdr_rect_curve = "Version 15 bis 20 wandelt Rechtecke in Kurven um."
+dialog.psd_raster_layers = "PSD-Ebenen werden gerastert. Zum Bearbeiten von Text und Formen das Original behalten."
