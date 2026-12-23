@@ -11,9 +11,9 @@
 - 开发分支：`fangcun-dev`（本地提交，未推送）
 - 公开仓库：https://github.com/mxl2498/fangcun-draw （公开分支 `main`，协作者 `liaoyouyue` 已受邀）
 - 工具链：rustc 1.99.1 / cargo 1.99.1 / Windows 10.0.26300 x64
-- 已完成：A01、A02、A03、A04、**A05**；品牌替换完成；**UI 设计系统层完成**
-- 当前任务：**A06 目标守卫**（空选、锁定、隐藏、只读和组内目标均有原因提示）
-- 下一任务：A07 精确移动
+- 已完成：A01、A02、A03、A04、**A05**；**A06 目标守卫（REVIEW，待云端 CI 验证）**；品牌替换完成；**UI 设计系统层完成**
+- 当前任务：**A06 目标守卫**（REVIEW：代码与 17 项测试已写好，由 GitHub Actions 云端 CI 编译并验证后转 DONE）
+- 下一任务：A07 精确移动（依赖 A06 转 DONE）
 
 ## 全阶段进度（13 阶段 / 130 项）
 
@@ -62,6 +62,16 @@
 - 8 个 Issue 核对结果：#2、#3、#4、#5、#7、#8 修复完成（#3 按兼容策略仅加提示），已按用户指令逐一附核查评论并以 `state_reason: completed`（标记为已完成）关闭；#1（缺「无法编码退化为 ? 时明确提示」）与 #6（缺「定位当前选区」动作）保持 open，已在 PR #9 留言说明两处缺口供后续跟进。
 - **用户明确规则（2026-12-23 起生效）：后续不需要再在本地编译。** 即不再在本机执行 cargo build / cargo test 等重型编译验证；PR 与代码验证以代码审查、既有测试记录、远端 CI 或协作者验证结果为准。
 - 未合入 `fangcun-dev`：公开 `main` 与本地 `fangcun-dev` 为不同根历史，后续按需要在 `fangcun-dev` 上单独评估 cherry-pick 上游文件级改动（注意公开 `main` 含敏感信息清理后的文案差异）。
+
+## A06 目标守卫（REVIEW）与云端验证（2026-12-23）
+
+- 新增 `apps/tracedraw/src/assistant/guard.rs`：`GuardReason` 8 类原因（空选、对象锁定、图层锁定、对象隐藏、图层隐藏、源文件只读、组内成员、剪裁框成员）+ `GuardPolicy`（组/剪裁成员默认 Block，permissive 时降为 Warn）+ `GuardReport::can_apply`（空选拒绝且绝不自动扩到整页；只读或任一对象阻断则整批拒绝，绝不静默丢对象只做剩余子集，对应 T03）。
+- App 桥接 `check_app` 走 `selected_rc()`、`layers_for_page`（含母版层）、`doc.ancestors` 判断组/剪裁祖先，`layer_holding` 递归找到所在图层；只读由源文件磁盘只读位判断。
+- 面板 `ui/assistant_docker.rs` 新增「可编辑性检查」区块（最多列 8 个阻断对象及具体原因，超出用 `assistant.guard_more` 提示）。
+- 测试：新增 17 项（guard 纯逻辑与文件权限 8 项、App headless 命令场景 6 项、面板无头渲染 3 项）。
+- 语言包：实际共 24 个语言包，12 个新键已补齐（zh-CN/zh-TW 用繁简中文，其余用英文源文本）。
+- 验证方式：按用户规则不在本机编译；由 GitHub Actions 云端 CI 编译并运行全部测试，通过后 CSV 状态由 REVIEW 改为 DONE 并补面板实机截图。
+- 上游同步（已完成）：PR #10 已将上游 TraceDraw 0.63.0 及后续修复（基线 9795a681 → bb52b0e，37 提交）合入公开 `main`（合并提交 `50483af`）；发版品牌改方寸由 PR #11 完成。
 
 ## 剩余风险 / 备注
 

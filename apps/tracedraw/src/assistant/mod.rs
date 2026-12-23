@@ -2,7 +2,10 @@
 //!
 //! `snapshot` is the picture of what a plan acts on (A05): the drawing,
 //! its revision, the page and the objects, with what was true about
-//! them. The plan protocol and the target guard come with their own
-//! steps (A06, B03).
+//! them. `guard` is the target guard (A06): why a selected object cannot
+//! be edited (empty selection, object or layer lock, hidden, read-only
+//! source, group or clip-frame membership). The plan protocol comes with
+//! its own steps (B03).
 
+pub mod guard;
 pub mod snapshot;
