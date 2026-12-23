@@ -5,20 +5,21 @@
 - 规格：`docs/fangcun/DesignSuite-v1.1.md`
 - 任务表：`docs/fangcun/DesignTasks-v1.1.csv`（130 项，状态列维护）
 - 长期路线图：`docs/fangcun/ROADMAP.md`（13 阶段全量计划、依赖、阻塞项）
-- 进度报告：`docs/fangcun/reports/progress-01.html`、`progress-02.html`
+- 进度报告：`docs/fangcun/reports/progress-01.html`、`progress-02.html`、`progress-03.html`、`progress-04.html`
 - 上游：https://github.com/tracedraw/tracedraw
 - 基线提交：`9795a6812705190a909c7eddc38ef402b6cb8165`（v0.62.0）
 - 开发分支：`fangcun-dev`（本地提交，未推送）
+- 公开仓库：https://github.com/mxl2498/fangcun-draw （公开分支 `main`，协作者 `liaoyouyue` 已受邀）
 - 工具链：rustc 1.99.1 / cargo 1.99.1 / Windows 10.0.26300 x64
-- 已完成：A01、A02、A03、**A04**；品牌替换完成；**UI 设计系统层完成**
-- 当前任务：**A05 选区快照**（切页、切文档、撤销后数量与属性匹配画布）
-- 下一任务：A06 目标守卫
+- 已完成：A01、A02、A03、A04、**A05**；品牌替换完成；**UI 设计系统层完成**
+- 当前任务：**A06 目标守卫**（空选、锁定、隐藏、只读和组内目标均有原因提示）
+- 下一任务：A07 精确移动
 
 ## 全阶段进度（13 阶段 / 130 项）
 
 | 阶段 | 里程碑 | 任务数 | 已完成 | 剩余 |
 |---|---|---|---|---|
-| A 原生接入与可回退编辑 | 0.1 | 10 | 4 | 6 |
+| A 原生接入与可回退编辑 | 0.1 | 10 | 5 | 5 |
 | B 从指令到可交付校样 | 0.1 | 10 | 0 | 10 |
 | Q 快速开始、AI 控制与生图 | 0.1 | 10 | 0 | 10 |
 | U 新手与专业共用画布 | 0.1 | 10 | 0 | 10 |
@@ -31,7 +32,7 @@
 | F 批量制作与节省材料 | 0.3 | 10 | 0 | 10 |
 | G 多方案与自动复查 | 0.4 | 10 | 0 | 10 |
 | H 双端深度集成 | 0.5 | 10 | 0 | 10 |
-| **合计** | | **130** | **4** | **126** |
+| **合计** | | **130** | **5** | **125** |
 
 ## 本轮完成（A04 面板开关 + UI 设计系统层）
 
@@ -51,6 +52,15 @@
 - 对比度校验：四套主题 field/text 对比度 9.86–16.18，全部满足仓库测试阈值 4.5。
 - 遗留旧名修复：弹窗标题、选项页标题、更新卡片/进度、宏管理中的 "TraceDraw" 改为"方寸 Draw"。
 - 主题测试 18 项全过，i18n 测试 21 项全过。
+
+## 协作记录：PR #9 审查与合并（2026-12-23）
+
+- 协作者 `liaoyouyue` 提交 PR #9（`fix/mac-roundtrip` → `main`）修复 8 个 Issue。
+- 合并前 head 为 `56a5014`，合并时包含追加提交 `aa69a5d`（修复受助手面板行数与主题前景色影响的两处测试断言）。
+- 已用普通 merge commit 合并到公开 `main`：合并提交 `5541e8d377b6166bbf726d0b7213cf77d18bb20b`，PR 状态 `closed / merged`。
+- 合并后本地验证（`origin/main`）：`the_three_dot_button_lists_the_panels_with_their_pictures` 通过，`names_take_the_theme_text_colour` 通过；`names_are_drawn_in_their_own_font` 在本机失败（绘制色硬编码纯白 `0xffffffff` 的 `render_span` 光栅化断言 `r==255 && a==255`，与主题和 PR 无关，属本机字体环境差异）。
+- 8 个 Issue 核对结果：#2、#3、#4、#5、#7、#8 修复完成（#3 按兼容策略仅加提示）；#1 核心截断已修但「无法编码退化为 ? 时明确提示」未做；#6 已加面板入口但「定位当前选区」动作未做。8 个 Issue 均保持 open，已在 PR #9 留言说明两处缺口供后续跟进。
+- 未合入 `fangcun-dev`：公开 `main` 与本地 `fangcun-dev` 为不同根历史，后续按需要在 `fangcun-dev` 上单独评估 cherry-pick 上游文件级改动（注意公开 `main` 含敏感信息清理后的文案差异）。
 
 ## 剩余风险 / 备注
 
