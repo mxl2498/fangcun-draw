@@ -14669,3 +14669,5 @@ dialog.embed_profile_desc = "A fájl magával viszi a színei színprofilját, h
 file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
 dialog.cdr_rect_curve = "A 15–20. verzióban a téglalapok görbékké alakulnak."
 dialog.psd_raster_layers = "A PSD-rétegek raszterizálódnak. A szöveg és az alakzatok szerkesztéséhez tartsa meg az eredetit."
+assistant.locate_selection = "Aktuális kijelölés megkeresése"
+dialog.cdr_text_loss = "Ez a CDR-verzió a szöveg egy részét kérdőjelekre (?) cseréli. A szöveg megőrzéséhez mentse CDR 12 vagy újabb verzióban."

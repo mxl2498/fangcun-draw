@@ -12794,7 +12794,9 @@ fn old_versions_keep_thai_and_cyrillic_text_in_their_fonts_code_page() {
     doc.pages[0].layers[0].shapes = shapes;
     doc.set_ids(ids);
     for v in 7..=11 {
-        let bytes = document_to_cdr_version(&doc, v);
+        let output = document_to_cdr_with_report(&doc, v, &Previews::default());
+        assert!(!output.text_replaced);
+        let bytes = output.bytes;
         let (back, rep) = crate::open_bytes(&bytes, "back").expect("reads back");
         let mut read: Vec<String> = Vec::new();
         let mut all = Vec::new();
@@ -12814,4 +12816,27 @@ fn old_versions_keep_thai_and_cyrillic_text_in_their_fonts_code_page() {
     }
     assert_eq!(super::old_text_bytes("สวัสดี", Some(0)), None);
     assert_eq!(super::old_text_bytes("abc", Some(222)).map(|(_, c)| c), Some(None));
+}
+
+#[test]
+fn legacy_text_report_tracks_actual_replacements_only() {
+    let mut doc = doc_with(Vec::new());
+    let mut ids = doc.ids().clone();
+    let text = text_shape(
+        &mut ids,
+        vec![TextSpan::new("A🚀?", "Arial", 12.0)],
+        TextAlign::Left,
+    );
+    doc.pages[0].layers[0].shapes.push(text);
+    doc.set_ids(ids);
+    for version in 7..=12 {
+        let out = document_to_cdr_with_report(&doc, version, &Previews::default());
+        assert_eq!(out.text_replaced, version < 12);
+        let (back, _) = crate::open_bytes(&out.bytes, "back").expect("reads back");
+        let ShapeKind::Text { spans, .. } = &back.pages[0].layers[0].shapes[0].kind else {
+            panic!("text expected");
+        };
+        let read: String = spans.iter().map(|s| s.text.as_str()).collect();
+        assert_eq!(read, if version < 12 { "A??" } else { "A🚀?" });
+    }
 }

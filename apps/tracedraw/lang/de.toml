@@ -14667,3 +14667,5 @@ dialog.embed_profile_desc = "Die Datei trägt das Farbprofil ihrer Farben, damit
 file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
 dialog.cdr_rect_curve = "Version 15 bis 20 wandelt Rechtecke in Kurven um."
 dialog.psd_raster_layers = "PSD-Ebenen werden gerastert. Zum Bearbeiten von Text und Formen das Original behalten."
+assistant.locate_selection = "Aktuelle Auswahl anzeigen"
+dialog.cdr_text_loss = "Diese CDR-Version ersetzt Teile des Textes durch Fragezeichen (?). Speichern Sie als CDR 12 oder neuer, um den Text zu erhalten."

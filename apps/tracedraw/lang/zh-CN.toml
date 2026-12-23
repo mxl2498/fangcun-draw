@@ -14666,3 +14666,5 @@ dialog.embed_profile_desc = "文件带上其颜色所用的颜色配置文件，
 file.fangcun_tdraw = "方寸 Draw (*.tdraw)"
 dialog.cdr_rect_curve = "v15 至 v20 会将矩形转为曲线。"
 dialog.psd_raster_layers = "PSD 图层会转为位图。请保留原稿以便编辑文字和图形。"
+assistant.locate_selection = "定位当前选区"
+dialog.cdr_text_loss = "此版本的 CDR 会把部分文字替换为问号（?）。要保留原文，请另存为 CDR 12 或更高版本。"

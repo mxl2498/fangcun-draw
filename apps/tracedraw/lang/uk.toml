@@ -14664,3 +14664,5 @@ dialog.embed_profile_desc = "Файл містить колірний профі
 file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
 dialog.cdr_rect_curve = "У версіях 15–20 прямокутники стають кривими."
 dialog.psd_raster_layers = "Шари PSD растеризуються. Збережіть оригінал для редагування тексту та фігур."
+assistant.locate_selection = "Показати поточне виділення"
+dialog.cdr_text_loss = "У цій версії CDR частину тексту буде замінено знаками питання (?). Щоб зберегти текст, виберіть CDR 12 або новішу версію."

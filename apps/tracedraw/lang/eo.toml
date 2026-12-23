@@ -14660,3 +14660,5 @@ dialog.embed_profile_desc = "La dosiero portas la kolorprofilon de siaj koloroj,
 file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
 dialog.cdr_rect_curve = "En versioj 15 ĝis 20 ortanguloj iĝas kurboj."
 dialog.psd_raster_layers = "PSD-tavoloj iĝas rastrumaj. Konservu la originalon por redakti tekston kaj formojn."
+assistant.locate_selection = "Trovi la nunan elekton"
+dialog.cdr_text_loss = "Ĉi tiu versio de CDR anstataŭigos parton de la teksto per demandosignoj (?). Por konservi la tekston, elektu CDR 12 aŭ pli novan."

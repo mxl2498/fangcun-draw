@@ -35,6 +35,16 @@ pub fn assistant(app: &mut App, ui: &mut Ui) {
     );
     ui.add_space(6.0);
     context_bar(app, ui);
+    let locate_key = "assistant.locate_selection";
+    if ui
+        .add_enabled(
+            !app.selection.is_empty(),
+            crate::ui::btn_icons::Ib::with_text(locate_key, tr(locate_key)),
+        )
+        .clicked()
+    {
+        app.zoom_to_selection();
+    }
     ui.add_space(8.0);
     ui.separator();
     ui.add_space(6.0);
@@ -318,6 +328,7 @@ mod render_tests {
             .expect("a shape");
         app.select(vec![id]);
         let drawn = texts(&mut app, 320.0);
+        assert!(drawn.iter().any(|t| *t == tr("assistant.locate_selection")));
         assert!(
             drawn.iter().any(|t| *t == tr("assistant.kind_rectangle")),
             "{drawn:?}"

@@ -719,6 +719,14 @@ impl App {
         // about replacing): the drawing is written when it answers, on
         // a later frame, with the name and type chosen here.
         if files::ANDROID {
+            if st.cdr && st.version < 12 {
+                let options = st.clone();
+                files::Dialog::new()
+                    .add_filter("CDR", &[CDR])
+                    .set_file_name(st.file_name())
+                    .save_file(self, move |app, path| app.save_legacy_as(path, &options));
+                return true;
+            }
             self.apply_save_as_properties(st);
             self.remember_save_type(st);
             let cdr = st.cdr;
@@ -751,7 +759,9 @@ impl App {
         // The file the drawing was opened from (a `.cdr`, say) is the one
         // Save writes back to: the dialog already showed it, so it is not
         // asked about again (#3618).
-        let own = self.file.is_none()
+        // A legacy selection copy would replace the whole original.
+        let legacy_copy = st.cdr && st.version < 12 && st.selected_only && st.has_selection;
+        let own = !legacy_copy && self.file.is_none()
             && self
                 .opened_from
                 .as_deref()
@@ -760,6 +770,10 @@ impl App {
         if files::exists(&path) && !own && !chosen && st.replace.as_ref() != Some(&path) {
             st.replace = Some(path);
             return false;
+        }
+        if st.cdr && st.version < 12 {
+            self.save_legacy_as(path, st);
+            return true;
         }
         self.apply_save_as_properties(st);
         self.remember_save_type(st);
@@ -785,6 +799,41 @@ impl App {
             }
         }
         true
+    }
+
+    /// Stage a legacy Save As without touching the document, settings or
+    /// macro recorder until the user accepts the exact bytes to be written.
+    fn save_legacy_as(&mut self, path: PathBuf, st: &SaveAsState) {
+        use std::borrow::Cow;
+        let selected = st.selected_only && st.has_selection;
+        if !selected {
+            self.wait_for_saving();
+            self.flush_tracked_time();
+        }
+        let mut doc = if selected {
+            Cow::Owned(selection_save_document(self.doc(), &self.selection))
+        } else {
+            Cow::Borrowed(self.doc())
+        };
+        if doc.title != st.title.trim() {
+            doc.to_mut().title = st.title.trim().into();
+        }
+        let version = crate::app::writable_cdr_version(st.version);
+        // These versions cannot embed profiles or fonts.
+        let previews = crate::app::cdr_previews(&doc);
+        let output = tracedraw_cdr::write::document_to_cdr_with_report(&doc, version, &previews);
+        let meshes = (!selected).then(|| tracedraw_cdr::write::mesh_fills_kept_as_one_colour(&doc));
+        self.save_cdr_output(path, version, output, meshes, Some(st));
+    }
+
+    pub(crate) fn keep_cdr_options(&mut self, st: &SaveAsState) {
+        self.apply_save_as_properties(st);
+        self.remember_save_type(st);
+        self.cdr_embed_profile = st.embed_profile;
+        self.cdr_embed_fonts = st.embed_fonts;
+        if !files::WEB && !files::ANDROID {
+            self.settings.last_dir = Some(st.dir.clone());
+        }
     }
 
     /// The properties of the Save Drawing dialog go with the file (one
@@ -875,7 +924,9 @@ impl App {
         cdr_version: Option<u16>,
         tdraw_version: u32,
     ) {
-        self.note_recorded_line(&crate::scripting::save_script_line(&path, true));
+        if cdr_version.is_none() {
+            self.note_recorded_line(&crate::scripting::save_script_line(&path, true));
+        }
         let doc = selection_save_document(self.engine.document(), &self.selection);
         let result = match cdr_version {
             Some(version) => {
@@ -887,12 +938,10 @@ impl App {
                 }
                 let mut previews = crate::app::cdr_previews(&doc);
                 previews.embed_fonts = self.cdr_embed_fonts;
-                let bytes = tracedraw_cdr::write::document_to_cdr_version_with(
-                    &doc,
-                    crate::app::writable_cdr_version(version),
-                    &previews,
-                );
-                files::write(&path, bytes).map_err(|e| e.to_string())
+                let version = crate::app::writable_cdr_version(version);
+                let output =
+                    tracedraw_cdr::write::document_to_cdr_with_report(&doc, version, &previews);
+                return self.save_cdr_output(path, version, output, None, None);
             }
             None => {
                 let fonts = tracedraw_text::fonts();
@@ -908,6 +957,10 @@ impl App {
                 .map_err(|e| e.to_string())
             }
         };
+        self.saved_selection(&path, result);
+    }
+
+    pub(crate) fn saved_selection(&mut self, path: &Path, result: Result<(), String>) {
         self.status = match result {
             Ok(()) => trf(
                 "status.saved_selection",
@@ -2925,6 +2978,120 @@ mod tests {
             "{note}"
         );
         assert!(note.starts_with("Not embedded: "), "{note}");
+    }
+
+    #[test]
+    fn legacy_selection_copy_asks_before_replacing_the_source() {
+        let dir = temp_dir("legacy-selection-replace");
+        let path = dir.join("poster.cdr");
+        let mut app = drawing();
+        let bytes = tracedraw_cdr::write::document_to_cdr_version(app.doc(), 7);
+        std::fs::write(&path, &bytes).unwrap();
+        app.open_path(path.clone());
+        let selected = app.new_shape(ShapeKind::Rect {
+            rect: tracedraw_core::Rect::new(1.0, 1.0, 5.0, 5.0),
+            radius: 0.0,
+            corners: None,
+        }).unwrap();
+        app.select(vec![selected]);
+        let mut st = SaveAsState::new(&app);
+        st.set_cdr(true);
+        st.selected_only = true;
+        st.version = 7;
+        assert!(!app.finish_save_as(&mut st));
+        assert_eq!(st.replace, Some(st.target()));
+        assert_eq!(std::fs::read(path).unwrap(), bytes);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn legacy_text_loss_waits_for_consent_and_keeps_selection_saves_separate() {
+        let dir = temp_dir("legacy-text-warning");
+        let path = dir.join("poster.cdr");
+        std::fs::write(&path, b"original").unwrap();
+        let mut app = drawing();
+        let original_version = app.cdr_version;
+        let id = app.new_shape(ShapeKind::Text {
+            spans: vec![tracedraw_core::TextSpan::new("A🚀B", "Arial", 12.0)],
+            origin: tracedraw_core::Point::new(15.0, 30.0),
+            frame: None,
+            align: Default::default(),
+            para: Default::default(),
+            on_path: None,
+        }).unwrap();
+        let ctx = crate::theme::ui_context();
+        let mut st = SaveAsState::new(&app);
+        st.open_dir(dir.clone());
+        st.set_cdr(true);
+        st.name = "poster".into();
+        st.version = 7;
+        st.title = "new title".into();
+        st.subject = "new subject".into();
+        st.replace = Some(path.clone());
+        let revision = app.engine.revision();
+        let default_version = app.settings.formats.cdr_version;
+        let original_dir = app.settings.last_dir.clone();
+        app.toggle_recording();
+        // Keep Enter down as the save warning appears.
+        frame(&ctx, &mut app, true);
+        assert!(app.finish_save_as(&mut st));
+        assert!(matches!(app.dialog, Dialog::ConfirmCdrTextLoss { version: 7, .. }));
+        assert_eq!(std::fs::read(&path).unwrap(), b"original");
+        frame(&ctx, &mut app, true);
+        assert!(matches!(app.dialog, Dialog::ConfirmCdrTextLoss { .. }));
+        let release = egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: false,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame_with(&ctx, &mut app, vec![release.clone(), key(egui::Key::Escape)]);
+        assert!(matches!(app.dialog, Dialog::None));
+        app.toggle_recording();
+        assert!(!app.script_source.contains("doc.SaveAs("));
+        assert_eq!(app.engine.revision(), revision);
+        assert_eq!(app.settings.formats.cdr_version, default_version);
+        assert_eq!(app.settings.last_dir, original_dir);
+        assert_eq!(std::fs::read(&path).unwrap(), b"original");
+        assert_eq!(app.cdr_version, original_version);
+        assert!(app.file.is_none() && app.engine.is_dirty());
+
+        let args = serde_json::json!({"path": path, "version": 9});
+        let err = crate::mcp::call_tool(&mut app, "save", &args).unwrap_err();
+        assert_eq!(err, tr("dialog.cdr_text_loss"));
+        assert_eq!(std::fs::read(&path).unwrap(), b"original");
+        assert!(app.file.is_none() && app.engine.is_dirty());
+
+        let copy = dir.join("selection.cdr");
+        app.select(vec![id]);
+        app.save_selection_to(copy.clone(), Some(11), 0);
+        assert!(!copy.exists());
+        assert!(matches!(app.dialog, Dialog::ConfirmCdrTextLoss { .. }));
+        frame(&ctx, &mut app, false);
+        frame(&ctx, &mut app, true);
+        assert_eq!(version_of(&copy), Some(11));
+        assert!(app.file.is_none() && app.engine.is_dirty());
+
+        app.save_cdr_to(path.clone(), 7);
+        app.run(Command::SetTitle { title: "edited".into() });
+        frame(&ctx, &mut app, true);
+        assert_eq!(std::fs::read(&path).unwrap(), b"original");
+        assert!(app.engine.is_dirty());
+        app.save_cdr_to(path.clone(), 12);
+        assert_eq!(version_of(&path), Some(12));
+        assert!(!app.engine.is_dirty());
+        assert_eq!(app.cdr_version, Some(12));
+        assert!(app.finish_save_as(&mut st));
+        assert_eq!(version_of(&path), Some(12));
+        frame_with(&ctx, &mut app, vec![release]);
+        frame(&ctx, &mut app, true);
+        assert_eq!(version_of(&path), Some(7));
+        assert_eq!(app.doc().title, "new title");
+        assert_eq!(app.doc().metadata.subject, "new subject");
+        assert_eq!(app.cdr_version, Some(7));
+        assert_eq!(app.file.as_ref(), Some(&path));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// Save As with Selected only (#2195): the file holds the selected

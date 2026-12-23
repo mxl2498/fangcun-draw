@@ -12032,9 +12032,13 @@ impl App {
     /// keeps (Save writes it again).
     pub(crate) fn save_cdr_to(&mut self, path: PathBuf, version: u16) {
         let version = writable_cdr_version(version);
+        let previous = (self.cdr_version, self.cdr_unsaved_version);
         self.cdr_version = Some(version);
         self.cdr_unsaved_version = None;
         self.save_to(path);
+        if matches!(self.dialog, crate::ui::dialogs::Dialog::ConfirmCdrTextLoss { .. }) {
+            (self.cdr_version, self.cdr_unsaved_version) = previous;
+        }
     }
 
     pub(crate) fn save_to(&mut self, path: PathBuf) {
@@ -12055,15 +12059,13 @@ impl App {
         self.save_to_confirmed(path, progress);
     }
 
-    fn is_lossy_cdr_source(&self, path: &std::path::Path) -> bool {
+    pub(crate) fn is_lossy_cdr_source(&self, path: &std::path::Path) -> bool {
         self.cdr_lossy_source
             .as_ref()
             .is_some_and(|source| crate::files::same_path(source, &crate::files::canonical(path)))
     }
 
     pub(crate) fn save_to_confirmed(&mut self, path: PathBuf, progress: bool) {
-        // Script > Record keeps the save (#5134).
-        self.note_recorded_line(&crate::scripting::save_script_line(&path, false));
         // A save still being written ends first: two never write at once.
         self.wait_for_saving();
         // Time counted for the active task goes into the file too.
@@ -12076,13 +12078,7 @@ impl App {
         } else {
             0
         };
-        // Texts on a path go out as curves; the status says so (#6812).
-        let fitted = if cdr {
-            tracedraw_cdr::write::fitted_texts_saved_as_curves(self.engine.document())
-        } else {
-            0
-        };
-        let bytes = if cdr {
+        let output = if cdr {
             let doc = self.engine.document();
             let changed;
             let doc = if !self.cdr_embed_profile && doc.cmyk_profile.is_some() {
@@ -12107,12 +12103,9 @@ impl App {
             };
             let mut previews = cdr_previews(doc);
             previews.embed_fonts = self.cdr_embed_fonts;
-            Ok(tracedraw_cdr::write::document_to_cdr_version_with(
-                doc,
-                self.cdr_save_version(),
-                &previews,
-            ))
+            tracedraw_cdr::write::document_to_cdr_with_report(doc, self.cdr_save_version(), &previews)
         } else {
+            self.note_recorded_line(&crate::scripting::save_script_line(&path, false));
             // Fonts that came with other drawings go along (text imported
             // or pasted from them), and, with Embed fonts on, the
             // installed fonts the text uses whose licence allows it.
@@ -12158,9 +12151,66 @@ impl App {
             .map_err(|e| e.to_string());
             return self.saved_to(path, result);
         };
-        self.backup_before_save(&path);
-        let result = bytes.and_then(|b| crate::files::write(&path, b).map_err(|e| e.to_string()));
+        self.save_cdr_output(path, self.cdr_save_version(), output, Some(meshes), None);
+    }
+
+    /// A selection copy (no mesh count) must never mark the whole drawing saved.
+    pub(crate) fn save_cdr_output(
+        &mut self,
+        path: PathBuf,
+        version: u16,
+        output: tracedraw_cdr::write::CdrOutput,
+        meshes: Option<usize>,
+        options: Option<&crate::ui::save_as::SaveAsState>,
+    ) {
+        // A legacy Save As reaches here before changing any options or
+        // asking about the original file. A plain Save already asked.
+        let overwrite = options.is_some() && meshes.is_some() && self.is_lossy_cdr_source(&path);
+        if output.text_replaced || overwrite {
+            self.dialog = crate::ui::dialogs::Dialog::ConfirmCdrTextLoss {
+                path,
+                version,
+                bytes: output.bytes,
+                meshes,
+                options: options.map(|st| Box::new(st.clone())),
+                overwrite,
+                text_loss: output.text_replaced,
+                state: (self.engine.instance(), self.engine.revision()),
+            };
+            return;
+        }
+        self.write_cdr_output(path, version, &output.bytes, meshes, options);
+    }
+
+    pub(crate) fn write_cdr_output(
+        &mut self,
+        path: PathBuf,
+        version: u16,
+        bytes: &[u8],
+        meshes: Option<usize>,
+        options: Option<&crate::ui::save_as::SaveAsState>,
+    ) {
+        if meshes.is_some() {
+            self.backup_before_save(&path);
+        }
+        let result = crate::files::write(&path, bytes).map_err(|e| e.to_string());
         let saved = result.is_ok();
+        if saved {
+            if let Some(st) = options {
+                self.keep_cdr_options(st);
+            }
+            self.note_recorded_line(&crate::scripting::save_script_line(&path, meshes.is_none()));
+        }
+        let Some(meshes) = meshes else {
+            self.saved_selection(&path, result);
+            return;
+        };
+        if saved {
+            self.cdr_version = Some(version);
+            self.cdr_unsaved_version = None;
+        }
+        // Texts on a path go out as curves; the status says so (#6812).
+        let fitted = tracedraw_cdr::write::fitted_texts_saved_as_curves(self.engine.document());
         self.saved_to(path, result);
         if saved && meshes > 0 {
             self.status = format!(

@@ -14667,3 +14667,5 @@ dialog.embed_profile_desc = "ファイルに色が属するカラー プロフ�
 file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
 dialog.cdr_rect_curve = "バージョン 15～20 では長方形が曲線になります。"
 dialog.psd_raster_layers = "PSD レイヤーはラスタライズされます。文字や図形の編集には元のファイルを残してください。"
+assistant.locate_selection = "現在の選択範囲を表示"
+dialog.cdr_text_loss = "このバージョンの CDR では一部の文字が疑問符（?）に置き換わります。元の文字を保持するには CDR 12 以降で保存してください。"

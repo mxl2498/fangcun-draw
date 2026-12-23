@@ -14667,3 +14667,5 @@ dialog.embed_profile_desc = "Berkas membawa profil warna dari warna-warnanya, ag
 file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
 dialog.cdr_rect_curve = "Versi 15 hingga 20 mengubah persegi panjang menjadi kurva."
 dialog.psd_raster_layers = "Lapisan PSD dirasterisasi. Simpan berkas asli untuk menyunting teks dan bentuk."
+assistant.locate_selection = "Temukan pilihan saat ini"
+dialog.cdr_text_loss = "Versi CDR ini akan mengganti sebagian teks dengan tanda tanya (?). Untuk mempertahankan teks, simpan sebagai CDR 12 atau lebih baru."

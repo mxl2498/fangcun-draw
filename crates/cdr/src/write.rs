@@ -134,6 +134,19 @@ pub struct ShadowPicture {
 /// [`document_to_cdr_version`] with the pictures stored beside the drawing
 /// (version 16 and later).
 pub fn document_to_cdr_version_with(doc: &Document, version: u16, previews: &Previews) -> Vec<u8> {
+    document_to_cdr_with_report(doc, version, previews).bytes
+}
+
+/// Output of a single write, including losses that depend on the order
+/// in which the drawing's fonts and paragraphs were encoded.
+pub struct CdrOutput {
+    pub bytes: Vec<u8>,
+    /// At least one legacy paragraph used question marks for non-ASCII text.
+    pub text_replaced: bool,
+}
+
+/// As [`document_to_cdr_version_with`], reporting legacy text substitutions.
+pub fn document_to_cdr_with_report(doc: &Document, version: u16, previews: &Previews) -> CdrOutput {
     let v = Ver(version.clamp(OLDEST_VERSION, NEWEST_VERSION));
     let meshes = mesh_fills_kept_as_one_colour(doc);
     if meshes > 0 {
@@ -221,7 +234,10 @@ pub fn document_to_cdr_version_with(doc: &Document, version: u16, previews: &Pre
     // Every file the tests write passes the checker (`check.rs`).
     #[cfg(test)]
     crate::check::assert_clean(&out, v.0);
-    out
+    CdrOutput {
+        bytes: out,
+        text_replaced: w.text_replaced,
+    }
 }
 
 /// Whether master layer `l` goes onto the master page's desktop layer:
@@ -4933,6 +4949,7 @@ struct Writer<'a> {
     /// taken from the first text set in it that Windows-1252 cannot
     /// hold (see [`old_text_bytes`]); 0 (Latin) for the rest.
     font_charsets: HashMap<u16, u8>,
+    text_replaced: bool,
     bitmaps: Vec<Vec<u8>>,
     /// Bitmap pattern fills already written, matched by their picture's
     /// content (the pointer first, then the bytes) and size.
@@ -5167,6 +5184,7 @@ impl<'a> Writer<'a> {
             outline_ids: HashMap::new(),
             fonts: Vec::new(),
             font_charsets: HashMap::new(),
+            text_replaced: false,
             bitmaps: Vec::new(),
             next_usdn: 1,
             static_ids: HashMap::new(),
@@ -8319,10 +8337,12 @@ impl<'a> Writer<'a> {
                 }
                 let bytes = match encoded {
                     Some((bytes, _)) => bytes,
-                    None => text
-                        .chars()
-                        .map(|c| if c.is_ascii() { c as u8 } else { b'?' })
-                        .collect(),
+                    None => {
+                        self.text_replaced = true;
+                        text.chars()
+                            .map(|c| if c.is_ascii() { c as u8 } else { b'?' })
+                            .collect()
+                    }
                 };
                 t.bytes(&bytes);
             } else {

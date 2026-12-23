@@ -14662,3 +14662,5 @@ dialog.embed_profile_desc = "Tệp mang hồ sơ màu của các màu trong nó,
 file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
 dialog.cdr_rect_curve = "Phiên bản 15 đến 20 chuyển hình chữ nhật thành đường cong."
 dialog.psd_raster_layers = "Các lớp PSD được chuyển thành ảnh điểm. Giữ bản gốc để sửa văn bản và hình dạng."
+assistant.locate_selection = "Định vị vùng chọn hiện tại"
+dialog.cdr_text_loss = "Phiên bản CDR này sẽ thay một phần văn bản bằng dấu hỏi (?). Để giữ nguyên văn bản, hãy lưu dưới dạng CDR 12 trở lên."

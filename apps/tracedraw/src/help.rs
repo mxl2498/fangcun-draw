@@ -74,7 +74,9 @@ pub fn dialog_topic(d: &Dialog, options: OptionsPage) -> &'static str {
         }
         Dialog::EditFill(_) => "color/fills#edit-fill",
         Dialog::TableCount(_) => "objects/tables",
-        Dialog::OldCdrVersion { .. } | Dialog::ConfirmCdrOverwrite { .. } => {
+        Dialog::OldCdrVersion { .. }
+        | Dialog::ConfirmCdrTextLoss { .. }
+        | Dialog::ConfirmCdrOverwrite { .. } => {
             "get-started/open-and-save#save-as"
         }
         Dialog::DamagedFile { .. } | Dialog::OpenDrawingError(_) => "get-started/open-and-save",

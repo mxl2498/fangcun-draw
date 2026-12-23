@@ -14667,3 +14667,5 @@ dialog.embed_profile_desc = "फ़ाइल अपने रंगों की
 file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
 dialog.cdr_rect_curve = "संस्करण 15 से 20 में आयत वक्रों में बदल जाते हैं।"
 dialog.psd_raster_layers = "PSD की परतें रास्टर बन जाती हैं। पाठ और आकृतियाँ संपादित करने के लिए मूल फ़ाइल रखें।"
+assistant.locate_selection = "वर्तमान चयन दिखाएँ"
+dialog.cdr_text_loss = "इस CDR संस्करण में कुछ पाठ की जगह प्रश्न चिह्न (?) आएँगे। पाठ सुरक्षित रखने के लिए CDR 12 या बाद के संस्करण में सहेजें।"

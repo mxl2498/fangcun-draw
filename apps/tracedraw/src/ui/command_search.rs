@@ -60,6 +60,8 @@ pub enum Target {
     Tool(crate::tools::Tool),
     /// Open the panel, or bring it to the front (#4574).
     Panel(crate::app::DockerTab),
+    /// Open the assistant and fit the selection in the remaining canvas.
+    LocateSelection,
 }
 
 /// The kinds the rows are grouped by, in the empty box's order (#4574).
@@ -185,7 +187,7 @@ impl Found {
     /// lists keep it.
     pub fn id(&self) -> String {
         match self.target {
-            Target::Command => self.key.clone(),
+            Target::Command | Target::LocateSelection => self.key.clone(),
             Target::Setting { .. } => format!("setting:{}", self.key),
             Target::Tool(_) => format!("tool:{}", self.key),
             Target::Panel(_) => format!("panel:{}", self.key),
@@ -249,6 +251,8 @@ pub struct CommandSearch {
     pub entries: Vec<Found>,
     /// The text box takes the keyboard on the next frame.
     focus: bool,
+    /// Wait for the newly opened panel to take its share of the canvas.
+    pub(super) locate_in: Option<u64>,
 }
 
 impl CommandSearch {
@@ -517,6 +521,12 @@ fn gather(app: &mut App, ctx: &egui::Context) -> Vec<Found> {
         .filter(|e| e.key != MENU_KEY)
         .map(|e| en(Found::of(e), &e.key))
         .collect();
+    if crate::ui::assistant_docker::listed(app) {
+        let key = "assistant.locate_selection";
+        let mut action = Found::new(key, tr(key), tr("docker.assistant"), String::new());
+        action.target = Target::LocateSelection;
+        found.push(en(action, key));
+    }
     let settings = crate::ui::options::settings_index(app, ctx);
     found.extend(settings.iter().map(|e| {
         let f = Found::of_setting(e);
@@ -865,6 +875,16 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             }
             Target::Tool(tool) => app.set_tool(tool),
             Target::Panel(tab) => app.open_docker(tab),
+            Target::LocateSelection => {
+                if crate::ui::assistant_docker::enabled(app) {
+                    app.open_docker(crate::app::DockerTab::Assistant);
+                    if app.selection.is_empty() {
+                        app.status = tr("assistant.nothing_selected");
+                    } else {
+                        app.command_search.locate_in = Some(app.engine.instance());
+                    }
+                }
+            }
         }
         ctx.request_repaint();
     }
@@ -1144,6 +1164,83 @@ mod tests {
         app.options_page = OptionsPage::Bleed;
         frame(&mut app, Vec::new());
         assert!(app.options_highlight.is_none());
+    }
+
+    #[test]
+    fn assistant_locates_the_selection_after_opening_and_respects_the_switch() {
+        crate::i18n::with_thread_language("zh-CN", check_assistant_location);
+    }
+
+    fn check_assistant_location() {
+        use crate::app::DockerTab;
+        let ctx = crate::theme::ui_context();
+        let mut app = App::headless();
+        app.show_welcome = false;
+        app.settings.assistant_panel = true;
+        let frame = |app: &mut App, events| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1400.0, 900.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| crate::ui::root(app, ui));
+            out.textures_delta.clear();
+        };
+        let locate = |app: &mut App| {
+            app.command_search.open();
+            frame(app, vec![]);
+            frame(app, vec![]);
+            let entries = &app.command_search.entries;
+            assert!(keys(entries, "方寸助手").contains(&"assistant.locate_selection".to_owned()));
+            assert_eq!(keys(entries, "定位当前选区").first().unwrap(), "assistant.locate_selection");
+            frame(app, vec![egui::Event::Text("定位当前选区".into())]);
+            frame(app, vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+            frame(app, vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: false,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+            assert!(app.docker_open(DockerTab::Assistant));
+        };
+        let id = app.new_shape(tracedraw_core::ShapeKind::Rect {
+            rect: tracedraw_core::Rect::new(20.0, 10.0, 40.0, 20.0),
+            radius: 0.0,
+            corners: None,
+        }).unwrap();
+        app.select(vec![id]);
+        frame(&mut app, vec![]);
+        let before = app.view.zoom;
+        let revision = app.engine.revision();
+        locate(&mut app);
+        assert!(app.view.zoom > before);
+        let rect = app.view.rect_to_screen(app.selection_bounds().unwrap());
+        assert!(app.canvas_rect.contains_rect(rect));
+        assert!(rect.center().distance(app.canvas_rect.center()) < 1.0);
+        assert_eq!(app.selection, vec![id]);
+        assert_eq!(app.engine.revision(), revision);
+        app.select(vec![]);
+        let before = app.view;
+        locate(&mut app);
+        assert_eq!(app.view.zoom, before.zoom);
+        assert_eq!(app.view.origin, before.origin);
+        assert_eq!(app.status, tr("assistant.nothing_selected"));
+        app.settings.assistant_panel = false;
+        app.command_search.open();
+        frame(&mut app, vec![]);
+        assert!(!app.command_search.entries.iter().any(|f| matches!(
+            f.target, Target::LocateSelection | Target::Panel(DockerTab::Assistant)
+        )));
     }
 
     /// The box lists the menu bar's commands in the interface language,

@@ -14668,3 +14668,5 @@ dialog.embed_profile_desc = "파일에 색상이 속한 색상 프로필을 담�
 file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
 dialog.cdr_rect_curve = "버전 15~20에서는 사각형이 곡선으로 변환됩니다."
 dialog.psd_raster_layers = "PSD 레이어가 래스터화됩니다. 텍스트와 도형을 편집하려면 원본을 보관하세요."
+assistant.locate_selection = "현재 선택 영역 찾기"
+dialog.cdr_text_loss = "이 CDR 버전에서는 일부 문자가 물음표(?)로 바뀝니다. 원문을 유지하려면 CDR 12 이상으로 저장하세요."
