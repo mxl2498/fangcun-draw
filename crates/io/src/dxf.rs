@@ -485,6 +485,41 @@ impl Ctx<'_> {
                 g.name = Some(name);
                 Some(g)
             }
+            // A dimension (#6822): its lines, arrows and text are drawn in
+            // the block it names (code 2, an anonymous "*D" block), already
+            // in place, so the block goes in as it is. A dimension without
+            // its block is left out as before.
+            "DIMENSION" if depth <= 16 => {
+                let name = e.s(2).unwrap_or("").to_string();
+                let Some((_, ents)) = self.blocks.get(&name).cloned() else {
+                    self.warn("DIMENSION entities without their block are not imported");
+                    return None;
+                };
+                let layer_color = e.s(8).and_then(|l| self.layer_colors.get(l).copied());
+                let mut children = Vec::new();
+                for be in &ents {
+                    if let Some(mut c) = self.convert(be, depth + 1) {
+                        if be.i(62) == Some(0) {
+                            let col = self.color_of(e, layer_color);
+                            if let Some(s) = c.stroke.as_mut() {
+                                s.color = col;
+                            }
+                            if matches!(c.fill, Fill::Solid(_)) {
+                                c.fill = Fill::Solid(col);
+                            }
+                        }
+                        children.push(c);
+                    }
+                }
+                if children.is_empty() {
+                    return None;
+                }
+                let mut g = Shape::new(ShapeId(self.ids.shape().0), ShapeKind::Group { children });
+                g.fill = Fill::None;
+                g.stroke = None;
+                g.name = Some("Dimension".into());
+                Some(g)
+            }
             "POLYLINE" | "VERTEX" | "SEQEND" | "ATTRIB" | "ATTDEF" | "DIMENSION" | "VIEWPORT"
             | "IMAGE" | "LEADER" | "MLINE" | "REGION" | "BODY" | "3DSOLID" | "XLINE" | "RAY" => {
                 if matches!(e.kind.as_str(), "DIMENSION" | "IMAGE" | "LEADER" | "MLINE") {
@@ -2635,6 +2670,28 @@ mod tests {
         // margin shift (origin at the content's lower-left).
         assert!((b.width() - 50.8).abs() < 1e-6, "{b:?}");
         assert!((b.x0 - 5.0).abs() < 1e-6, "{b:?}");
+    }
+
+    /// #6822: a dimension comes in with what its block draws (the
+    /// measured line and its text), in place; one whose block is missing
+    /// is left out with a warning.
+    #[test]
+    fn dimensions_come_in_with_their_drawn_block() {
+        let text = "  0\nSECTION\n  2\nBLOCKS\n  0\nBLOCK\n  2\n*D1\n 10\n0\n 20\n0\n  0\nLINE\n  8\n0\n 10\n10\n 20\n20\n 11\n60\n 21\n20\n  0\nTEXT\n  8\n0\n 10\n30\n 20\n22\n 40\n3\n  1\n50\n  0\nENDBLK\n  0\nENDSEC\n  0\nSECTION\n  2\nENTITIES\n  0\nLINE\n  8\n0\n 10\n10\n 20\n0\n 11\n60\n 21\n0\n  0\nDIMENSION\n  8\n0\n  2\n*D1\n 10\n60\n 20\n20\n  0\nDIMENSION\n  8\n0\n  2\n*D9\n  0\nENDSEC\n  0\nEOF\n";
+        let mut ids = IdSource::default();
+        let imp = parse(text, &mut ids).expect("parse");
+        assert_eq!(imp.shapes.len(), 2, "{:?}", imp.warnings);
+        let ShapeKind::Group { children } = &imp.shapes[1].kind else {
+            panic!("the dimension as a group: {:?}", imp.shapes[1].kind);
+        };
+        assert_eq!(children.len(), 2);
+        assert!(children
+            .iter()
+            .any(|c| matches!(&c.kind, ShapeKind::Text { spans, .. } if spans[0].text == "50")));
+        // In place: as wide as the measured line, 20 above it.
+        let (line, dim) = (imp.shapes[0].bounds(), imp.shapes[1].bounds());
+        assert!((dim.x0 - line.x0).abs() < 1e-6, "{line:?} {dim:?}");
+        assert!(imp.warnings.iter().any(|w| w.contains("DIMENSION")), "{:?}", imp.warnings);
     }
 
     /// Blocks that insert each other ten times over, eight levels deep,

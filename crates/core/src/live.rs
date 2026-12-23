@@ -2275,23 +2275,38 @@ fn warp_pictures(
     // (a blurred curve): its outline bends below, and the picture drawn
     // in its place, made before, goes through the same warp, or the
     // object is drawn as it was, out of the perspective (#6572). The
-    // picture lies in the object's own space; it is brought back there
-    // while the object's transform keeps straight lines straight along
-    // the axes (a scale and a move). A picture warped above has its
-    // transform anew.
+    // picture lies in the object's own space; it is brought back there,
+    // directly while the object's transform keeps straight lines straight
+    // along the axes (a scale and a move), else resampled through the
+    // inverse of its transform: a turned or slanted object (a tilted
+    // oval ring) kept its picture as it was, out of the perspective
+    // (#6572). A picture warped above has its transform anew.
     let t = parent.map(|p| p * shape.transform);
     if let (Some(t), Some(fx)) = (t, shape.raster_fx.as_mut()) {
         let c = t.as_coeffs();
-        let axes = c[1].abs() < 1e-9 && c[2].abs() < 1e-9 && t.determinant().abs() > 1e-12;
-        if axes && !fx.png.is_empty() && fx.effects.iter().any(|e| e.visible) {
+        let axes = c[1].abs() < 1e-9 && c[2].abs() < 1e-9;
+        if t.determinant().abs() > 1e-12
+            && !fx.png.is_empty()
+            && fx.effects.iter().any(|e| e.visible)
+        {
             let pic = crate::bitmap_warp::Picture {
                 rect: fx.rect,
                 width_px: fx.width_px,
                 height_px: fx.height_px,
                 png: fx.png.clone(),
             };
-            if let Some(out) = f(&pic, t) {
-                fx.rect = t.inverse().transform_rect_bbox(out.rect);
+            let local = f(&pic, t).and_then(|out| {
+                if axes {
+                    Some(crate::bitmap_warp::Picture {
+                        rect: t.inverse().transform_rect_bbox(out.rect),
+                        ..out
+                    })
+                } else {
+                    crate::bitmap_warp::transformed(&out, t.inverse())
+                }
+            });
+            if let Some(out) = local {
+                fx.rect = out.rect;
                 fx.width_px = out.width_px;
                 fx.height_px = out.height_px;
                 fx.png = out.png;
@@ -8624,6 +8639,70 @@ mod tests {
         assert!(picture.y0 < outline.y0 && picture.y1 > outline.y1, "{picture:?} {outline:?}");
         assert!(picture.y0 > outline.y0 - 3.0 && picture.y1 < outline.y1 + 3.0, "{picture:?} {outline:?}");
         assert!(picture.x0 < outline.x0 && picture.x1 > outline.x1, "{picture:?} {outline:?}");
+    }
+
+    /// A turned blurred object in a group put in perspective follows it
+    /// too: the warped picture is taken back into the object's own space
+    /// through the inverse of its transform. Only objects scaled and moved
+    /// along the axes followed; a tilted ring kept its picture where it
+    /// was (#6572).
+    #[test]
+    fn a_turned_blurred_object_in_a_group_follows_the_groups_perspective() {
+        let rect = |id: u64, r: Rect| {
+            let mut s = Shape::new(crate::ShapeId(id), ShapeKind::Rect { rect: r, radius: 0.0, corners: None });
+            s.fill = Fill::Solid(crate::Color::rgb8(200, 30, 30));
+            s
+        };
+        let mut blurred = rect(2, Rect::new(-10.0, -10.0, 10.0, 10.0));
+        blurred.transform = Affine::translate((90.0, 10.0)) * Affine::rotate(0.3);
+        let px = vec![200u8; 22 * 22 * 4];
+        blurred.raster_fx = Some(Box::new(crate::document::RasterFx {
+            effects: vec![crate::document::BitmapEffect {
+                id: "gaussian_blur".into(),
+                params: Default::default(),
+                visible: true,
+            }],
+            rect: Rect::new(-11.0, -11.0, 11.0, 11.0),
+            width_px: 22,
+            height_px: 22,
+            png: crate::bitmap_warp::encode_rgba(22, 22, &px).expect("png").into(),
+            source: 0,
+        }));
+        let before = blurred.transform.transform_rect_bbox(Rect::new(-11.0, -11.0, 11.0, 11.0));
+        let mut g = Shape::new(
+            crate::ShapeId(1),
+            ShapeKind::Group {
+                children: vec![rect(3, Rect::new(0.0, -5.0, 110.0, 100.0)), blurred],
+            },
+        );
+        g.effects = vec![Effect::Perspective {
+            corners: [
+                Point::new(0.0, -5.0),
+                Point::new(110.0, 45.0),
+                Point::new(110.0, 145.0),
+                Point::new(0.0, 100.0),
+            ],
+        }];
+        let ev = evaluate(&g);
+        let ShapeKind::Group { children } = &ev.main.kind else {
+            panic!("a group")
+        };
+        let c = &children[1];
+        let outline = (c.transform * c.local_path()).bounding_box();
+        let fx = c.raster_fx.as_ref().expect("still blurred");
+        let picture = c.transform.transform_rect_bbox(fx.rect);
+        // The outline rose with the right side of the box...
+        assert!(outline.y0 > before.y0 + 20.0, "{outline:?} {before:?}");
+        // ...and the picture with it, round the outline.
+        assert!(picture.y0 <= outline.y0 && picture.y1 >= outline.y1, "{picture:?} {outline:?}");
+        assert!(picture.x0 <= outline.x0 && picture.x1 >= outline.x1, "{picture:?} {outline:?}");
+        assert!(picture.y0 > before.y0 + 15.0, "{picture:?} {before:?}");
+        // The picture is not empty where the outline is.
+        let (w, h, rgba) = crate::bitmap_warp::decode_rgba(&fx.png).expect("decodes");
+        let centre = c.transform.inverse() * outline.center();
+        let u = ((centre.x - fx.rect.x0) / fx.rect.width() * f64::from(w)) as usize;
+        let v = ((fx.rect.y1 - centre.y) / fx.rect.height() * f64::from(h)) as usize;
+        assert!(rgba[(v * w as usize + u) * 4 + 3] > 0, "transparent at the centre");
     }
 
     /// A perspective whose top corners meet (the frame a triangle) still

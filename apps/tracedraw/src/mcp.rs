@@ -146,6 +146,16 @@ fn str_arg<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
         .ok_or_else(|| format!("missing argument: {key}"))
 }
 
+/// Wait for a drawing read in the background (every .cdr and .cmx, and
+/// large files of other kinds) to come in: the window picks it up on its
+/// next frame, but a tool call answers at once, so without this it
+/// described the empty document it replaced (#6850).
+fn finish_opening(app: &mut App) {
+    while app.poll_opening() {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
 pub fn call_tool(app: &mut App, name: &str, args: &Value) -> Result<String, String> {
     match name {
         "open" => {
@@ -154,6 +164,7 @@ pub fn call_tool(app: &mut App, name: &str, args: &Value) -> Result<String, Stri
                 return Err(format!("no such file: {}", path.display()));
             }
             app.open_for_mcp(path)?;
+            finish_opening(app);
             Ok(describe(app).to_string())
         }
         "new_document" => {
@@ -361,6 +372,34 @@ mod tests {
                 "{f} is written by export_to but not named in: {description}"
             );
         }
+    }
+
+    /// #6850: a drawing read in the background (every .cdr outside the
+    /// tests) is waited for, so `open` describes it and not the empty
+    /// document it replaces.
+    #[test]
+    fn open_waits_for_a_drawing_read_in_the_background() {
+        let dir = std::env::temp_dir().join(format!("td-mcp-open-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("read later.tdraw");
+        let doc = tracedraw_core::Document::new(
+            "read later",
+            tracedraw_core::geometry::Size::new(123.0, 45.0),
+        );
+        let mut out = Vec::new();
+        doc.write_tdraw_version(&mut out, 2).expect("write");
+        std::fs::write(&path, &out).expect("write");
+        let mut app = App::headless();
+        app.opening = Some(crate::opening::Opening::start(
+            path.clone(),
+            String::new(),
+            out.len() as u64,
+        ));
+        finish_opening(&mut app);
+        assert!(app.opening.is_none());
+        let d: Value = serde_json::from_str(&describe(&app).to_string()).expect("json");
+        assert_eq!(d["pages"][0]["size_mm"]["width"], 123.0, "{d}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

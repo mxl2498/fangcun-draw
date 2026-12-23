@@ -30,6 +30,11 @@ fn number_in(name: &str, pattern: &str) -> Option<usize> {
     digits.parse().ok()
 }
 
+/// The pattern `name` is written in when it is a default page name.
+pub fn default_name_pattern(name: &str) -> Option<String> {
+    patterns().into_iter().find(|p| number_in(name, p).is_some())
+}
+
 /// Whether `cmd` changes which page stands where.
 pub fn changes_page_order(cmd: &Command) -> bool {
     matches!(

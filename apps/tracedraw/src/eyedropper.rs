@@ -1632,7 +1632,7 @@ impl App {
         let mut cmds = Vec::new();
         for t in &targets {
             let mut d = t.clone();
-            self.doc().defaults.apply_to(&mut d);
+            self.apply_defaults(&mut d);
             let one = std::slice::from_ref(t);
             cmds.extend(crate::copy_props::fill_commands(&d.fill, &d, one));
             cmds.extend(crate::copy_props::clear_character_outlines(one));

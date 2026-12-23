@@ -570,6 +570,10 @@ change marked `TraceDraw:` in a comment.
   edit box takes it. The typing programs of #5889 take a letter back so
   to put a vowel sign or half letter in its place; it was left out as a
   control character and the letters stayed in keyed order (#6427).
+- Change: Windows, such a backspace character that comes within 50 ms
+  of a press of Backspace is that press's own translation, come in after
+  one the typing program posted for it: it is left out, so the press
+  takes back one letter, not two (`back_down` in `keyboard.rs`, #6894).
 - Change: Windows, a borderless full-screen window (F9's full-screen
   preview) is one pixel taller than its monitor (`BORDERLESS_EXTRA` in
   `platform_impl/windows/window.rs`, used again where `WM_WINDOWPOSCHANGING`

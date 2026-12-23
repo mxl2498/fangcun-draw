@@ -1595,6 +1595,42 @@ mod tests {
         c
     }
 
+    /// #6801: the character outline of Properties (colour and width) on a
+    /// cell being edited goes to the cell's characters, the selected ones
+    /// or all of them; the borders of the table stay as they were.
+    #[test]
+    fn the_character_outline_in_a_cell_outlines_its_letters_not_the_borders() {
+        use tracedraw_core::Color;
+        let (mut app, id) = app_with_table();
+        app.table_click(id, at(0, 0), false);
+        app.cell_insert("Hello");
+        let before = table(&app);
+        let red = Color::rgb8(220, 0, 0);
+        crate::ui::text_docker::cells_outline_color(&mut app, red);
+        crate::ui::text_docker::cells_outline_width(&mut app, 0.5);
+        let after = table(&app);
+        let cell = &after.cells[after.cell_index(0, 0).unwrap()];
+        assert!(!cell.text.is_empty());
+        for sp in &cell.text {
+            let o = sp.outline.as_ref().expect("the letters take an outline");
+            assert_eq!(o.color, red, "{:?}", sp.text);
+            assert!((o.width - 0.5).abs() < 1e-9, "{:?}", sp.text);
+        }
+        let strip = |t: &tracedraw_core::Table| {
+            let mut t = t.clone();
+            for c in &mut t.cells {
+                c.text.clear();
+            }
+            t
+        };
+        assert_eq!(strip(&after), strip(&before), "the borders keep theirs");
+        // Width 0 takes the letters' outline off.
+        crate::ui::text_docker::cells_outline_width(&mut app, 0.0);
+        let t = table(&app);
+        let cell = &t.cells[t.cell_index(0, 0).unwrap()];
+        assert!(cell.text.iter().all(|sp| sp.outline.as_ref().is_some_and(|o| o.width == 0.0)));
+    }
+
     /// #5484: a drag inside a cell selects its characters (with the
     /// Table and the Text tool), leaving the cell it selects cells; a
     /// palette colour then goes to the selected characters, not to the

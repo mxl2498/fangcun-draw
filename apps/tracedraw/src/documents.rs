@@ -275,6 +275,7 @@ impl App {
             self.finish_clip_frame_edit();
         }
         self.clip_edit_outer.clear();
+        self.symbol_edit_outer = None;
         // Editing a symmetry ends with the drawing it is in; it stayed on,
         // its message in the status bar over the next drawing (#442).
         if self.symmetry_edit.is_some() {

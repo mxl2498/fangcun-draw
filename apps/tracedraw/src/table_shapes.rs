@@ -240,7 +240,7 @@ impl App {
                 }
             };
             let mut shape = Shape::new(id, kind);
-            self.doc().defaults.apply_to(&mut shape);
+            self.apply_defaults(&mut shape);
             if !it.name.is_empty() {
                 shape.name = Some(it.name.clone());
             }

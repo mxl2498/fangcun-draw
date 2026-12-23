@@ -4142,10 +4142,16 @@ fn edit_menu(app: &mut App, ui: &mut Ui) {
         ) {
             app.text_delete_forward();
         }
-    } else if item(ui, "menu.edit.delete", "Delete", has || app.nodes_chosen()) {
+    } else if item(
+        ui,
+        "menu.edit.delete",
+        "Delete",
+        has || app.nodes_chosen() || guides_picked,
+    ) {
         // With the Shape tool and nodes chosen: the nodes, not the
-        // object they belong to (#1982).
-        app.delete_nodes_or_selection();
+        // object they belong to (#1982); guidelines picked and no
+        // objects: the guidelines, as the Delete key does (#6827).
+        app.delete_command();
     }
     if item(ui, "menu.edit.delete_unselected", "Ctrl+Delete", has && !app.editing_text()) {
         app.delete_unselected();
@@ -4907,7 +4913,7 @@ fn object_menu(app: &mut App, ui: &mut Ui) {
         // A clip frame among the contents being edited is edited inside
         // the one round it (#4110).
         let edited = app.clip_frame_edit.as_ref().map(|(f, _)| *f);
-        let inner = clip_editing
+        let inner = (clip_editing || app.symbol_edit.is_some())
             && app.selected_shapes().iter().any(|s| {
                 matches!(s.kind, ShapeKind::ClipFrame { .. }) && Some(s.id) != edited
             });

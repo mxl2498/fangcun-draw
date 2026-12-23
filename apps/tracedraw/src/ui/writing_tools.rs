@@ -837,8 +837,9 @@ pub struct CustomHyphensState {
     pub selected: Option<usize>,
 }
 
-/// The languages offered: the interface's, else every one.
-const LANGUAGES: [(&str, &str); 18] = [
+/// The languages offered: the interface's, else every one. Each
+/// interface language is among them (#6777).
+const LANGUAGES: [(&str, &str); 24] = [
     ("en", "English"),
     ("pt", "Português"),
     ("es", "Español"),
@@ -857,6 +858,12 @@ const LANGUAGES: [(&str, &str); 18] = [
     ("ja", "日本語"),
     ("zh", "中文"),
     ("sv", "Svenska"),
+    ("hu", "Magyar"),
+    ("ko", "한국어"),
+    ("uk", "Українська"),
+    ("vi", "Tiếng Việt"),
+    ("lo", "ພາສາລາວ"),
+    ("eo", "Esperanto"),
 ];
 
 fn language_name(code: &str) -> String {
@@ -1126,6 +1133,21 @@ mod tests {
     use super::*;
     use crate::ui::dialogs::Dialog;
     use tracedraw_core::{ParagraphStyle, Point, Size, TextAlign, TextSpan};
+
+    /// Every interface language can be chosen for custom hyphens: with
+    /// Hungarian showing, its own definitions were not offered (#6777).
+    #[test]
+    fn every_interface_language_takes_custom_hyphens() {
+        for (code, _) in crate::i18n::LANGUAGES {
+            let base = code.split('-').next().unwrap_or(code);
+            assert!(
+                LANGUAGES.iter().any(|(c, _)| *c == base),
+                "{code} is not offered"
+            );
+        }
+        assert_eq!(language_name("hu"), "Magyar");
+        assert_eq!(parse_hyphenated("különböző", "kü-lön-bö-ző"), Some(vec![2, 5, 7]));
+    }
 
     fn text(app: &mut App, s: &str, frame: Option<Size>) -> ShapeId {
         app.new_shape(ShapeKind::Text {

@@ -4849,7 +4849,17 @@ fn frees_clip_contents(app: &App, ids: &[ShapeId], drop: RowDrop) -> bool {
         return false;
     };
     let contents = app.clip_edit_contents();
-    if ids.is_empty() || !ids.iter().all(|id| contents.contains(id)) {
+    // An object of the contents, or one in a group among them (dragged
+    // out of the group and the clip frame at once).
+    let inside = |id: &ShapeId| {
+        contents.contains(id)
+            || app
+                .doc()
+                .ancestors(*id)
+                .iter()
+                .any(|a| contents.contains(a))
+    };
+    if ids.is_empty() || !ids.iter().all(inside) {
         return false;
     }
     let out = |id: ShapeId| id == *frame || outside.contains(&id);
@@ -4916,6 +4926,13 @@ fn clip_rows(app: &mut App, ids: &[ShapeId], frame: ShapeId) {
 /// contents, and the object is selected. False when `id` is in no
 /// PowerClip.
 fn select_clip_content(app: &mut App, id: ShapeId) -> bool {
+    enter_clip_content(app, id, false)
+}
+
+/// [`select_clip_content`], or with `dragged` for a row dragged in the
+/// list: the contents are taken out for editing for an object
+/// inside a group among them too (it stayed stuck in the clip frame).
+fn enter_clip_content(app: &mut App, id: ShapeId, dragged: bool) -> bool {
     // Into each clip frame on the way to the object, outermost first: a
     // content of a clip frame inside another is reached through both
     // (#4110: only the innermost one was looked at, and editing it while
@@ -4935,7 +4952,7 @@ fn select_clip_content(app: &mut App, id: ShapeId) -> bool {
         let next_is_clip = doc
             .find_shape(next)
             .is_some_and(|s| matches!(s.kind, ShapeKind::ClipFrame { .. }));
-        if !in_contents || doc.shape(top).is_err() || (next != id && !next_is_clip) {
+        if !in_contents || doc.shape(top).is_err() || (next != id && !next_is_clip && !dragged) {
             break;
         }
         app.select(vec![top]);
@@ -5158,7 +5175,12 @@ fn drag_rows(
         // chosen, as a click on its row does, and then it is dropped, so
         // one drag frees it with no click first (#4061).
         if app.clip_frame_edit.is_none() && !app.doc().ancestors(dragged).is_empty() {
-            select_clip_content(app, dragged);
+            enter_clip_content(app, dragged, true);
+            // Not an object of the contents itself but one in a group
+            // among them: the row dragged is its own, still chosen.
+            if app.clip_frame_edit.is_some() && !app.selection.contains(&dragged) {
+                app.select(vec![dragged]);
+            }
         }
         let ids = dragged_objects(app, dragged);
         drop_rows(app, &ids, drop);
@@ -8777,6 +8799,73 @@ mod drag_tests {
         };
         assert_eq!(contents, [b]);
         assert!(app.doc().shape(c).is_ok(), "c on the layer, free");
+    }
+
+    /// An object in a group among a clip frame's contents, dragged out of
+    /// it in the list: it comes out onto the layer, and the rest of the
+    /// group stays inside.
+    #[test]
+    fn an_object_in_a_group_inside_a_clip_frame_drags_out() {
+        let ctx = crate::theme::ui_context();
+        let mut app = App::headless();
+        let a = app.new_shape(rect_kind()).expect("a");
+        let b = app.new_shape(rect_kind()).expect("b");
+        let c = app.new_shape(rect_kind()).expect("c");
+        app.select(vec![b, c]);
+        app.group_selection();
+        let g = app.selection[0];
+        clip_rows(&mut app, &[g], a);
+        app.objects_open_groups.insert(g);
+        app.select(vec![a]);
+        frame(&ctx, &mut app, Vec::new());
+        let rb = object_row(&ctx, b);
+        let layer = app.active_layer().expect("layer");
+        let rl = layer_row(&ctx, layer);
+        drag(&ctx, &mut app, rb.center(), rl.center());
+        if app.clip_frame_edit.is_some() {
+            app.finish_clip_frame_edit();
+        }
+        assert!(app.doc().shape(b).is_ok(), "b on the layer, free");
+        assert!(!app.doc().ancestors(b).contains(&a), "b out of the frame");
+        assert!(app.doc().ancestors(c).contains(&a), "c stays inside");
+    }
+
+    /// An object in a group inside a clip frame dropped beside another of
+    /// the same group changes place there (it stayed where it was), with
+    /// the contents taken out for editing as for any other content.
+    #[test]
+    fn an_object_in_a_group_inside_a_clip_frame_changes_place() {
+        let ctx = crate::theme::ui_context();
+        let mut app = App::headless();
+        let a = app.new_shape(rect_kind()).expect("a");
+        let b = app.new_shape(rect_kind()).expect("b");
+        let c = app.new_shape(rect_kind()).expect("c");
+        app.select(vec![b, c]);
+        app.group_selection();
+        let g = app.selection[0];
+        clip_rows(&mut app, &[g], a);
+        app.objects_open_groups.insert(g);
+        app.select(vec![a]);
+        frame(&ctx, &mut app, Vec::new());
+        let order = |app: &App| match &app.doc().find_shape(g).expect("g").kind {
+            ShapeKind::Group { children, .. } => children.iter().map(|s| s.id).collect::<Vec<_>>(),
+            _ => Vec::new(),
+        };
+        assert_eq!(order(&app), [b, c]);
+        let (rb, rc) = (object_row(&ctx, b), object_row(&ctx, c));
+        drag(
+            &ctx,
+            &mut app,
+            rb.center(),
+            rc.center() - Vec2::new(0.0, rc.height() * 0.4),
+        );
+        assert!(app.clip_frame_edit.is_some());
+        app.finish_clip_frame_edit();
+        assert_eq!(order(&app), [c, b]);
+        assert!(
+            app.doc().ancestors(g).contains(&a),
+            "the group stays inside"
+        );
     }
 
     /// A clip frame inside another (#4110): a click on a content of the

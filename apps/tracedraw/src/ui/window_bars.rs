@@ -548,7 +548,13 @@ const TAB_THUMB: f32 = 140.0;
 fn page_tabs(app: &mut App, ui: &mut Ui, area: Rect) {
     const SLANT: f32 = 5.0;
     app.page_tab_rects.clear();
-    let names: Vec<String> = app.doc().pages.iter().map(|p| p.name.clone()).collect();
+    // Arabic or Hebrew names with their words from right to left (#6851).
+    let names: Vec<String> = app
+        .doc()
+        .pages
+        .iter()
+        .map(|p| crate::ui::tabs::seen_title(&p.name))
+        .collect();
     let current = app.page_index();
     let n = names.len();
     if n == 0 {

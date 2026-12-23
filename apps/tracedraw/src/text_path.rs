@@ -1703,4 +1703,115 @@ mod tests {
             corner * before.transform
         );
     }
+
+    /// #6812: a text fitted to a path goes into a .cdr file as the
+    /// outlines of its letters, no longer editable there; the status
+    /// says so once it is saved, as it does for mesh fills. A .tdraw
+    /// keeps it, and says nothing.
+    #[test]
+    fn saving_text_on_a_path_to_cdr_says_it_went_as_curves() {
+        tracedraw_text::install();
+        if tracedraw_text::fonts().families().is_empty() {
+            return;
+        }
+        let mut app = App::headless();
+        app.settings.autocorrect.enabled = false;
+        let e = app
+            .new_shape(ShapeKind::Ellipse {
+                rect: Rect::new(60.0, 110.0, 140.0, 190.0),
+                arc: None,
+            })
+            .expect("circle");
+        app.start_text(Point::new(10.0, 20.0), None);
+        app.text_insert("ROUND");
+        app.finish_text();
+        let t = app.selection[0];
+        app.selection = vec![t, e];
+        app.fit_text_to_path();
+        assert_eq!(
+            tracedraw_cdr::write::fitted_texts_saved_as_curves(app.doc()),
+            1
+        );
+        let dir = std::env::temp_dir().join(format!("tracedraw-6812-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let cdr = dir.join("round.cdr");
+        app.save_to(cdr.clone());
+        assert!(cdr.is_file(), "{}", app.status);
+        assert!(app.status.contains("as curves"), "{}", app.status);
+        app.save_to(dir.join("round.tdraw"));
+        assert!(!app.status.contains("as curves"), "{}", app.status);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A text centred on the bottom of a circle and set off it, scaled
+    /// with the handles, grows in place: its distance from the circle
+    /// scales and the baseline it stands on changes length, so the
+    /// offset along it goes with that length. Left as it was, the text
+    /// drifted round the circle, further the bigger the scale, in the
+    /// drag outline and on release.
+    #[test]
+    fn a_centred_text_on_a_circle_scaled_with_the_handles_keeps_its_place() {
+        use tracedraw_core::geometry::Shape as _;
+        tracedraw_text::install();
+        if tracedraw_text::fonts().families().is_empty() {
+            return;
+        }
+        let mut app = App::headless();
+        app.settings.autocorrect.enabled = false;
+        let e = app
+            .new_shape(ShapeKind::Ellipse {
+                rect: Rect::new(60.0, 110.0, 140.0, 190.0),
+                arc: None,
+            })
+            .expect("circle");
+        app.start_text(Point::new(10.0, 20.0), None);
+        app.text_insert("HOME");
+        app.finish_text();
+        let t = app.selection[0];
+        app.selection = vec![t, e];
+        app.fit_text_to_path();
+        app.selection = vec![t];
+        app.place_fitted_text_round(true);
+        app.edit_fitted_text(|tp, _| tp.set_distance(6.0));
+        let middle = |app: &App| {
+            let sh = app.doc().shape(t).expect("text").1.clone();
+            app.visual_bounds(&sh).center()
+        };
+        let before = middle(&app);
+        assert!((before.x - 100.0).abs() < 1.5, "{before:?}");
+        // The letters' box is not quite symmetric about their advance, and
+        // the asymmetry grows with the scale; the drift this guards
+        // against is some centimetres.
+        for k in [1.5, 2.0] {
+            let corner = Affine::translate((20.0, 80.0))
+                * Affine::scale(k)
+                * Affine::translate((-20.0, -80.0));
+            assert!(app.resizes_fitted_text(t, corner, &[t]));
+            // The drag outline shows where the release leaves the text.
+            let shape = app.doc().shape(t).expect("text").1.clone();
+            let outline = crate::canvas::transform_outline_paths(&app, &shape, corner);
+            let shown = outline
+                .iter()
+                .map(|p| p.bounding_box())
+                .reduce(|a, b| a.union(b))
+                .expect("an outline")
+                .center();
+            app.select(vec![t]);
+            app.transform_selection(corner);
+            let after = middle(&app);
+            assert!(
+                (after.x - before.x).abs() < 3.0,
+                "scale {k}: {before:?} became {after:?}"
+            );
+            let released = app.doc().shape(t).expect("text").1.clone();
+            let made = released.page_path().bounding_box().center();
+            assert!(
+                (shown.x - made.x).abs() < 1e-6 && (shown.y - made.y).abs() < 1e-6,
+                "scale {k}: outline {shown:?}, release {made:?}"
+            );
+            app.undo();
+            assert!((middle(&app).x - before.x).abs() < 1e-6);
+        }
+    }
 }

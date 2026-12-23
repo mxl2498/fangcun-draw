@@ -1023,7 +1023,10 @@ pub(crate) fn character_panel(
     ui.horizontal_wrapped(|ui| {
         ui.label(egui::RichText::new("A").strong().color(Tokens::text_dim()))
             .rich_tip(tr("docker.text_outline"));
-        let char_scoped = app.text_selection_active() || app.chosen_chars_active();
+        // Table cells being edited: the outline goes to their characters,
+        // never to the cell borders (#6801).
+        let in_cells = app.table_edit.is_some();
+        let char_scoped = in_cells || app.text_selection_active() || app.chosen_chars_active();
         let stroke = if char_scoped {
             match span.as_ref().and_then(|s| s.outline.clone()) {
                 Some(o) => (o.width > 0.0).then_some(o),
@@ -1046,7 +1049,9 @@ pub(crate) fn character_panel(
                         .selectable_label((w - pt).abs() < 1e-3, width_name(w))
                         .clicked()
                     {
-                        if w <= 0.0 {
+                        if in_cells {
+                            cells_outline_width(app, w * 25.4 / 72.0);
+                        } else if w <= 0.0 {
                             app.apply_outline_color(None);
                         } else {
                             app.apply_outline_width(w * 25.4 / 72.0);
@@ -1070,7 +1075,9 @@ pub(crate) fn character_panel(
             .rich_tip(tr("docker.text_outline_width_desc"))
             .changed()
         {
-            if pt <= 0.0 && !char_scoped {
+            if in_cells {
+                cells_outline_width(app, pt * 25.4 / 72.0);
+            } else if pt <= 0.0 && !char_scoped {
                 app.apply_outline_color(None);
             } else {
                 app.apply_outline_width(pt * 25.4 / 72.0);
@@ -1081,7 +1088,9 @@ pub(crate) fn character_panel(
             // Dragging in the picker: one step, and the colour joins the
             // document palette on release, not every shade passed over
             // (#6030).
-            if app.live_stroke.is_some() || ui.input(|i| i.pointer.any_down()) {
+            if in_cells {
+                cells_outline_color(app, c);
+            } else if app.live_stroke.is_some() || ui.input(|i| i.pointer.any_down()) {
                 app.apply_outline_color_live(c);
             } else {
                 app.apply_outline_color(Some(c));
@@ -1767,6 +1776,36 @@ pub(crate) fn font_axes_button(app: &mut App, ui: &mut Ui, salt: &str) {
             )
         });
     }
+}
+
+/// The outline width (mm) of the characters of the table cells being
+/// edited (the selected ones, else the whole cell), keeping their colour;
+/// 0 takes their outline off. The cell borders keep theirs (#6801).
+pub(crate) fn cells_outline_width(app: &mut App, width: f64) {
+    app.cells_apply_style(move |sp| {
+        let mut st = sp
+            .outline
+            .clone()
+            .filter(|o| o.width > 0.0)
+            .unwrap_or_default();
+        st.width = width.max(0.0);
+        sp.outline = Some(st);
+    });
+}
+
+/// The outline colour of the characters of the table cells being edited,
+/// keeping their width (the default pen's when they have no outline). The
+/// cell borders keep theirs (#6801).
+pub(crate) fn cells_outline_color(app: &mut App, color: Color) {
+    app.cells_apply_style(move |sp| {
+        let mut st = sp
+            .outline
+            .clone()
+            .filter(|o| o.width > 0.0)
+            .unwrap_or_default();
+        st.color = color;
+        sp.outline = Some(st);
+    });
 }
 
 /// The text fill: the selected characters' colour while editing (or the

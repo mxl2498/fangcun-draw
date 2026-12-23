@@ -1328,7 +1328,7 @@ impl App {
             } else {
                 // Made of guidelines alone: the default fill and outline
                 // of a new curve (#4123).
-                self.doc().defaults.apply_to(&mut s);
+                self.apply_defaults(&mut s);
             }
             // The colours chosen in the tool's right-click menu (#4744).
             if let Some(fill) = &self.builder.fill {

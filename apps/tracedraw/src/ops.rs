@@ -2215,7 +2215,7 @@ impl App {
                 corners: None,
             },
         );
-        self.doc().defaults.apply_to(&mut shape);
+        self.apply_defaults(&mut shape);
         let cmds = [
             Command::AddShape { layer, shape },
             Command::Reorder {
@@ -3042,7 +3042,11 @@ impl App {
                                 overlay(&acc, p, Op::Weld)
                             }
                         });
-                    if any_open && !welded.elements().is_empty() {
+                    // The outer edge alone, as a lasso round the
+                    // objects: holes inside it (the cut-outs of a badge
+                    // whose letters are holes) are not part of it (#6811).
+                    // White Underbase keeps them.
+                    if (any_open || !self.boundary_keeps_holes) && !welded.elements().is_empty() {
                         tracedraw_core::shaping::outer_cover(&welded, 0.0)
                     } else {
                         welded

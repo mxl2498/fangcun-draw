@@ -33,6 +33,9 @@ if [ -f "$BIN/libtracedraw_thumbnailer.a" ]; then
   sed "s/__VERSION__/$VERSION/g" "$QL/Info.plist" > "$APPEX/Contents/Info.plist"
   SWIFT_ARCH=$([[ "$ARCH" == arm64 ]] && echo arm64 || echo x86_64)
   NATIVE=$(cat "$BIN/tracedraw_ql_libs.txt" 2>/dev/null || echo "-lSystem -lc -lm -liconv -framework CoreFoundation -framework Security")
+  # The compiler's own words go to the log and, cut short, to the
+  # annotation of a failure, which shows without the job's log (#6846).
+  QL_LOG="$ROOT/dist/quicklook-build.log"
   # shellcheck disable=SC2086
   if xcrun swiftc -module-name TraceDrawThumbnail -target "$SWIFT_ARCH-apple-macos11.0" \
       -O -parse-as-library -application-extension \
@@ -40,12 +43,15 @@ if [ -f "$BIN/libtracedraw_thumbnailer.a" ]; then
       "$BIN/libtracedraw_thumbnailer.a" $NATIVE \
       -framework QuickLookThumbnailing -framework CoreGraphics -framework Foundation \
       -Xlinker -e -Xlinker _NSExtensionMain \
-      -o "$APPEX/Contents/MacOS/TraceDrawThumbnail"; then
+      -o "$APPEX/Contents/MacOS/TraceDrawThumbnail" >"$QL_LOG" 2>&1; then
+    cat "$QL_LOG"
     codesign --force --sign - --entitlements "$QL/thumbnail.entitlements" "$APPEX"
     echo "Quick Look thumbnail extension built"
   else
+    cat "$QL_LOG" >&2
     rm -rf "$APP/Contents/PlugIns"
-    echo "::error::the Quick Look thumbnail extension did not build; the app ships without it (#5501)"
+    WHY=$(grep -E "error|undefined|ld:" "$QL_LOG" | head -n 6 | tr '\n' ' ' | cut -c1-900 || true)
+    echo "::error::the Quick Look thumbnail extension did not build; the app ships without it (#5501): $WHY"
   fi
 else
   echo "::warning::libtracedraw_thumbnailer.a not found: no Quick Look thumbnails (#5501)"

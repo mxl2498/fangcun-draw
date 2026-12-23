@@ -1513,6 +1513,13 @@ stand-in next to each missing family: "Arial (Liberation Sans)".
   circle follow it within a fraction of a degree; at a sharper corner
   each piece keeps its own direction (#2715,
   `document::tests::text_baselines_turn_smoothly_round_a_curve_and_keep_corners`).
+- Text on path, scaled with the Pick tool's handles: the letters scale
+  and the path stays, so the text stays on the curve it was fitted to
+  (the drag outline shows the same). Its distance from the path scales
+  with the letters, and the offset along the baseline goes with the
+  baseline's length, as for a new distance from the bar: text centred on
+  the bottom of a circle grows there and does not move round the circle
+  (`text_path::tests::a_centred_text_on_a_circle_scaled_with_the_handles_keeps_its_place`).
 - Text on path, editing it: with the Text tool the caret stands on the
   path, at the place of the letter it is before, as tall as the line and
   turned to the path's direction there; the selection is one band per

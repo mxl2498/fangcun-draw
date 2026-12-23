@@ -483,6 +483,28 @@ pub(crate) fn named_library_colours(
     }
 }
 
+/// Give each ink of `doc` that a spot colour of the document palette
+/// `palette` names (a tint of a named ink, `Color::Spot` with ink 0) that
+/// colour's process colour, in the ink list and the drawing.
+pub(crate) fn inks_from_palette(doc: &mut Document, palette: &[(String, Color)]) {
+    let mut found = std::collections::BTreeMap::new();
+    for (name, c) in palette {
+        let Color::Spot { ink: 0, c, m, y, k, .. } = *c else {
+            continue;
+        };
+        if let Some(ink) = doc
+            .inks
+            .iter()
+            .find(|i| i.id & LIBRARY_INK == 0 && i.name.eq_ignore_ascii_case(name.trim()))
+        {
+            found.insert(ink.id, [c, m, y, k]);
+        }
+    }
+    if !found.is_empty() {
+        recolor_inks(doc, &found);
+    }
+}
+
 /// A document palette colour as the drawing keeps it: a tint of a named
 /// ink (`Color::Spot` with ink 0, from `container::parse_palette_xml`)
 /// takes the drawing's ink of that name, or a new ink of its own.

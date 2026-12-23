@@ -733,6 +733,10 @@ pub struct Raster {
 /// screen's red, green and blue; colours between are interpolated.
 struct ProofLut {
     table: Vec<[f32; 3]>,
+    /// The greys, one for each level of a byte: a grey goes to black ink
+    /// alone with Map gray to CMYK black, so its proof is not the mix of
+    /// its colour neighbours on the grid (#6865: bands on a grey ramp).
+    greys: Vec<[f32; 3]>,
 }
 
 impl ProofLut {
@@ -753,12 +757,27 @@ impl ProofLut {
                 }
             }
         }
-        ProofLut { table }
+        let greys = (0..=255)
+            .map(|i| {
+                let v = i as f32 / 255.0;
+                tracedraw_core::color::proof_rgb([v, v, v])
+            })
+            .collect();
+        ProofLut { table, greys }
     }
 
     /// The proofed colour of `rgb` (0 to 1), interpolated between the
     /// eight grid colours around it.
     fn apply(&self, rgb: [f32; 3]) -> [f32; 3] {
+        // A grey (as the colour conversion tells one): along the greys.
+        let [r, g, b] = rgb;
+        if (r - g).abs() < 1e-4 && (g - b).abs() < 1e-4 {
+            let x = r.clamp(0.0, 1.0) * 255.0;
+            let i = (x.floor() as usize).min(254);
+            let t = x - i as f32;
+            let (lo, hi) = (self.greys[i], self.greys[i + 1]);
+            return [0, 1, 2].map(|k| lo[k] + (hi[k] - lo[k]) * t);
+        }
         let n = Self::N;
         let scale = (n - 1) as f32;
         let mut i0 = [0usize; 3];
@@ -5075,6 +5094,28 @@ mod tests {
         let (_, _) = pass(&mut raster, &doc, 4);
         assert_eq!(raster.render_count(), 4, "one whole-page render at the end");
         assert_eq!(raster.key.as_ref().map(|k| k.revision), Some(4));
+    }
+
+    /// #6865: greys of a picture, which go to black ink alone with Map
+    /// gray to CMYK black, are proofed along the greys themselves: taken
+    /// between the grid's colours they mixed the grey's black-only proof
+    /// with its colour neighbours', and a smooth grey ramp showed bands.
+    #[test]
+    fn proofed_greys_follow_the_greys() {
+        use tracedraw_core::color::engine;
+        let was = engine::map_gray_to_black();
+        engine::set_map_gray_to_black(true);
+        let lut = ProofLut::new();
+        let mut worst = 0.0f32;
+        for i in 0..=255u8 {
+            let v = i as f32 / 255.0;
+            let (got, want) = (lut.apply([v, v, v]), tracedraw_core::color::proof_rgb([v, v, v]));
+            for (a, b) in got.iter().zip(want) {
+                worst = worst.max((a - b).abs());
+            }
+        }
+        engine::set_map_gray_to_black(was);
+        assert!(worst < 0.004, "a grey proofed {worst} away from its own proof");
     }
 
     #[test]

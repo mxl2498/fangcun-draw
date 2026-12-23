@@ -418,6 +418,7 @@ pub fn draw_canvas(app: &App, painter: &Painter, rect: ERect) {
     crate::table_tool::draw_table_drag(app, painter);
     crate::table_parts::draw_table_links(app, painter);
     crate::page_batch::draw_page_picks(app, painter);
+    draw_shown_export_area(app, painter);
     crate::variable_outline::draw_width_nodes(app, painter);
     crate::join_tool::draw_join_ends(app, painter);
     crate::shape_builder::draw(app, painter);
@@ -3559,7 +3560,9 @@ fn draw_selection(app: &App, painter: &Painter, preview: Option<Affine>) {
         return;
     }
     let shapes = app.selected_rc();
-    if shapes.is_empty() {
+    // Objects hidden by their eye and chosen in the Objects docker show
+    // no handles on the drawing: nothing there can be dragged (#6826).
+    if shapes.is_empty() || app.selection_all_hidden() {
         return;
     }
     let view = &app.view;
@@ -5065,6 +5068,34 @@ pub(crate) fn kind_outline(s: &tracedraw_core::Shape, view: &View) -> Vec<Vec<Po
         })
         .filter(|pts| pts.len() >= 2)
         .collect()
+}
+
+/// The area an Export docker asset's "Show it in the drawing" link
+/// marks (#6860): shaded in the selection's colour for a moment, fading
+/// out, on its page.
+fn draw_shown_export_area(app: &App, painter: &Painter) {
+    let Some((page, rect, at)) = app.export_assets.shown else {
+        return;
+    };
+    if page != app.page {
+        return;
+    }
+    let now = painter.ctx().input(|i| i.time);
+    let left = crate::export_assets::SHOWN_AREA_SECS - (now - at);
+    if !(0.0..=crate::export_assets::SHOWN_AREA_SECS).contains(&left) {
+        return;
+    }
+    let fade = (left / 0.6).min(1.0) as f32;
+    let color = crate::theme::Tokens::SELECTION;
+    let s = app.view.rect_to_screen(rect);
+    painter.rect_filled(s, 0.0, color.gamma_multiply(0.25 * fade));
+    painter.rect_stroke(
+        s,
+        0.0,
+        egui::Stroke::new(2.0, color.gamma_multiply(fade)),
+        egui::StrokeKind::Inside,
+    );
+    painter.ctx().request_repaint();
 }
 
 /// The node marquees, rectangular or freehand, of the Shape tool and of

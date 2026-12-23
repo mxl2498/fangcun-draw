@@ -167,6 +167,64 @@ fn warp(pic: &Picture, m: Affine, b: Rect, corners: &[Point; 4]) -> Option<Pictu
     })
 }
 
+/// The picture `pic` brought into another space by `a` (which maps its
+/// space to the new one): a new picture covering the box `a` takes it to,
+/// transparent outside it, at as many pixels to the unit as it has. A
+/// picture warped in a group's space is taken back so into the space of
+/// a turned or slanted object of the group (#6572). `None` when it does
+/// not decode or `a` does not invert.
+pub fn transformed(pic: &Picture, a: Affine) -> Option<Picture> {
+    let (sw, sh, src) = decode_rgba(&pic.png)?;
+    let r = pic.rect;
+    if sw == 0 || sh == 0 || r.width() < 1e-12 || r.height() < 1e-12 {
+        return None;
+    }
+    if a.determinant().abs() < 1e-18 {
+        return None;
+    }
+    let out = a.transform_rect_bbox(r);
+    if !(out.width() > 1e-9 && out.height() > 1e-9) || !out.width().is_finite() {
+        return None;
+    }
+    let area = r.width() * r.height() * a.determinant().abs();
+    let density = ((sw as f64 * sh as f64) / area.max(1e-12)).sqrt();
+    let mut ow = (out.width() * density).ceil().max(1.0);
+    let mut oh = (out.height() * density).ceil().max(1.0);
+    let cap = (4 * u64::from(sw) * u64::from(sh)).clamp(1, MAX_PIXELS) as f64;
+    if ow * oh > cap {
+        let k = (cap / (ow * oh)).sqrt();
+        ow = (ow * k).floor().max(1.0);
+        oh = (oh * k).floor().max(1.0);
+    }
+    let (ow, oh) = (ow as usize, oh as usize);
+    let inv = a.inverse();
+    let mut px = vec![0u8; ow * oh * 4];
+    let (fw, fh) = (sw as f64, sh as f64);
+    for j in 0..oh {
+        // Rows from the top (y up in the space).
+        let y = out.y1 - (j as f64 + 0.5) / oh as f64 * out.height();
+        for i in 0..ow {
+            let x = out.x0 + (i as f64 + 0.5) / ow as f64 * out.width();
+            let p = inv * Point::new(x, y);
+            let u = (p.x - r.x0) / r.width() * fw - 0.5;
+            let v = (r.y1 - p.y) / r.height() * fh - 0.5;
+            if !(u > -1.0 && v > -1.0 && u < fw && v < fh) {
+                continue;
+            }
+            let c = sample(&src, sw as usize, sh as usize, u, v);
+            let at = (j * ow + i) * 4;
+            px[at..at + 4].copy_from_slice(&c);
+        }
+    }
+    let png = encode_rgba(ow as u32, oh as u32, &px)?;
+    Some(Picture {
+        rect: out,
+        width_px: ow as u32,
+        height_px: oh as u32,
+        png: png.into(),
+    })
+}
+
 /// Cells a side of the mesh a bent picture is drawn through.
 const CELLS: usize = 48;
 
