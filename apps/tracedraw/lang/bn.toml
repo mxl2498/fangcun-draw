@@ -14655,3 +14655,5 @@ dialog.embed_profile_desc = "ফাইলটি তার রঙের রঙ �
 file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
 dialog.cdr_rect_curve = "১৫ থেকে ২০ সংস্করণে আয়তক্ষেত্র বক্ররেখায় রূপান্তরিত হয়।"
 dialog.psd_raster_layers = "PSD স্তর রাস্টার হয়। লেখা ও আকৃতি সম্পাদনার জন্য মূল ফাইল রাখুন।"
+assistant.locate_selection = "বর্তমান নির্বাচন খুঁজুন"
+dialog.cdr_text_loss = "এই CDR সংস্করণে কিছু লেখার বদলে প্রশ্নচিহ্ন (?) বসবে। লেখা রাখতে CDR 12 বা পরবর্তী সংস্করণে সংরক্ষণ করুন।"

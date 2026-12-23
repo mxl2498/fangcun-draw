@@ -1260,6 +1260,13 @@ pub(crate) fn drawing_window(app: &mut App, ui: &mut Ui, full: egui::Rect) {
         }
     }
 
+    if app.command_search.locate_in.take() == Some(app.engine.instance())
+        && assistant_docker::enabled(app)
+        && !app.selection.is_empty()
+    {
+        app.zoom_to_selection();
+    }
+
     let response = ui.allocate_rect(canvas_rect, Sense::click_and_drag());
     let painter = ui.painter_at(canvas_rect);
 

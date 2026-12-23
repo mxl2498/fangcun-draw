@@ -14655,3 +14655,5 @@ dialog.embed_profile_desc = "O arquivo leva o perfil de cor em que estão as sua
 file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
 dialog.cdr_rect_curve = "As versões 15 a 20 convertem retângulos em curvas."
 dialog.psd_raster_layers = "As camadas PSD são rasterizadas. Guarde o original para editar texto e formas."
+assistant.locate_selection = "Localizar seleção atual"
+dialog.cdr_text_loss = "Esta versão do CDR substituirá parte do texto por pontos de interrogação (?). Para preservar o texto, salve como CDR 12 ou posterior."

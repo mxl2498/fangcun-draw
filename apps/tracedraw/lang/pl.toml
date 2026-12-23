@@ -14655,3 +14655,5 @@ dialog.embed_profile_desc = "Plik zawiera profil kolorów swoich barw, by inne p
 file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
 dialog.cdr_rect_curve = "W wersjach 15–20 prostokąty są zamieniane na krzywe."
 dialog.psd_raster_layers = "Warstwy PSD są rasteryzowane. Zachowaj oryginał do edycji tekstu i kształtów."
+assistant.locate_selection = "Znajdź bieżące zaznaczenie"
+dialog.cdr_text_loss = "Ta wersja CDR zastąpi część tekstu znakami zapytania (?). Aby zachować tekst, zapisz plik w wersji CDR 12 lub nowszej."

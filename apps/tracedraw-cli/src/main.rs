@@ -978,9 +978,8 @@ fn main() -> ExitCode {
                     std::process::exit(2);
                 }
                 let version = asked;
-                std::fs::write(
-                    output,
-                    tracedraw_cdr::write::document_to_cdr_version_with(&doc, version, &{
+                let encoded =
+                    tracedraw_cdr::write::document_to_cdr_with_report(&doc, version, &{
                         let pages: Vec<tracedraw_cdr::write::Png> =
                             tracedraw_io::page_pictures(&doc, 256)
                                 .into_iter()
@@ -1033,9 +1032,11 @@ fn main() -> ExitCode {
                             })
                             .collect(),
                         }
-                    }),
-                )
-                .map_err(tracedraw_io::Error::from)
+                    });
+                if encoded.text_replaced {
+                    eprintln!("warning: CDR {version} replaces some text with question marks (?). Use CDR 12 or later to keep the text.");
+                }
+                std::fs::write(output, encoded.bytes).map_err(tracedraw_io::Error::from)
             } else if output.to_ascii_lowercase().ends_with(".emf") {
                 tracedraw_io::save_emf(&doc, page_index(), output)
             } else if output.to_ascii_lowercase().ends_with(".wmf") {

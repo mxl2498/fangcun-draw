@@ -14655,3 +14655,5 @@ dialog.embed_profile_desc = "Het bestand draagt het kleurprofiel van zijn kleure
 file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
 dialog.cdr_rect_curve = "Versies 15 tot 20 zetten rechthoeken om in krommen."
 dialog.psd_raster_layers = "PSD-lagen worden gerasterd. Bewaar het origineel om tekst en vormen te bewerken."
+assistant.locate_selection = "Huidige selectie tonen"
+dialog.cdr_text_loss = "Deze CDR-versie vervangt een deel van de tekst door vraagtekens (?). Sla op als CDR 12 of hoger om de tekst te behouden."

@@ -206,15 +206,15 @@ pub fn call_tool(app: &mut App, name: &str, args: &Value) -> Result<String, Stri
                     })?,
             };
             let r = if is_cdr {
-                std::fs::write(
-                    &path,
-                    tracedraw_cdr::write::document_to_cdr_version_with(
-                        app.engine.document(),
-                        version,
-                        &crate::app::cdr_previews(app.engine.document()),
-                    ),
-                )
-                .map_err(|e| e.to_string())
+                let output = tracedraw_cdr::write::document_to_cdr_with_report(
+                    app.engine.document(),
+                    version,
+                    &crate::app::cdr_previews(app.engine.document()),
+                );
+                if output.text_replaced {
+                    return Err(crate::i18n::tr("dialog.cdr_text_loss"));
+                }
+                std::fs::write(&path, output.bytes).map_err(|e| e.to_string())
             } else {
                 tracedraw_io::save_native(
                     &tracedraw_text::fonts().with_carried_fonts(app.engine.document()),

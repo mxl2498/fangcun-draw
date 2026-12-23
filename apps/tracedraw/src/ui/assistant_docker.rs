@@ -35,6 +35,12 @@ pub fn assistant(app: &mut App, ui: &mut Ui) {
     );
     ui.add_space(6.0);
     context_bar(app, ui);
+    if ui
+        .add_enabled(!app.selection.is_empty(), egui::Button::new(tr("assistant.locate_selection")))
+        .clicked()
+    {
+        app.zoom_to_selection();
+    }
     ui.add_space(8.0);
     ui.separator();
     ui.add_space(6.0);
@@ -270,6 +276,7 @@ mod render_tests {
             .expect("a shape");
         app.select(vec![id]);
         let drawn = texts(&mut app, 320.0);
+        assert!(drawn.iter().any(|t| *t == tr("assistant.locate_selection")));
         assert!(
             drawn.iter().any(|t| *t == tr("assistant.kind_rectangle")),
             "{drawn:?}"

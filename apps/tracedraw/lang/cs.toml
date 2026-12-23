@@ -14655,3 +14655,5 @@ dialog.embed_profile_desc = "Soubor nese barevný profil svých barev, aby je ji
 file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
 dialog.cdr_rect_curve = "Ve verzích 15 až 20 se obdélníky převedou na křivky."
 dialog.psd_raster_layers = "Vrstvy PSD se rastrují. Pro úpravy textu a tvarů si ponechte originál."
+assistant.locate_selection = "Najít aktuální výběr"
+dialog.cdr_text_loss = "Tato verze CDR nahradí část textu otazníky (?). Pro zachování textu uložte soubor ve verzi CDR 12 nebo novější."

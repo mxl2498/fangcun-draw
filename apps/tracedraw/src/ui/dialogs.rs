@@ -1768,6 +1768,17 @@ pub enum Dialog {
         version: u16,
     },
     ConfirmClose,
+    /// The actual encoded bytes await approval before any file is touched.
+    ConfirmCdrTextLoss {
+        path: std::path::PathBuf,
+        version: u16,
+        bytes: Vec<u8>,
+        meshes: Option<usize>,
+        options: Option<Box<crate::ui::save_as::SaveAsState>>,
+        overwrite: bool,
+        text_loss: bool,
+        state: (u64, u64),
+    },
     /// The original CDR contains details this drawing could not keep.
     ConfirmCdrOverwrite {
         path: std::path::PathBuf,
@@ -3561,6 +3572,44 @@ pub fn show(app: &mut App, ctx: &Context) {
         }
         Dialog::DocumentProperties(st) => {
             crate::ui::doc_properties::dialog(app, ctx, st, &mut close)
+        }
+        Dialog::ConfirmCdrTextLoss {
+            path,
+            version,
+            bytes,
+            meshes,
+            options,
+            overwrite,
+            text_loss,
+            state,
+        } => {
+            let mut warnings = Vec::new();
+            if *overwrite {
+                warnings.push(tr("dialog.replace_incomplete_cdr"));
+            }
+            if *text_loss {
+                warnings.push(tr("dialog.cdr_text_loss"));
+            }
+            // Holding Enter in Save As must not approve a second question.
+            let repeated = ctx.input(|i| i.events.iter().any(|event| matches!(
+                event, egui::Event::Key { key: egui::Key::Enter, pressed: true, repeat: true, .. }
+            )));
+            if *state != (app.engine.instance(), app.engine.revision()) {
+                app.status = tr("status.cancelled");
+                close = true;
+            } else if let Some(answer) = crate::ui::chrome::message_box(
+                ctx,
+                crate::ui::chrome::MessageIcon::Question,
+                &warnings.join("\n\n"),
+                &[&tr("dialog.save"), &tr("dialog.cancel")],
+            ) {
+                if answer != 0 {
+                    close = true;
+                } else if !repeated {
+                    app.write_cdr_output(path.clone(), *version, bytes, *meshes, options.as_deref());
+                    close = true;
+                }
+            }
         }
         Dialog::ConfirmCdrOverwrite { path } => {
             let (replace, cancel) = (tr("dialog.replace"), tr("dialog.cancel"));

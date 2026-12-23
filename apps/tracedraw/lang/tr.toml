@@ -14655,3 +14655,5 @@ dialog.embed_profile_desc = "Dosya, renklerinin ait olduğu renk profilini taş�
 file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
 dialog.cdr_rect_curve = "15 ile 20 arasındaki sürümlerde dikdörtgenler eğrilere dönüşür."
 dialog.psd_raster_layers = "PSD katmanları rasterleştirilir. Metin ve şekilleri düzenlemek için asıl dosyayı saklayın."
+assistant.locate_selection = "Geçerli seçimi bul"
+dialog.cdr_text_loss = "Bu CDR sürümü metnin bir kısmını soru işaretleriyle (?) değiştirecek. Metni korumak için CDR 12 veya daha yeni bir sürümde kaydedin."

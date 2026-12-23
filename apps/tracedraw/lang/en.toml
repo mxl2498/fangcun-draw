@@ -14655,3 +14655,5 @@ dialog.embed_profile_desc = "The file carries the colour profile its colours are
 file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
 dialog.cdr_rect_curve = "Rectangles become curves in versions 15 to 20."
 dialog.psd_raster_layers = "PSD layers are rasterized. Keep the original drawing for editable text and shapes."
+assistant.locate_selection = "Locate current selection"
+dialog.cdr_text_loss = "Some text will be replaced with question marks (?) in this CDR version. To keep the text, save as CDR 12 or later."

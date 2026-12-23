@@ -14655,3 +14655,5 @@ dialog.embed_profile_desc = "يحمل الملف ملف تعريف الألوا�
 file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
 dialog.cdr_rect_curve = "تتحول المستطيلات إلى منحنيات في الإصدارات 15 إلى 20."
 dialog.psd_raster_layers = "تتحول طبقات PSD إلى صور نقطية. احتفظ بالأصل لتحرير النص والأشكال."
+assistant.locate_selection = "تحديد موقع التحديد الحالي"
+dialog.cdr_text_loss = "سيحل رمز الاستفهام (?) محل بعض النصوص في هذا الإصدار من CDR. للاحتفاظ بالنص، احفظه بإصدار CDR 12 أو أحدث."

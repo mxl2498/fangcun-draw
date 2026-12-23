@@ -60,3 +60,40 @@ fn converting_a_cdr_file_reports_the_reader_warnings() {
         "{err}"
     );
 }
+
+#[test]
+fn legacy_cdr_conversion_warns_only_when_text_is_replaced() {
+    use tracedraw_core::{Document, Point, Shape, ShapeKind, Size, TextSpan};
+    let dir = std::env::temp_dir().join(format!("tracedraw-cli-text-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut doc = Document::new("poster", Size::new(210., 297.));
+    let mut ids = doc.ids().clone();
+    let text = Shape::new(
+        ids.shape(),
+        ShapeKind::Text {
+            spans: vec![TextSpan::new("A🚀B", "Arial", 12.)],
+            origin: Point::new(10., 20.),
+            frame: None,
+            align: Default::default(),
+            para: Default::default(),
+            on_path: None,
+        },
+    );
+    doc.set_ids(ids);
+    doc.pages[0].layers[0].shapes.push(text);
+    let input = dir.join("poster.tdraw");
+    tracedraw_io::save_native(&doc, &input).unwrap();
+    for version in [7, 12] {
+        let out = Command::new(env!("CARGO_BIN_EXE_tracedraw-cli"))
+            .arg("convert")
+            .arg(&input)
+            .arg(dir.join(format!("v{version}.cdr")))
+            .env("TRACEDRAW_CDR_VERSION", version.to_string())
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{err}");
+        assert_eq!(err.contains("question marks"), version == 7, "{err}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
