@@ -54,6 +54,10 @@ pub fn assistant(app: &mut App, ui: &mut Ui) {
     ui.add_space(8.0);
     ui.separator();
     ui.add_space(6.0);
+    move_form(app, ui);
+    ui.add_space(8.0);
+    ui.separator();
+    ui.add_space(6.0);
     ui.label(tr("assistant.preview_soon"));
 }
 
@@ -157,6 +161,95 @@ fn guard_section(app: &App, ui: &mut Ui) {
                 .size(11.0)
                 .color(Tokens::text_dim()),
         );
+    }
+}
+
+/// The exact move form (A07): a local form that moves the selected
+/// objects by a typed distance in mm in one of four directions, through
+/// `App::nudge` and one undo step. Negative distances reverse the
+/// direction; the target guard (A06) decides whether Move is enabled.
+fn move_form(app: &mut App, ui: &mut Ui) {
+    use crate::assistant::guard::{check_app, GuardPolicy};
+    use crate::assistant::movement::{apply, displacement, parse_distance, MoveDirection};
+
+    ui.label(
+        egui::RichText::new(tr("assistant.move_section"))
+            .color(Tokens::text_dim())
+            .size(11.0),
+    );
+    ui.horizontal_wrapped(|ui| {
+        for direction in MoveDirection::ALL {
+            ui.selectable_value(
+                &mut app.assistant_move.direction,
+                direction,
+                tr(direction.name_key()),
+            );
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.label(tr("assistant.move_distance"));
+        ui.add(
+            egui::TextEdit::singleline(&mut app.assistant_move.distance_text)
+                .desired_width(72.0)
+                .hint_text("3.00"),
+        );
+        ui.label("mm");
+    });
+
+    let parsed = parse_distance(&app.assistant_move.distance_text);
+    let report = check_app(app, &GuardPolicy::default());
+    let direction = app.assistant_move.direction;
+    match parsed {
+        Ok(distance) => {
+            let (dx, dy) = displacement(direction, distance);
+            let dx_text = format!("{:+.2}", dx);
+            let dy_text = format!("{:+.2}", dy);
+            let offsets = crate::i18n::trf(
+                "assistant.move_offsets",
+                &[("dx", &dx_text), ("dy", &dy_text)],
+            );
+            ui.label(
+                egui::RichText::new(offsets)
+                    .color(Tokens::text_dim())
+                    .size(11.0),
+            );
+        }
+        Err(error) if !app.assistant_move.distance_text.trim().is_empty() => {
+            ui.label(
+                egui::RichText::new(tr(error.key()))
+                    .color(Tokens::text())
+                    .size(11.0),
+            );
+        }
+        Err(_) => {
+            ui.label(
+                egui::RichText::new(tr("assistant.move_hint"))
+                    .color(Tokens::text_dim())
+                    .size(11.0),
+            );
+        }
+    }
+
+    let ready = parsed.is_ok() && report.can_apply();
+    let apply_key = "assistant.move_apply";
+    if ui
+        .add_enabled(
+            ready,
+            crate::ui::btn_icons::Ib::with_text(apply_key, tr(apply_key)),
+        )
+        .clicked()
+    {
+        if let Ok(distance) = parsed {
+            if let Some(moved) = apply(app, direction, distance) {
+                let dir = tr(direction.name_key());
+                let mm = format!("{:.2}", distance);
+                let n = moved.to_string();
+                app.status = crate::i18n::trf(
+                    "assistant.move_done",
+                    &[("dir", &dir), ("mm", &mm), ("n", &n)],
+                );
+            }
+        }
     }
 }
 
@@ -394,6 +487,51 @@ mod render_tests {
         assert!(
             drawn.iter().any(|t| t.contains(&reason)),
             "missing {reason} in {drawn:?}"
+        );
+    }
+
+    /// The exact move form draws its four directions, distance field and
+    /// the computed offsets for the typed distance (A07).
+    #[test]
+    fn the_move_form_shows_four_directions_and_the_typed_offset() {
+        let mut app = App::headless();
+        let id = app
+            .new_shape(ShapeKind::Rect {
+                rect: Rect::new(10.0, 10.0, 40.0, 30.0),
+                radius: 0.0,
+                corners: None,
+            })
+            .expect("a shape");
+        app.select(vec![id]);
+        app.assistant_move.direction = crate::assistant::movement::MoveDirection::Up;
+        app.assistant_move.distance_text = "3".to_string();
+        let drawn = texts(&mut app, 320.0);
+        assert!(
+            drawn.iter().any(|t| *t == tr("assistant.move_section")),
+            "{drawn:?}"
+        );
+        for direction in crate::assistant::movement::MoveDirection::ALL {
+            assert!(
+                drawn.iter().any(|t| *t == tr(direction.name_key())),
+                "missing {direction:?} in {drawn:?}"
+            );
+        }
+        assert!(drawn.iter().any(|t| t.contains("-3.00")), "{drawn:?}");
+        assert!(
+            drawn.iter().any(|t| *t == tr("assistant.move_apply")),
+            "{drawn:?}"
+        );
+    }
+
+    /// A bad distance is explained in the move form (A07).
+    #[test]
+    fn the_move_form_explains_an_invalid_distance() {
+        let mut app = App::headless();
+        app.assistant_move.distance_text = "abc".to_string();
+        let drawn = texts(&mut app, 320.0);
+        assert!(
+            drawn.iter().any(|t| *t == tr("assistant.move_err_number")),
+            "{drawn:?}"
         );
     }
 }
