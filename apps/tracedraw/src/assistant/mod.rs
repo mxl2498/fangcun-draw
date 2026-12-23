@@ -8,9 +8,11 @@
 //! form (A07): four directions and signed distances in mm through
 //! `App::nudge`. `preview` is the isolated preview (A08): simulate the
 //! move on a copy, switch before and after, never touching the original
-//! document, history or save state. The plan protocol comes with its own
-//! steps (B03).
+//! document, history or save state. `batch` is the atomic plan executor
+//! (A09) and its one-success-only, stale-refusing ledger (A10). The plan
+//! protocol comes with its own steps (B03).
 
+pub mod batch;
 pub mod guard;
 pub mod movement;
 pub mod preview;

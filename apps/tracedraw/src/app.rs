@@ -2470,6 +2470,8 @@ pub struct App {
     pub assistant_move: crate::assistant::movement::MoveForm,
     /// The Fangcun Assistant's isolated preview of a move (A08).
     pub assistant_preview: Option<crate::assistant::preview::PreviewState>,
+    /// Plan ids that already succeeded, so a plan commits only once (A10).
+    pub assistant_plans: crate::assistant::batch::PlanLedger,
     /// AI agents editing the open drawing (MCP), while allowed.
     #[cfg(not(target_arch = "wasm32"))]
     pub mcp_link: Option<crate::mcp_link::Link>,
@@ -4425,6 +4427,7 @@ impl App {
             ai_vectorize: Default::default(),
             assistant_move: Default::default(),
             assistant_preview: None,
+            assistant_plans: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             mcp_link: None,
             find_state: Default::default(),

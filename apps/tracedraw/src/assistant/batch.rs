@@ -1,0 +1,521 @@
+//! Atomic batch execution and plan history rules (A09, A10).
+//!
+//! A plan is a short list of steps bound to the selection snapshot (A05)
+//! it was built from. Executing it:
+//! - validates the steps up front (at most 20 steps and 200 distinct
+//!   targets; finite, non-zero, in-range displacements);
+//! - refuses stale plans (the drawing, page or selection changed) and
+//!   targets the A06 guard blocks;
+//! - runs every step inside an engine preview and one history group: if
+//!   any step fails, everything recorded so far is withdrawn, so the
+//!   document, selection, dirty state, undo and redo stacks come back as
+//!   they were before the first step (A09);
+//! - succeeds at most once per plan id, so a double click or a repeated
+//!   request commits only once, and a successful batch is exactly one
+//!   undo step and one redo step (A10).
+
+use crate::app::App;
+use crate::assistant::guard::{check_app, GuardPolicy};
+use crate::assistant::movement::MAX_DISTANCE_MM;
+use crate::assistant::snapshot::SelectionSnapshot;
+use std::collections::BTreeSet;
+use tracedraw_core::{Affine, Command, ShapeId};
+
+/// Most steps one plan may carry (spec: 首版一次最多 20 步).
+pub const MAX_STEPS: usize = 20;
+/// Most distinct targets one plan may touch (spec: 200 个目标).
+pub const MAX_TARGETS: usize = 200;
+/// How many applied plan ids the ledger remembers for duplicate refusal.
+pub const REMEMBERED_PLANS: usize = 64;
+
+/// One step of a plan. Moves are in page millimetres (right and down
+/// positive), acting on the explicit target ids bound by the host.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PlanStep {
+    Move {
+        ids: Vec<ShapeId>,
+        dx_mm: f64,
+        dy_mm: f64,
+    },
+}
+
+/// Why a plan was refused or failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BatchError {
+    /// The plan has no steps.
+    Empty,
+    /// More than [`MAX_STEPS`] steps.
+    TooManySteps,
+    /// More than [`MAX_TARGETS`] distinct targets.
+    TooManyTargets,
+    /// A step targets no object.
+    EmptyTargets,
+    /// A step has a non-finite, zero or out-of-range displacement.
+    BadStep,
+    /// The selection was empty or the A06 guard blocks it.
+    Blocked,
+    /// The plan's snapshot no longer holds (old plan).
+    Stale,
+    /// This plan id already succeeded once (double click).
+    AlreadyApplied,
+    /// Step `index` failed; everything before it was rolled back.
+    StepFailed(usize),
+}
+
+/// One plan bound to the selection snapshot it was made for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Plan {
+    /// The plan's identifier: a plan id succeeds at most once.
+    pub id: u64,
+    /// The selection the plan was built from; it only runs while this
+    /// snapshot still holds.
+    pub snapshot: SelectionSnapshot,
+    pub steps: Vec<PlanStep>,
+}
+
+/// Check the steps of a plan against the protocol limits.
+pub fn validate_steps(steps: &[PlanStep]) -> Result<(), BatchError> {
+    if steps.is_empty() {
+        return Err(BatchError::Empty);
+    }
+    if steps.len() > MAX_STEPS {
+        return Err(BatchError::TooManySteps);
+    }
+    let mut targets: BTreeSet<ShapeId> = BTreeSet::new();
+    for step in steps {
+        match step {
+            PlanStep::Move { ids, dx_mm, dy_mm } => {
+                if ids.is_empty() {
+                    return Err(BatchError::EmptyTargets);
+                }
+                targets.extend(ids.iter().copied());
+                let finite = dx_mm.is_finite() && dy_mm.is_finite();
+                let in_range = dx_mm.abs() <= MAX_DISTANCE_MM && dy_mm.abs() <= MAX_DISTANCE_MM;
+                if !finite || !in_range || (*dx_mm == 0.0 && *dy_mm == 0.0) {
+                    return Err(BatchError::BadStep);
+                }
+            }
+        }
+    }
+    if targets.len() > MAX_TARGETS {
+        return Err(BatchError::TooManyTargets);
+    }
+    Ok(())
+}
+
+/// The distinct targets of `steps`, in sorted order.
+pub fn targets_of(steps: &[PlanStep]) -> BTreeSet<ShapeId> {
+    let mut targets = BTreeSet::new();
+    for step in steps {
+        match step {
+            PlanStep::Move { ids, .. } => targets.extend(ids.iter().copied()),
+        }
+    }
+    targets
+}
+
+impl Plan {
+    /// Build a plan bound to `snapshot`, validating its steps.
+    pub fn new(
+        id: u64,
+        snapshot: SelectionSnapshot,
+        steps: Vec<PlanStep>,
+    ) -> Result<Plan, BatchError> {
+        validate_steps(&steps)?;
+        if snapshot.is_empty() {
+            return Err(BatchError::Blocked);
+        }
+        Ok(Plan {
+            id,
+            snapshot,
+            steps,
+        })
+    }
+}
+
+/// Which plan ids already succeeded, so a plan only commits once (A10).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PlanLedger {
+    applied: Vec<u64>,
+}
+
+impl PlanLedger {
+    /// Whether plan `id` already succeeded.
+    pub fn was_applied(&self, id: u64) -> bool {
+        self.applied.contains(&id)
+    }
+
+    /// Remember that plan `id` succeeded, keeping the newest
+    /// [`REMEMBERED_PLANS`] ids.
+    pub fn mark_applied(&mut self, id: u64) {
+        if self.was_applied(id) {
+            return;
+        }
+        if self.applied.len() >= REMEMBERED_PLANS {
+            self.applied.remove(0);
+        }
+        self.applied.push(id);
+    }
+
+    /// How many applied plan ids are remembered.
+    pub fn len(&self) -> usize {
+        self.applied.len()
+    }
+
+    /// Whether no plan id is remembered.
+    pub fn is_empty(&self) -> bool {
+        self.applied.is_empty()
+    }
+}
+
+/// Execute `plan` atomically on `app`, returning the number of distinct
+/// targets it moved.
+///
+/// Order of refusal: an already applied plan id ([`BatchError::AlreadyApplied`]),
+/// a stale snapshot ([`BatchError::Stale`]), the A06 guard
+/// ([`BatchError::Blocked`]). While it runs, the engine preview holds
+/// everything recorded: a failing step withdraws the whole batch, puts
+/// the selection back and leaves the undo and redo stacks, the dirty
+/// state and every object as they were. A successful batch is one undo
+/// step and one redo step, and its id is remembered in the ledger.
+pub fn execute(app: &mut App, plan: &Plan) -> Result<usize, BatchError> {
+    validate_steps(&plan.steps)?;
+    if app.assistant_plans.was_applied(plan.id) {
+        return Err(BatchError::AlreadyApplied);
+    }
+    if !plan.snapshot.still_holds(app) {
+        return Err(BatchError::Stale);
+    }
+    let report = check_app(app, &GuardPolicy::default());
+    if !report.can_apply() {
+        return Err(BatchError::Blocked);
+    }
+
+    let previous_selection = app.selection.clone();
+    app.engine.begin_preview();
+    let mark = app.engine.begin_group();
+    let mut failed: Option<usize> = None;
+    for (index, step) in plan.steps.iter().enumerate() {
+        match step {
+            PlanStep::Move { ids, dx_mm, dy_mm } => {
+                let command = Command::TransformShapes {
+                    shapes: ids.clone(),
+                    transform: Affine::translate((*dx_mm, *dy_mm)),
+                };
+                if app.engine.run(&command).is_err() {
+                    failed = Some(index);
+                    break;
+                }
+            }
+        }
+    }
+    if let Some(index) = failed {
+        // Withdraw every step of the batch (document, history, redo and
+        // saved state) and close the history group that was opened.
+        app.engine.withdraw_preview();
+        app.engine.end_group(mark, "Assistant Plan");
+        app.selection = previous_selection;
+        return Err(BatchError::StepFailed(index));
+    }
+
+    app.engine.end_group(mark, "Assistant Plan");
+    app.engine.keep_preview();
+    app.assistant_plans.mark_applied(plan.id);
+    Ok(targets_of(&plan.steps).len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ids(range: std::ops::Range<u64>) -> Vec<ShapeId> {
+        range.map(ShapeId).collect()
+    }
+
+    #[test]
+    fn validation_refuses_empty_bad_and_oversized_plans() {
+        assert_eq!(validate_steps(&[]), Err(BatchError::Empty));
+        assert_eq!(
+            validate_steps(&[PlanStep::Move {
+                ids: vec![],
+                dx_mm: 0.0,
+                dy_mm: -3.0
+            }]),
+            Err(BatchError::EmptyTargets)
+        );
+        for (dx, dy) in [
+            (0.0, 0.0),
+            (f64::NAN, -3.0),
+            (1.0, f64::INFINITY),
+            (MAX_DISTANCE_MM + 1.0, 0.0),
+        ] {
+            assert_eq!(
+                validate_steps(&[PlanStep::Move {
+                    ids: ids(1..2),
+                    dx_mm: dx,
+                    dy_mm: dy
+                }]),
+                Err(BatchError::BadStep),
+                "{dx} {dy}"
+            );
+        }
+        let step = PlanStep::Move {
+            ids: ids(1..2),
+            dx_mm: 0.0,
+            dy_mm: -1.0,
+        };
+        assert_eq!(
+            validate_steps(&vec![step.clone(); MAX_STEPS + 1]),
+            Err(BatchError::TooManySteps)
+        );
+        // 201 distinct targets over 20 steps.
+        let mut steps = Vec::new();
+        for i in 0..MAX_STEPS {
+            let start = i as u64 * 11 + 1;
+            let take = if i == 0 { 12 } else { 10 };
+            steps.push(PlanStep::Move {
+                ids: ids(start..start + take),
+                dx_mm: 1.0,
+                dy_mm: 0.0,
+            });
+        }
+        assert_eq!(targets_of(&steps).len(), 201);
+        assert_eq!(validate_steps(&steps), Err(BatchError::TooManyTargets));
+        // 200 distinct targets over 20 steps are accepted.
+        if let Some(PlanStep::Move { ids: last, .. }) = steps.last_mut() {
+            ids_cap(last, 9);
+        }
+        assert_eq!(targets_of(&steps).len(), 200);
+        assert_eq!(validate_steps(&steps), Ok(()));
+    }
+
+    fn ids_cap(ids: &mut Vec<ShapeId>, max: usize) {
+        ids.sort();
+        ids.truncate(max);
+    }
+
+    #[test]
+    fn the_ledger_remembers_at_most_the_newest_plan_ids() {
+        let mut ledger = PlanLedger::default();
+        assert!(ledger.is_empty());
+        for id in 0..(REMEMBERED_PLANS as u64 + 5) {
+            ledger.mark_applied(id);
+        }
+        assert_eq!(ledger.len(), REMEMBERED_PLANS);
+        assert!(!ledger.was_applied(0));
+        assert!(ledger.was_applied(REMEMBERED_PLANS as u64 + 4));
+        ledger.mark_applied(10);
+        assert_eq!(ledger.len(), REMEMBERED_PLANS);
+    }
+}
+
+#[cfg(test)]
+mod app_tests {
+    use super::*;
+    use tracedraw_core::document::ShapeKind;
+    use tracedraw_core::geometry::Rect;
+
+    fn app_with_rect() -> (App, ShapeId) {
+        let mut app = App::headless();
+        let id = app
+            .new_shape(ShapeKind::Rect {
+                rect: Rect::new(10.0, 10.0, 40.0, 30.0),
+                radius: 0.0,
+                corners: None,
+            })
+            .expect("a shape");
+        app.select(vec![id]);
+        (app, id)
+    }
+
+    fn bounds(app: &App, id: ShapeId) -> Rect {
+        app.doc().find_shape(id).expect("shape").bounds()
+    }
+
+    fn close(a: f64, b: f64) -> bool {
+        (a - b).abs() < 0.01
+    }
+
+    fn same_rect(a: Rect, b: Rect) -> bool {
+        close(a.x0, b.x0) && close(a.y0, b.y0) && close(a.x1, b.x1) && close(a.y1, b.y1)
+    }
+
+    fn move_step(ids: Vec<ShapeId>, dx: f64, dy: f64) -> PlanStep {
+        PlanStep::Move {
+            ids,
+            dx_mm: dx,
+            dy_mm: dy,
+        }
+    }
+
+    fn plan_of(app: &App, id: u64, steps: Vec<PlanStep>) -> Plan {
+        Plan::new(id, SelectionSnapshot::take(app), steps).expect("valid plan")
+    }
+
+    /// A two-step plan applies both steps, is one undo step and one redo
+    /// step (A09, A10).
+    #[test]
+    fn a_two_step_plan_is_one_undo_and_one_redo_step() {
+        let (mut app, id) = app_with_rect();
+        let plan = plan_of(
+            &app,
+            1,
+            vec![
+                move_step(vec![id], 0.0, -3.0),
+                move_step(vec![id], 2.0, 0.0),
+            ],
+        );
+        let undo_before = app.engine.undo_len();
+        let moved = execute(&mut app, &plan).expect("executed");
+        assert_eq!(moved, 1);
+        assert_eq!(app.engine.undo_len(), undo_before + 1);
+        assert!(same_rect(
+            bounds(&app, id),
+            Rect::new(12.0, 7.0, 42.0, 27.0)
+        ));
+        assert_eq!(app.selection, vec![id]);
+
+        app.undo();
+        assert!(same_rect(
+            bounds(&app, id),
+            Rect::new(10.0, 10.0, 40.0, 30.0)
+        ));
+        app.redo();
+        assert!(same_rect(
+            bounds(&app, id),
+            Rect::new(12.0, 7.0, 42.0, 27.0)
+        ));
+    }
+
+    /// A failing second step restores every target, the selection, the
+    /// dirty state, the undo history and the redo stack (A09).
+    #[test]
+    fn a_failing_second_step_restores_targets_selection_dirty_and_history() {
+        let (mut app, id) = app_with_rect();
+        app.run(Command::SetTitle {
+            title: "first".to_string(),
+        });
+        app.undo();
+        let history_before = app.engine.history_labels();
+        assert!(!history_before.1.is_empty(), "a redo step is waiting");
+        let undo_before = app.engine.undo_len();
+        let dirty_before = app.engine.is_dirty();
+        let selection_before = app.selection.clone();
+        let revision_before = app.engine.revision();
+        let bounds_before = bounds(&app, id);
+
+        let plan = plan_of(
+            &app,
+            2,
+            vec![
+                move_step(vec![id], 0.0, -3.0),
+                move_step(vec![ShapeId(999_999)], 1.0, 0.0),
+            ],
+        );
+        let result = execute(&mut app, &plan);
+        assert_eq!(result, Err(BatchError::StepFailed(1)));
+        assert!(same_rect(bounds(&app, id), bounds_before));
+        assert_eq!(app.selection, selection_before);
+        assert_eq!(app.engine.undo_len(), undo_before);
+        assert_eq!(app.engine.history_labels(), history_before);
+        assert_eq!(app.engine.is_dirty(), dirty_before);
+        assert!(app.engine.revision() >= revision_before);
+        assert!(!app.assistant_plans.was_applied(2));
+
+        // A valid plan with the same first step still works afterwards.
+        let good = plan_of(
+            &app,
+            3,
+            vec![
+                move_step(vec![id], 0.0, -3.0),
+                move_step(vec![id], 1.0, 0.0),
+            ],
+        );
+        assert_eq!(execute(&mut app, &good), Ok(1));
+        assert!(same_rect(
+            bounds(&app, id),
+            Rect::new(11.0, 7.0, 41.0, 27.0)
+        ));
+    }
+
+    /// Double-clicking Apply (executing the same plan twice) commits only
+    /// once (A10).
+    #[test]
+    fn a_plan_succeeds_only_once() {
+        let (mut app, id) = app_with_rect();
+        let plan = plan_of(&app, 4, vec![move_step(vec![id], 0.0, -3.0)]);
+        assert_eq!(execute(&mut app, &plan), Ok(1));
+        assert_eq!(execute(&mut app, &plan), Err(BatchError::AlreadyApplied));
+        assert_eq!(execute(&mut app, &plan), Err(BatchError::AlreadyApplied));
+        assert!(same_rect(
+            bounds(&app, id),
+            Rect::new(10.0, 7.0, 40.0, 27.0)
+        ));
+        assert!(app.assistant_plans.was_applied(4));
+    }
+
+    /// Old plans turn stale when the selection or the drawing changes
+    /// (A10).
+    #[test]
+    fn an_old_plan_is_refused_after_selection_or_drawing_changes() {
+        let (mut app, id) = app_with_rect();
+        let plan = plan_of(&app, 5, vec![move_step(vec![id], 0.0, -3.0)]);
+        app.select(vec![]);
+        assert_eq!(execute(&mut app, &plan), Err(BatchError::Stale));
+        assert!(same_rect(
+            bounds(&app, id),
+            Rect::new(10.0, 10.0, 40.0, 30.0)
+        ));
+
+        app.select(vec![id]);
+        let plan = plan_of(&app, 6, vec![move_step(vec![id], 0.0, -3.0)]);
+        app.run(Command::SetTitle {
+            title: "changed".to_string(),
+        });
+        assert_eq!(execute(&mut app, &plan), Err(BatchError::Stale));
+        assert!(same_rect(
+            bounds(&app, id),
+            Rect::new(10.0, 10.0, 40.0, 30.0)
+        ));
+        assert!(app.assistant_plans.is_empty());
+    }
+
+    /// The guard refuses plans for locked or read-only targets, and an
+    /// empty snapshot cannot form a plan (A06, A09).
+    #[test]
+    fn blocked_targets_are_refused() {
+        let (mut app, id) = app_with_rect();
+        assert_eq!(
+            Plan::new(
+                7,
+                SelectionSnapshot::take(&App::headless()),
+                vec![move_step(vec![id], 0.0, -3.0)]
+            ),
+            Err(BatchError::Blocked)
+        );
+        app.run(Command::SetLocked {
+            shapes: vec![id],
+            locked: true,
+        });
+        let plan = plan_of(&app, 8, vec![move_step(vec![id], 0.0, -3.0)]);
+        assert_eq!(execute(&mut app, &plan), Err(BatchError::Blocked));
+        app.run(Command::SetLocked {
+            shapes: vec![id],
+            locked: false,
+        });
+
+        let path = std::env::temp_dir().join(format!("fc-batch-ro-{}.tdraw", std::process::id()));
+        std::fs::write(&path, b"x").expect("temp file");
+        let mut perms = std::fs::metadata(&path).expect("meta").permissions();
+        perms.set_readonly(true);
+        std::fs::set_permissions(&path, perms).expect("readonly");
+        app.file = Some(path.clone());
+        let plan = plan_of(&app, 9, vec![move_step(vec![id], 0.0, -3.0)]);
+        assert_eq!(execute(&mut app, &plan), Err(BatchError::Blocked));
+        app.file = None;
+        let mut perms = std::fs::metadata(&path).expect("meta").permissions();
+        perms.set_readonly(false);
+        std::fs::set_permissions(&path, perms).expect("writable");
+        let _ = std::fs::remove_file(&path);
+    }
+}
