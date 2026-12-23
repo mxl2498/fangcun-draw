@@ -63,7 +63,7 @@
     <div class="grid">
       <div class="kpi"><div class="n">5 / 130</div><div class="l">任务表已完成（A01 至 A05）</div></div>
       <div class="kpi"><div class="n">PR #9</div><div class="l">已合并进公开 main</div></div>
-      <div class="kpi"><div class="n">6 / 8</div><div class="l">Issue 完整修复（另 2 项部分完成）</div></div>
+      <div class="kpi"><div class="n">6 / 8</div><div class="l">Issue 已标记「已完成」关闭（余 2 项跟进）</div></div>
       <div class="kpi"><div class="n">A06</div><div class="l">下一开发任务（目标守卫）</div></div>
     </div>
     <div class="bar"><i style="width:3.8%"></i></div>
@@ -104,23 +104,23 @@
 
   <section>
     <h2>三、8 个 Issue 逐项核查</h2>
-    <p style="margin-top:0">合并后 8 个 Issue 在 GitHub 上均保持 <b>open</b> 状态（PR 正文未写 Closes 关键字，且两处未做全的缺口不宜关闭）。未擅自关闭任何 Issue。</p>
+    <p style="margin-top:0">经你确认，<b>#2、#3、#4、#5、#7、#8</b> 共 6 个 Issue 已逐一附上核查结论评论，并以 <b>Closed as completed（已完成）</b> 状态关闭。<b>#1、#6</b> 因各有一处缺口未完成，继续保持 open 跟进。</p>
     <table>
-      <thead><tr><th style="width:56px">编号</th><th style="width:270px">问题</th><th style="width:100px">核查结论</th><th>说明</th></tr></thead>
+      <thead><tr><th style="width:56px">编号</th><th style="width:270px">问题</th><th style="width:140px">状态</th><th>说明</th></tr></thead>
       <tbody>
-        <tr><td>#1</td><td>CDR v7–11 中文及乘号混排截断</td><td><span class="st doing">部分完成</span></td><td>核心已修：按目标代码页字节长度计算并加中文回归样例；但字符无法编码退化为 <code>?</code> 时的「明确提示」未实现</td></tr>
-        <tr><td>#2</td><td><code>--mcp</code> 打开 CDR/PSD 假成功</td><td><span class="st done">已修复</span></td><td>改为同步打开，失败时报错并校验当前文档实例，附测试</td></tr>
-        <tr><td>#3</td><td>CDR v15–20 矩形重开变路径</td><td><span class="st done">已修复（提示）</span></td><td>按任务要求仅增加另存提示，保留原有兼容转换策略</td></tr>
-        <tr><td>#4</td><td>插页后立即撤销仍提示保存</td><td><span class="st done">已修复</span></td><td>通过 <code>HistoryEntry.other_revision</code> 识别保存点，带测试</td></tr>
-        <tr><td>#5</td><td>macOS 新配置默认使用 ⌘W</td><td><span class="st done">已修复</span></td><td>只作用于新装首次运行（<code>first_run()</code>），不影响已有用户配置，带测试</td></tr>
-        <tr><td>#6</td><td>功能搜索直达助手面板</td><td><span class="st doing">部分完成</span></td><td>已加入面板入口；但「定位当前选区」这一动作本身未实现</td></tr>
-        <tr><td>#7</td><td>简体中文菜单与保存窗口本地化</td><td><span class="st done">已修复</span></td><td>补齐 <code>menu.edit.copy_without_effects</code>、<code>file.fangcun_tdraw</code>，欢迎页快捷键按平台显示</td></tr>
-        <tr><td>#8</td><td>PSD 导出光栅化提示</td><td><span class="st done">已修复</span></td><td>导出对话框已加入文字与矢量对象栅格化的提示</td></tr>
+        <tr><td>#1</td><td>CDR v7–11 中文及乘号混排截断</td><td><span class="st doing">部分完成 · open</span></td><td>核心已修：按目标代码页字节长度计算并加中文回归样例；但字符无法编码退化为 <code>?</code> 时的「明确提示」未实现</td></tr>
+        <tr><td>#2</td><td><code>--mcp</code> 打开 CDR/PSD 假成功</td><td><span class="st done">已完成 · 已关闭</span></td><td>改为同步打开，失败时报错并校验当前文档实例，附测试</td></tr>
+        <tr><td>#3</td><td>CDR v15–20 矩形重开变路径</td><td><span class="st done">已完成 · 已关闭</span></td><td>按任务要求仅增加另存提示，保留原有兼容转换策略</td></tr>
+        <tr><td>#4</td><td>插页后立即撤销仍提示保存</td><td><span class="st done">已完成 · 已关闭</span></td><td>通过 <code>HistoryEntry.other_revision</code> 识别保存点，带测试</td></tr>
+        <tr><td>#5</td><td>macOS 新配置默认使用 ⌘W</td><td><span class="st done">已完成 · 已关闭</span></td><td>只作用于新装首次运行（<code>first_run()</code>），不影响已有用户配置，带测试</td></tr>
+        <tr><td>#6</td><td>功能搜索直达助手面板</td><td><span class="st doing">部分完成 · open</span></td><td>已加入面板入口；但「定位当前选区」这一动作本身未实现</td></tr>
+        <tr><td>#7</td><td>简体中文菜单与保存窗口本地化</td><td><span class="st done">已完成 · 已关闭</span></td><td>补齐 <code>menu.edit.copy_without_effects</code>、<code>file.fangcun_tdraw</code>，欢迎页快捷键按平台显示</td></tr>
+        <tr><td>#8</td><td>PSD 导出光栅化提示</td><td><span class="st done">已完成 · 已关闭</span></td><td>导出对话框已加入文字与矢量对象栅格化的提示</td></tr>
       </tbody>
     </table>
     <figure>
       <img src="img/issues-list.png" alt="GitHub Issues 列表截图" />
-      <figcaption>实截图：公开仓库 Issues 列表，8 个 Issue 当前全部保持开启，便于跟踪未闭环的 #1、#6 缺口以及合并后的回归确认。</figcaption>
+      <figcaption>最新实截图：8 个 Issue 中 #2、#3、#4、#5、#7、#8 已显示紫色「was closed」勾（Completed 关闭），仓库顶部 open Issue 计数降为 2；仅 #1、#6 保持开启。</figcaption>
     </figure>
   </section>
 
@@ -174,7 +174,8 @@
     <h2>六、下一步与待你决定</h2>
     <ul>
       <li><b>继续主线开发：</b>下一轮开始 <b>A06 目标守卫</b>（空选、锁定、隐藏、只读、组内目标的原因提示），随后 A07 精确移动。</li>
-      <li><b>Issue 处理建议：</b>#2、#4、#5、#7、#8 修复完整，可回复核查结论后关闭（或交由协作者确认后关闭）；#3 为提示策略可保留或关闭；#1、#6 建议保持 open 等协作者补齐缺口。</li>
+      <li><b>Issue 处理（已执行）：</b>#2、#3、#4、#5、#7、#8 已标记为「已完成」关闭；#1、#6 保持 open 等协作者补齐两处缺口。</li>
+      <li><b>验证方式调整（按你的要求）：</b>后续不再在本机执行 cargo 编译/测试，改为代码审查、既有测试记录、远端 CI 或协作者验证结果核对。</li>
       <li><b>代码同步决策：</b>是否需要把 PR #9 中与 <code>fangcun-dev</code> 相关的修复（CDR、引擎保存点、MCP 打开等）cherry-pick 到本地开发分支，以便后续 A 阶段开发基于修复后的底座。</li>
       <li><b>仍需授权的事项（长期）：</b>真实模型/生图/超分服务凭据与计费（U10/R10/P09 等）、真人新手验收（U10）、H 阶段位图宿主选型。</li>
     </ul>

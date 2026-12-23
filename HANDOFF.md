@@ -59,7 +59,8 @@
 - 合并前 head 为 `56a5014`，合并时包含追加提交 `aa69a5d`（修复受助手面板行数与主题前景色影响的两处测试断言）。
 - 已用普通 merge commit 合并到公开 `main`：合并提交 `5541e8d377b6166bbf726d0b7213cf77d18bb20b`，PR 状态 `closed / merged`。
 - 合并后本地验证（`origin/main`）：`the_three_dot_button_lists_the_panels_with_their_pictures` 通过，`names_take_the_theme_text_colour` 通过；`names_are_drawn_in_their_own_font` 在本机失败（绘制色硬编码纯白 `0xffffffff` 的 `render_span` 光栅化断言 `r==255 && a==255`，与主题和 PR 无关，属本机字体环境差异）。
-- 8 个 Issue 核对结果：#2、#3、#4、#5、#7、#8 修复完成（#3 按兼容策略仅加提示）；#1 核心截断已修但「无法编码退化为 ? 时明确提示」未做；#6 已加面板入口但「定位当前选区」动作未做。8 个 Issue 均保持 open，已在 PR #9 留言说明两处缺口供后续跟进。
+- 8 个 Issue 核对结果：#2、#3、#4、#5、#7、#8 修复完成（#3 按兼容策略仅加提示），已按用户指令逐一附核查评论并以 `state_reason: completed`（标记为已完成）关闭；#1（缺「无法编码退化为 ? 时明确提示」）与 #6（缺「定位当前选区」动作）保持 open，已在 PR #9 留言说明两处缺口供后续跟进。
+- **用户明确规则（2026-12-23 起生效）：后续不需要再在本地编译。** 即不再在本机执行 cargo build / cargo test 等重型编译验证；PR 与代码验证以代码审查、既有测试记录、远端 CI 或协作者验证结果为准。
 - 未合入 `fangcun-dev`：公开 `main` 与本地 `fangcun-dev` 为不同根历史，后续按需要在 `fangcun-dev` 上单独评估 cherry-pick 上游文件级改动（注意公开 `main` 含敏感信息清理后的文案差异）。
 
 ## 剩余风险 / 备注
