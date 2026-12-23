@@ -40,6 +40,8 @@ pub fn assistant(app: &mut App, ui: &mut Ui) {
     ui.add_space(6.0);
     selection_list(app, ui);
     ui.add_space(8.0);
+    guard_section(app, ui);
+    ui.add_space(8.0);
     ui.separator();
     ui.add_space(6.0);
     ui.label(tr("assistant.preview_soon"));
@@ -100,6 +102,52 @@ fn selection_list(app: &App, ui: &mut Ui) {
                 ui.end_row();
             }
         });
+}
+
+/// The target guard (A06): why the selection cannot be edited yet, or
+/// that every selected object can be edited. Never widens an empty
+/// selection to the page and never hides blocked objects.
+fn guard_section(app: &App, ui: &mut Ui) {
+    use crate::assistant::guard::{check_app, GuardPolicy};
+
+    let report = check_app(app, &GuardPolicy::default());
+    ui.label(
+        egui::RichText::new(tr("assistant.guard_section"))
+            .color(Tokens::text_dim())
+            .size(11.0),
+    );
+    let headline_color = if report.can_apply() {
+        Tokens::ACCENT
+    } else {
+        Tokens::text()
+    };
+    ui.label(
+        egui::RichText::new(report.headline())
+            .color(headline_color)
+            .size(12.0),
+    );
+
+    let with_issues: Vec<_> = report
+        .objects
+        .iter()
+        .filter(|o| !o.issues.is_empty())
+        .collect();
+    for object in with_issues.iter().take(8) {
+        let messages: Vec<String> = object.issues.iter().map(|i| i.message()).collect();
+        ui.label(
+            egui::RichText::new(format!("{}: {}", object.label(), messages.join("; ")))
+                .size(12.0)
+                .color(Tokens::text()),
+        );
+    }
+    if with_issues.len() > 8 {
+        let more = (with_issues.len() - 8).to_string();
+        ui.label(
+            egui::RichText::new(crate::i18n::trf("assistant.guard_more", &[("n", &more)]))
+                .size(11.0)
+                .color(Tokens::text_dim()),
+        );
+    }
 }
 
 /// A box in mm, as the interface writes it: two decimals.
@@ -279,6 +327,62 @@ mod render_tests {
                 .iter()
                 .any(|t| t.contains("30.00") && t.contains("20.00")),
             "{drawn:?}"
+        );
+    }
+
+    /// The guard section explains an empty selection without suggesting
+    /// or applying to the whole page (A06).
+    #[test]
+    fn the_guard_section_explains_an_empty_selection() {
+        let mut app = App::headless();
+        let drawn = texts(&mut app, 320.0);
+        assert!(
+            drawn
+                .iter()
+                .any(|t| *t == tr("assistant.guard_empty_selection")),
+            "{drawn:?}"
+        );
+    }
+
+    /// A clean selection is confirmed ready by the guard section (A06).
+    #[test]
+    fn the_guard_section_confirms_a_clean_selection() {
+        let mut app = App::headless();
+        let id = app
+            .new_shape(ShapeKind::Rect {
+                rect: Rect::new(10.0, 10.0, 40.0, 30.0),
+                radius: 0.0,
+                corners: None,
+            })
+            .expect("a shape");
+        app.select(vec![id]);
+        let drawn = texts(&mut app, 320.0);
+        let ready = crate::i18n::trf("assistant.guard_ready_count", &[("n", "1")]);
+        assert!(drawn.iter().any(|t| *t == ready), "{drawn:?}");
+    }
+
+    /// An object locked after being selected is named with its specific
+    /// lock reason rather than a generic permission error (A06).
+    #[test]
+    fn the_guard_section_gives_the_lock_reason_for_a_locked_object() {
+        let mut app = App::headless();
+        let id = app
+            .new_shape(ShapeKind::Rect {
+                rect: Rect::new(10.0, 10.0, 40.0, 30.0),
+                radius: 0.0,
+                corners: None,
+            })
+            .expect("a shape");
+        app.select(vec![id]);
+        app.run(tracedraw_core::Command::SetLocked {
+            shapes: vec![id],
+            locked: true,
+        });
+        let drawn = texts(&mut app, 320.0);
+        let reason = tr("assistant.guard_object_locked");
+        assert!(
+            drawn.iter().any(|t| t.contains(&reason)),
+            "missing {reason} in {drawn:?}"
         );
     }
 }
