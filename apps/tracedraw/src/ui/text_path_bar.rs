@@ -627,10 +627,10 @@ mod tests {
         assert!(app.fitted_text().is_some());
         let fitted = bar_texts(&mut app);
         assert!(fitted.contains(&straighten), "{fitted:?}");
-        // Follow Path is there, off, for a text fitted to a path that is
-        // in the drawing (#3571).
+        // Follow Path is there, on, for a text fitted to a path that is
+        // in the drawing (#3571, #6809).
         assert!(fitted.contains(&tr("toolbar.path_follow")), "{fitted:?}");
-        assert!(!app.fitted_text_link().expect("link").follow);
+        assert!(app.fitted_text_link().expect("link").follow);
         // The placement list shows where the text is: Top after fitting.
         assert!(fitted.contains(&tr("toolbar.path_place_top")), "{fitted:?}");
         // Bottom from the list: centred there, both mirrors, and the bar

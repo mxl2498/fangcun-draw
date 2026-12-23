@@ -412,7 +412,7 @@ impl App {
         let id = self.engine.new_shape_id();
         let mut shape = Shape::new(id, r.kind);
         shape.transform = r.transform;
-        self.doc().defaults.apply_to(&mut shape);
+        self.apply_defaults(&mut shape);
         if matches!(shape.kind, ShapeKind::Path { closed: false, .. }) {
             shape.fill = tracedraw_core::Fill::None;
             // A line drawn with a pen follows its pressure (#883); a

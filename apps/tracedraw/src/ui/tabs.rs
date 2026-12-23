@@ -90,7 +90,7 @@ pub fn document_tabs(app: &mut App, ui: &mut Ui) {
         // Drawings in windows of their own have no tab here (#2904).
         let n = app.docs.len();
         let shown = crate::ui::detached::main_tabs(app);
-        let titles: Vec<String> = (0..n).map(|i| app.document_tab_title(i)).collect();
+        let titles: Vec<String> = (0..n).map(|i| seen_title(&app.document_tab_title(i))).collect();
         let widths: Vec<f32> = titles.iter().map(|t| doc_tab_width(ui, t)).collect();
         let drag_key = egui::Id::new("doc_tab_drag");
         let last_key = egui::Id::new("doc_tab_drag_last");
@@ -270,7 +270,10 @@ fn all_drawings_list(app: &App, ui: &mut Ui, rect: Rect) -> Option<usize> {
         for i in crate::ui::detached::main_tabs(app) {
             let active = !app.show_welcome && i == app.active_doc;
             if ui
-                .add(egui::Button::selectable(active, app.document_tab_title(i)))
+                .add(egui::Button::selectable(
+                    active,
+                    seen_title(&app.document_tab_title(i)),
+                ))
                 .clicked()
             {
                 picked = Some(i);
@@ -449,6 +452,14 @@ pub(crate) fn doc_tab_id(i: usize) -> egui::Id {
     egui::Id::new(("doc_tab", i))
 }
 
+/// A drawing's name as the tabs show it: an Arabic or Hebrew name with
+/// its words from right to left, as the menus show their labels (#6851:
+/// the tab showed them from left to right). The window's title, which
+/// the system lays out itself, keeps the name as it is.
+pub(crate) fn seen_title(title: &str) -> String {
+    tracedraw_text::seen_word_order(title).unwrap_or_else(|| title.to_string())
+}
+
 /// The width of a drawing's tab titled `title`.
 fn doc_tab_width(ui: &Ui, title: &str) -> f32 {
     let galley = ui.painter().layout_no_wrap(
@@ -560,6 +571,18 @@ fn doc_tab(
 mod tests {
     use super::*;
     use egui::{Event, PointerButton};
+
+    /// #6851: a drawing named in Arabic shows on its tab with its first
+    /// word on the right, and the mark of unsaved changes after the
+    /// name's end, on its left; other names are left as they are.
+    #[test]
+    fn an_arabic_name_reads_from_right_to_left_on_its_tab() {
+        let name = "تصدير العمل مقطعة*";
+        let seen = seen_title(name);
+        assert_eq!(seen, "*مقطعة العمل تصدير");
+        assert_eq!(seen_title("Poster 2*"), "Poster 2*");
+        assert_eq!(seen_title(""), "");
+    }
 
     fn frame(ctx: &egui::Context, app: &mut App, events: Vec<Event>) {
         let input = egui::RawInput {

@@ -232,9 +232,13 @@ impl App {
         let Some(u) = c.uid else {
             return;
         };
+        // The text follows its path from the start, as fitted text
+        // always has in a vector editor: editing or moving the path takes
+        // the text with it; Follow Path in its property bar turns that
+        // off (#6809).
         let link = PathLink {
             path: uid_text(u),
-            follow: false,
+            follow: true,
             sig: outline_sig(&c),
             start: text_start(t).and_then(|p| start_share(&c.page_path(), p)),
         };
@@ -422,21 +426,35 @@ mod tests {
         PathLink::of(app.doc().find_shape(id)?)
     }
 
-    /// Fit Text to Path notes the path, in the same step; the text does
-    /// not follow it until Follow Path is turned on (#3571).
+    /// Fit Text to Path notes the path, in the same step, and the text
+    /// follows it from then on (#3571, #6809); with Follow Path turned
+    /// off it keeps its own copy of the path.
     #[test]
-    fn fitting_notes_the_path_and_following_is_off() {
+    fn fitting_notes_the_path_and_the_text_follows_it() {
         let (mut app, text, curve) = setup();
         let link = data_link(&app, text).expect("the path is noted");
-        assert!(!link.follow);
-        let steps = app.engine.history_labels().0.len();
+        assert!(link.follow, "a fitted text follows its path");
         app.select(vec![curve]);
         app.nudge(tracedraw_core::geometry::Vec2::new(0.0, 20.0));
         app.refresh_text_follow();
-        assert_eq!(page_start(&app, text), Some(Point::new(10.0, 10.0)));
+        let s = page_start(&app, text).expect("on a path");
+        assert!((s.y - 30.0).abs() < 1e-6, "the text went with the path: {s:?}");
+        app.select(vec![text]);
+        app.set_text_follows_path(false);
+        assert!(!data_link(&app, text).expect("link").follow);
+        app.select(vec![curve]);
+        let steps = app.engine.history_labels().0.len();
+        app.nudge(tracedraw_core::geometry::Vec2::new(0.0, 20.0));
+        app.refresh_text_follow();
+        let s = page_start(&app, text).expect("on a path");
+        assert!((s.y - 30.0).abs() < 1e-6, "off, the text stays: {s:?}");
         assert_eq!(app.engine.history_labels().0.len(), steps + 1);
-        // One undo takes the fit away whole, the note with it.
+        // Back past the moves and the switch; then one undo takes the
+        // fit away whole, the note with it.
         app.undo();
+        app.undo();
+        app.undo();
+        assert!(data_link(&app, text).is_some());
         app.undo();
         assert!(data_link(&app, text).is_none());
     }

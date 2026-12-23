@@ -1466,6 +1466,10 @@ pub struct App {
     /// selection still equals it, shaping and joining take the bottom-most
     /// object as their target instead of the one selected last.
     pub marquee_selection: Option<Vec<tracedraw_core::ShapeId>>,
+    /// Create Boundary keeps the holes inside the objects' outer edge
+    /// (White Underbase: no white under a hole in the art); the command
+    /// itself gives the outer edge alone (#6811).
+    pub(crate) boundary_keeps_holes: bool,
     /// The object selected last (#5665): new objects take its fill and
     /// outline with Options > Edit > that option on.
     pub style_source: Option<tracedraw_core::ShapeId>,
@@ -2564,6 +2568,9 @@ pub struct App {
         std::collections::HashSet<ShapeId>,
         Option<tracedraw_core::Shape>,
     )>,
+    /// The symbol being edited while a clip frame among its objects is
+    /// edited (#6916); its editing comes back when that one finishes.
+    pub symbol_edit_outer: Option<crate::ops2::SymbolEdit>,
     /// The Table tool's drag and bar choices.
     pub table_ui: crate::table_tool::TableUi,
     /// Pages chosen together in the Multipage View and the Pages panel
@@ -3972,6 +3979,7 @@ impl App {
             corners_together: true,
             rect_corners_selected: Vec::new(),
             marquee_selection: None,
+            boundary_keeps_holes: false,
             style_source: None,
             clone_sync_revision: 0,
             ellipse_arc: None,
@@ -4454,6 +4462,7 @@ impl App {
             table_edit: None,
             clip_edit_shell: None,
             clip_edit_outer: Vec::new(),
+            symbol_edit_outer: None,
             table_ui: Default::default(),
             page_batch: Default::default(),
             missing_fonts: Vec::new(),
@@ -8271,7 +8280,7 @@ impl App {
         let id = self.engine.new_shape_id();
         let mut shape = Shape::new(id, kind);
         // The fill and outline of its kind (Default Properties).
-        self.doc().defaults.apply_to(&mut shape);
+        self.apply_defaults(&mut shape);
         self.take_last_style(&mut shape);
         style(&mut shape);
         self.run(Command::AddShape { layer, shape });
@@ -8795,7 +8804,7 @@ impl App {
         let layer = self.active_layer()?;
         let id = self.engine.new_shape_id();
         let mut shape = Shape::new(id, last.clone());
-        self.doc().defaults.apply_to(&mut shape);
+        self.apply_defaults(&mut shape);
         self.take_last_style(&mut shape);
         let mut kinds = prior.into_iter().map(|path| ShapeKind::Path {
             path,
@@ -12067,6 +12076,12 @@ impl App {
         } else {
             0
         };
+        // Texts on a path go out as curves; the status says so (#6812).
+        let fitted = if cdr {
+            tracedraw_cdr::write::fitted_texts_saved_as_curves(self.engine.document())
+        } else {
+            0
+        };
         let bytes = if cdr {
             let doc = self.engine.document();
             let changed;
@@ -12152,6 +12167,13 @@ impl App {
                 "{} {}",
                 self.status,
                 crate::i18n::trf("status.saved_mesh_as_colour", &[("n", &meshes.to_string())])
+            );
+        }
+        if saved && fitted > 0 {
+            self.status = format!(
+                "{} {}",
+                self.status,
+                crate::i18n::trf("status.saved_fitted_text_as_curves", &[("n", &fitted.to_string())])
             );
         }
     }
@@ -14473,6 +14495,26 @@ impl App {
                 }
             }
         }
+        // A copy of a page with the name every page gets by its place
+        // ("Page 1") is named by its own place too, and the pages after
+        // it follow (#6867: it was "Page 1 (copy)").
+        if let Some(i) = new {
+            let copy = &self.doc().pages[i];
+            let automatic = copy
+                .name
+                .strip_suffix(" (copy)")
+                .and_then(crate::page_names::default_name_pattern);
+            if let Some(pattern) = automatic {
+                let cmd = Command::RenamePage {
+                    page: copy.id,
+                    name: pattern.replace("{n}", &(i + 1).to_string()),
+                };
+                if let Err(e) = self.engine.amend_batch("Duplicate Page", &[cmd]) {
+                    self.status = e.to_string();
+                }
+                self.renumber_default_pages();
+            }
+        }
         if let Some(i) = new.filter(|_| contents && self.engine.revision() != revision) {
             let id = self.doc().pages[i].id;
             let cmds = self.relink_page_copies(&originals, &self.page_shapes(id));
@@ -15547,6 +15589,39 @@ mod tests {
         assert_eq!(app.doc().pages[0].name, "14");
         app.engine.undo().unwrap();
         assert_eq!(app.doc().pages.len(), 2);
+    }
+
+    /// #6867: a copy of a page with its number name is numbered by its
+    /// place, and the pages after it with number names follow; a page
+    /// named otherwise keeps its name; one undo step.
+    #[test]
+    fn a_duplicated_page_is_numbered_by_its_place() {
+        crate::i18n::set_language("en");
+        let mut app = App::headless();
+        let size = app.page_size();
+        for _ in 0..2 {
+            let cmd = app.localized_page(size);
+            app.run(cmd);
+        }
+        let named = |app: &App| -> Vec<String> { app.doc().pages.iter().map(|p| p.name.clone()).collect() };
+        let third = app.doc().pages[2].id;
+        app.run(Command::RenamePage { page: third, name: "Cover".into() });
+        assert_eq!(named(&app), ["Page 1", "Page 2", "Cover"]);
+        app.goto_page(0);
+        let steps = app.engine.history_labels().0.len();
+        app.duplicate_page(false, true);
+        assert_eq!(named(&app), ["Page 1", "Page 2", "Page 3", "Cover"]);
+        assert_eq!(app.page_index(), 1);
+        app.goto_page(0);
+        app.duplicate_page(true, false);
+        assert_eq!(named(&app), ["Page 1", "Page 2", "Page 3", "Page 4", "Cover"]);
+        assert_eq!(app.engine.history_labels().0.len(), steps + 2);
+        app.engine.undo().unwrap();
+        assert_eq!(named(&app), ["Page 1", "Page 2", "Page 3", "Cover"]);
+        // A page of another name: the copy keeps the copy name.
+        app.goto_page(3);
+        app.duplicate_page(false, false);
+        assert_eq!(app.doc().pages[4].name, "Cover (copy)");
     }
 
     /// #5612: a copy of an object picked inside a clip frame (Duplicate,

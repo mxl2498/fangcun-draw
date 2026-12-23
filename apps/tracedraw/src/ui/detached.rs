@@ -271,7 +271,7 @@ fn window(app: &mut App, ui: &mut Ui, key: (u64, u32)) {
 /// The window's strip: the drawing's tab, which dragged onto the main
 /// window's tabs puts it back there, and the button that does the same.
 fn strip(app: &App, ui: &mut Ui, i: usize, active: bool) -> Option<Ask> {
-    let title = app.document_tab_title(i);
+    let title = crate::ui::tabs::seen_title(&app.document_tab_title(i));
     let row = ui.max_rect();
     let row = Rect::from_min_size(row.min, Vec2::new(row.width(), STRIP));
     ui.allocate_rect(row, Sense::hover());

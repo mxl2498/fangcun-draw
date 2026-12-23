@@ -373,7 +373,7 @@ impl App {
                 closed: false,
             },
         );
-        self.doc().defaults.apply_to(&mut s);
+        self.apply_defaults(&mut s);
         s.fill = Fill::None;
         s.name = Some("Connector".into());
         s.data = with_connection(Vec::new(), Some(&c));

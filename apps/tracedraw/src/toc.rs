@@ -93,7 +93,7 @@ impl App {
                 on_path: None,
             },
         );
-        self.doc().defaults.apply_to(&mut shape);
+        self.apply_defaults(&mut shape);
         // The page numbers at the right edge after a dot leader, set after
         // the drawing's text defaults.
         if let ShapeKind::Text { para, .. } = &mut shape.kind {

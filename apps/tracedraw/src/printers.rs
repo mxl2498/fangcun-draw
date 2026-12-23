@@ -561,6 +561,38 @@ pub fn lp_args(printer: &str, pdf: &Path, copies: u32, collate: bool, title: &st
     args
 }
 
+/// The CUPS `media` name of a sheet `width` x `height` mm (either way
+/// round) when it is a standard paper; `None` for any other size. Told
+/// the paper, the queue prints the sheet on it instead of on its own
+/// default size (a sheet of A4 on a queue set to Letter came out
+/// shifted, #6843).
+#[cfg_attr(target_os = "windows", allow(dead_code))]
+pub fn lp_media(width: f64, height: f64) -> Option<&'static str> {
+    let (short, long) = (width.min(height), width.max(height));
+    const SIZES: [(&str, f64, f64); 6] = [
+        ("A3", 297.0, 420.0),
+        ("A4", 210.0, 297.0),
+        ("A5", 148.0, 210.0),
+        ("Letter", 215.9, 279.4),
+        ("Legal", 215.9, 355.6),
+        ("Tabloid", 279.4, 431.8),
+    ];
+    SIZES
+        .iter()
+        .find(|(_, w, h)| (short - w).abs() < 0.6 && (long - h).abs() < 0.6)
+        .map(|(n, _, _)| *n)
+}
+
+/// `args` for `lp` ([`lp_args`]) with the paper `media` asked for.
+#[cfg_attr(target_os = "windows", allow(dead_code))]
+pub fn with_lp_media(mut args: Vec<String>, media: Option<&str>) -> Vec<String> {
+    if let Some(media) = media {
+        let at = args.iter().position(|a| a == "--").unwrap_or(args.len());
+        args.splice(at..at, ["-o".to_string(), format!("media={media}")]);
+    }
+    args
+}
+
 /// Send `pdf` to `printer` through `lp`. Ok with what `lp` said (the
 /// request id), Err with its complaint.
 #[cfg(not(any(target_arch = "wasm32", target_os = "windows")))]
@@ -570,9 +602,10 @@ pub fn print_pdf(
     copies: u32,
     collate: bool,
     title: &str,
+    media: Option<&str>,
 ) -> Result<String, String> {
     let out = std::process::Command::new("lp")
-        .args(lp_args(printer, pdf, copies, collate, title))
+        .args(with_lp_media(lp_args(printer, pdf, copies, collate, title), media))
         .env("LC_ALL", "C")
         .output()
         .map_err(|e| format!("lp: {e}"))?;
@@ -596,6 +629,7 @@ pub fn print_pdf(
     _copies: u32,
     _collate: bool,
     _title: &str,
+    _media: Option<&str>,
 ) -> Result<String, String> {
     Err(format!("no printer {printer} here"))
 }
@@ -2082,6 +2116,25 @@ destino padr\u{e3}o do sistema: HP_OfficeJet_Pro_7740\n";
         assert_eq!(
             lp_args("A", pdf, 2, true, " ")[4..6],
             ["-o", "collate=true"]
+        );
+    }
+
+    /// #6843: a standard sheet tells `lp` its paper, either way round;
+    /// any other size leaves the queue's own.
+    #[test]
+    fn lp_is_told_the_paper_of_a_standard_sheet() {
+        assert_eq!(lp_media(210.0, 297.0), Some("A4"));
+        assert_eq!(lp_media(297.0, 210.0), Some("A4"));
+        assert_eq!(lp_media(215.9, 279.4), Some("Letter"));
+        assert_eq!(lp_media(200.0, 300.0), None);
+        let pdf = Path::new("/tmp/a.pdf");
+        assert_eq!(
+            with_lp_media(lp_args("A", pdf, 1, true, ""), Some("A4")),
+            ["-d", "A", "-o", "media=A4", "--", "/tmp/a.pdf"]
+        );
+        assert_eq!(
+            with_lp_media(lp_args("A", pdf, 1, true, ""), None),
+            lp_args("A", pdf, 1, true, "")
         );
     }
 

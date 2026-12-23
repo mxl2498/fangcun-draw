@@ -10,12 +10,12 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows_sys::Win32::System::SystemServices::LANG_KOREAN;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, GetKeyboardLayout, GetKeyboardState, MapVirtualKeyExW,
-    MAPVK_VK_TO_VSC_EX, MAPVK_VSC_TO_VK_EX, VIRTUAL_KEY, VK_ABNT_C2, VK_ADD, VK_CAPITAL, VK_CLEAR,
-    VK_CONTROL, VK_DECIMAL, VK_DELETE, VK_DIVIDE, VK_DOWN, VK_END, VK_F4, VK_HOME, VK_INSERT,
-    VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_MULTIPLY, VK_NEXT, VK_NUMLOCK,
-    VK_NUMPAD0, VK_NUMPAD1, VK_NUMPAD2, VK_NUMPAD3, VK_NUMPAD4, VK_NUMPAD5, VK_NUMPAD6, VK_NUMPAD7,
-    VK_NUMPAD8, VK_NUMPAD9, VK_PRIOR, VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU, VK_RSHIFT,
-    VK_RWIN, VK_SCROLL, VK_SHIFT, VK_SUBTRACT, VK_UP,
+    MAPVK_VK_TO_VSC_EX, MAPVK_VSC_TO_VK_EX, VIRTUAL_KEY, VK_ABNT_C2, VK_ADD, VK_BACK, VK_CAPITAL,
+    VK_CLEAR, VK_CONTROL, VK_DECIMAL, VK_DELETE, VK_DIVIDE, VK_DOWN, VK_END, VK_F4, VK_HOME,
+    VK_INSERT, VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_MULTIPLY, VK_NEXT,
+    VK_NUMLOCK, VK_NUMPAD0, VK_NUMPAD1, VK_NUMPAD2, VK_NUMPAD3, VK_NUMPAD4, VK_NUMPAD5, VK_NUMPAD6,
+    VK_NUMPAD7, VK_NUMPAD8, VK_NUMPAD9, VK_PRIOR, VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU,
+    VK_RSHIFT, VK_RWIN, VK_SCROLL, VK_SHIFT, VK_SUBTRACT, VK_UP,
 };
 use windows_sys::Win32::UI::TextServices::HKL;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -68,6 +68,11 @@ pub struct KeyEventBuilder {
     /// TraceDraw: the first half of a character outside the basic plane
     /// that came in a `WM_CHAR` of no key press (see `orphan_char`).
     orphan_high: Mutex<Option<u16>>,
+    /// TraceDraw: when the last press of Backspace came, so that the
+    /// backspace character its translation posts, if it comes in after
+    /// one that a typing program posted for the same press, does not
+    /// take back a second letter (#6894).
+    back_down: Mutex<Option<std::time::Instant>>,
 }
 impl Default for KeyEventBuilder {
     fn default() -> Self {
@@ -75,6 +80,7 @@ impl Default for KeyEventBuilder {
             event_info: Mutex::new(None),
             pending: Default::default(),
             orphan_high: Mutex::new(None),
+            back_down: Mutex::new(None),
         }
     }
 }
@@ -179,6 +185,9 @@ impl KeyEventBuilder {
                         // This is handled in `event_loop.rs`
                         return MatchResult::Nothing;
                     }
+                    if wparam as VIRTUAL_KEY == VK_BACK {
+                        *self.back_down.lock().unwrap() = Some(std::time::Instant::now());
+                    }
                     let pending_token = self.pending.add_pending();
                     *result = ProcResult::Value(0);
 
@@ -252,6 +261,23 @@ impl KeyEventBuilder {
                         if wparam == 0x08 {
                             *result = ProcResult::Value(0);
                             *self.orphan_high.lock().unwrap() = None;
+                            // TraceDraw: right after a press of Backspace
+                            // this is that press's own character, come in
+                            // after another backspace character a typing
+                            // program posted for it took the press: the
+                            // letter is already taken back, and a second
+                            // Backspace took the one before it too,
+                            // breaking joined letters (#6894).
+                            let soon = std::time::Duration::from_millis(50);
+                            let just_pressed = self
+                                .back_down
+                                .lock()
+                                .unwrap()
+                                .take()
+                                .is_some_and(|t| t.elapsed() < soon);
+                            if just_pressed {
+                                return MatchResult::Nothing;
+                            }
                             return MatchResult::MessagesToDispatch(
                                 self.pending.complete_multi(Self::orphan_backspace()),
                             );

@@ -1644,6 +1644,7 @@ impl App {
                 let before = self.selection.clone();
                 self.paste();
                 self.move_pasted_to(&before, at);
+                self.place_pasted_in_focus(&before);
                 return;
             }
             let mark = self.clipboard.as_ref().map(|cb| cb.system);
@@ -1666,6 +1667,27 @@ impl App {
                 );
             }
             self.move_pasted_to(&before, at);
+            self.place_pasted_in_focus(&before);
+        }
+    }
+
+    /// The object a paste goes just in front of while a group is in
+    /// focus: the group's topmost object, so what is pasted joins the
+    /// group being edited (#6856). It went on the layer, outside the
+    /// group, faded behind it and out of reach until focus mode was
+    /// left, as copies made with Duplicate did before #5105.
+    fn focus_paste_reference(&self) -> Option<ShapeId> {
+        let id = self.focus_target()?;
+        match &self.doc().find_shape(id)?.kind {
+            ShapeKind::Group { children } => children.last().map(|c| c.id),
+            _ => None,
+        }
+    }
+
+    /// [`App::focus_paste_reference`] applied to what a paste selected.
+    fn place_pasted_in_focus(&mut self, before: &[ShapeId]) {
+        if let Some(reference) = self.focus_paste_reference() {
+            self.place_pasted_above(before, reference);
         }
     }
 
@@ -1687,7 +1709,7 @@ impl App {
             at,
             center: at.unwrap_or_else(|| self.page_rect().center()),
             mark: self.clipboard.as_ref().map(|cb| cb.system),
-            above: None,
+            above: self.focus_paste_reference(),
         };
         match std::thread::Builder::new()
             .name("clipboard-paste".into())
@@ -3415,6 +3437,48 @@ mod tests {
             above: None,
         });
         send
+    }
+
+    /// #6856: with a group in focus a paste joins the group, in front of
+    /// its other objects, as one undo step with the paste; out of focus
+    /// mode it goes on the layer as before.
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    #[test]
+    fn a_paste_while_a_group_is_in_focus_joins_the_group() {
+        let mut app = App::headless();
+        let mut rect = |x| {
+            app.new_shape(ShapeKind::Rect {
+                rect: tracedraw_core::geometry::Rect::new(x, 0.0, x + 10.0, 10.0),
+                radius: 0.0,
+                corners: None,
+            })
+            .expect("rectangle")
+        };
+        let (a, b, outside) = (rect(0.0), rect(20.0), rect(40.0));
+        app.select(vec![a, b]);
+        app.group_selection();
+        let group = app.selection[0];
+        let shape = app.doc().find_shape(outside).expect("source").clone();
+        app.select(vec![group]);
+        app.bring_into_focus();
+        assert_eq!(app.focus_paste_reference(), Some(b));
+        let send = pending_paste(&mut app, None);
+        app.clipboard_paste.as_mut().expect("pending").above = app.focus_paste_reference();
+        let steps = app.engine.history_labels().0.len();
+        send.send(Ok(PreparedPaste::Vector(vec![shape.clone()])))
+            .expect("finished paste");
+        assert!(!app.poll_clipboard_paste());
+        let pasted = app.selection[0];
+        assert_eq!(app.doc().ancestors(pasted), vec![group]);
+        let ShapeKind::Group { children } = &app.doc().find_shape(group).expect("group").kind else {
+            panic!("a group");
+        };
+        let order: Vec<_> = children.iter().map(|c| c.id).collect();
+        assert_eq!(order, vec![a, b, pasted]);
+        assert_eq!(app.engine.history_labels().0.len(), steps + 1, "one step");
+        // Out of focus mode: nothing to go in front of.
+        app.exit_focus();
+        assert_eq!(app.focus_paste_reference(), None);
     }
 
     #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]

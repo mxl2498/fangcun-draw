@@ -463,13 +463,23 @@ pub fn apply(app: &mut App) {
     let keep_centre = (app.transform.tab == TransformTab::Rotate)
         .then(|| app.transform.rotation_center(b, origin));
     let copies = app.transform.copies.min(MAX_COPIES);
+    // Edit > Repeat does the Apply again on the selection of the time
+    // (#6918: "Repeat is not available now", or an older drag repeated).
     if copies == 0 {
+        let before = app.engine.last_step_id();
         app.transform_selection(t);
         if let Some(c) = keep_centre {
             app.set_pivot(c);
         }
+        if app.engine.last_step_id() != before {
+            app.note_repeatable(crate::app::Repeatable::Transform {
+                transform: t,
+                before: b,
+            });
+        }
         return;
     }
+    let originals = app.selection.clone();
     let shapes = app.selected_shapes();
     let Some(layer) = app.active_layer() else {
         return;
@@ -506,6 +516,17 @@ pub fn apply(app: &mut App) {
     if let Some(c) = keep_centre {
         app.set_pivot(c);
     }
+    // As many copies again, on from the last one.
+    let copy = crate::app::Repeatable::Copy {
+        transform: t,
+        before: b,
+    };
+    let action = if copies == 1 {
+        copy
+    } else {
+        crate::app::Repeatable::Group(vec![copy; copies as usize])
+    };
+    app.note_repeatable_from(action, originals);
 }
 
 /// Open the docker on `tab`; with `toggle` (the shortcuts), close the
@@ -1245,6 +1266,38 @@ mod tests {
         // One Undo takes them all back.
         app.undo();
         assert_eq!(app.doc().pages[0].layers[0].shapes.len(), 1);
+    }
+
+    /// #6918: Edit > Repeat does an Apply again, a move or copies, on
+    /// from where the last one left the selection; it said "Repeat is
+    /// not available now".
+    #[test]
+    fn repeat_does_the_apply_again() {
+        let mut app = App::headless();
+        let original = square(&mut app);
+        app.transform.relative_position = true;
+        app.transform.position = [0.0, -50.0];
+        app.transform.copies = 1;
+        apply(&mut app);
+        assert!(app.last_repeatable().is_some());
+        app.repeat_last();
+        assert_eq!(app.doc().pages[0].layers[0].shapes.len(), 3);
+        close(bounds(&app), (10.0, -90.0, 30.0, -80.0));
+        let first = app.doc().shape_on_page(original).expect("original");
+        close(first.bounds(), (10.0, 10.0, 30.0, 20.0));
+        // Two copies at a time: two more.
+        app.transform.copies = 2;
+        apply(&mut app);
+        app.repeat_last();
+        assert_eq!(app.doc().pages[0].layers[0].shapes.len(), 7);
+        close(bounds(&app), (10.0, -290.0, 30.0, -280.0));
+        // No copies: the move again.
+        app.select(vec![original]);
+        app.transform.copies = 0;
+        app.transform.position = [5.0, 0.0];
+        apply(&mut app);
+        app.repeat_last();
+        close(bounds(&app), (20.0, 10.0, 40.0, 20.0));
     }
 
     #[test]

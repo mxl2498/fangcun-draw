@@ -12,8 +12,8 @@ use windows_sys::Win32::Graphics::Gdi::{
     CreateDCW, DeleteDC, GetDeviceCaps, ResetDCW, SetBrushOrgEx, SetStretchBltMode, StretchDIBits,
     BITMAPINFO, BITMAPINFOHEADER, BI_RGB, COLORONCOLOR, DEVMODEW, DIB_RGB_COLORS, DMCOLLATE_TRUE,
     DMORIENT_LANDSCAPE, DMORIENT_PORTRAIT, DM_COLLATE, DM_COPIES, DM_IN_BUFFER, DM_IN_PROMPT,
-    DM_ORIENTATION, DM_OUT_BUFFER, DM_PAPERLENGTH, DM_PAPERSIZE, DM_PAPERWIDTH, HALFTONE, HDC,
-    SRCCOPY,
+    DMPAPER_USER, DM_ORIENTATION, DM_OUT_BUFFER, DM_PAPERLENGTH, DM_PAPERSIZE, DM_PAPERWIDTH,
+    HALFTONE, HDC, SRCCOPY,
 };
 use windows_sys::Win32::Graphics::Printing::{
     ClosePrinter, DocumentPropertiesW, EndDocPrinter, EndPagePrinter, GetPrinterDriverW,
@@ -437,15 +437,37 @@ pub fn print_sheets(
         let d = dm.get();
         (unsafe { d.Anonymous1.Anonymous1.dmPaperSize }, d.dmFields & DM_PAPERSIZE)
     };
+    // Whether a sheet before asked for a custom paper size, to be undone
+    // for a sheet on one of the driver's papers.
+    let custom = std::cell::Cell::new(false);
     // Each sheet's paper and orientation, set before its page starts.
     let setup = |dm: &mut DevMode, w: f64, h: f64| -> Option<(f64, f64)> {
         let paper = paper_for(w, h, &papers);
         let d = dm.get();
+        if custom.replace(false) {
+            d.dmFields &= !(DM_PAPERWIDTH | DM_PAPERLENGTH);
+        }
         d.dmFields |= DM_ORIENTATION;
         let landscape = w > h;
         d.Anonymous1.Anonymous1.dmOrientation =
             if landscape { DMORIENT_LANDSCAPE } else { DMORIENT_PORTRAIT } as i16;
         let Some((id, pw, ph)) = paper else {
+            // A sheet of no size the driver lists (13 x 19 in on a
+            // production printer, #6789): asked for by its width and
+            // length, as a custom paper. Left on the driver's own paper,
+            // some drivers fitted the sheet to that paper and it came out
+            // at half its size. A driver that takes no custom size keeps
+            // its paper, and the page is fitted to it as before.
+            let (short, long) = (w.min(h), w.max(h));
+            let tenths = |mm: f64| (mm * 10.0).round().clamp(1.0, f64::from(i16::MAX)) as i16;
+            if short > 0.0 && long.is_finite() {
+                d.dmFields |= DM_PAPERSIZE | DM_PAPERWIDTH | DM_PAPERLENGTH;
+                d.Anonymous1.Anonymous1.dmPaperSize = DMPAPER_USER as i16;
+                d.Anonymous1.Anonymous1.dmPaperWidth = tenths(short);
+                d.Anonymous1.Anonymous1.dmPaperLength = tenths(long);
+                custom.set(true);
+                return Some(if landscape { (long, short) } else { (short, long) });
+            }
             d.dmFields = (d.dmFields & !DM_PAPERSIZE) | own_fields;
             d.Anonymous1.Anonymous1.dmPaperSize = own_paper;
             return None;

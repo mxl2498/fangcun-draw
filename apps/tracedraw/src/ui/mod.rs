@@ -1301,6 +1301,16 @@ pub(crate) fn drawing_window(app: &mut App, ui: &mut Ui, full: egui::Rect) {
         // (point units) pan while the wheel's notches zoom. Off at first.
         let pixel_pans = app.settings.wheel_zooms && app.settings.smooth_scroll_pans;
         let mut pixel_pan = egui::Vec2::ZERO;
+        // Where the system marks a touchpad's scrolls with a start and an
+        // end (macOS), fine steps sent outside such a gesture come from a
+        // mouse that scrolls in fine steps, and zoom as a wheel does: with
+        // the option on, such a mouse panned and could not zoom any more
+        // (#5474). Until a start is seen (systems that mark none), every
+        // fine step is taken as a touchpad's. Kept: (a start seen, in a
+        // gesture now).
+        let gesture_id = egui::Id::new("touchpad_scroll_gesture");
+        let (mut phased, mut in_gesture): (bool, bool) =
+            ui.ctx().data(|d| d.get_temp(gesture_id)).unwrap_or_default();
         let (scroll, notches, any_notches, zoom_delta, mods, fingers) = ui.input(|i| {
             // Wheel notches this frame (the smoothed delta is spread
             // over several frames, so the zoom steps come from the
@@ -1316,8 +1326,17 @@ pub(crate) fn drawing_window(app: &mut App, ui: &mut Ui, full: egui::Rect) {
                         phase,
                         ..
                     } => {
+                        if *phase == egui::TouchPhase::Start {
+                            phased = true;
+                            in_gesture = true;
+                        }
+                        let from_touchpad = !phased || in_gesture;
+                        if matches!(phase, egui::TouchPhase::End | egui::TouchPhase::Cancel) {
+                            in_gesture = false;
+                        }
                         if pixel_pans
                             && *u == egui::MouseWheelUnit::Point
+                            && from_touchpad
                             && !i.modifiers.ctrl
                             && !i.modifiers.command
                         {
@@ -1366,6 +1385,7 @@ pub(crate) fn drawing_window(app: &mut App, ui: &mut Ui, full: egui::Rect) {
                 i.multi_touch().is_some(),
             )
         });
+        ui.ctx().data_mut(|d| d.insert_temp(gesture_id, (phased, in_gesture)));
         let hover = response.hover_pos().or_else(|| {
             wheel_through_dialog
                 .then(|| ui.ctx().pointer_hover_pos())

@@ -57,6 +57,20 @@ pub const SPIN_W: f32 = 11.0;
 /// The width of a field added without a size (see [`NumField::width`]).
 pub const DEFAULT_WIDTH: f32 = 64.0;
 
+/// The repeated steps due after a spin arrow has been held `secs`
+/// seconds (#6753): none for the first 0.4 s (a click), then ten a
+/// second, and 25 a second once it has repeated for 1.6 s.
+pub(crate) fn held_repeats_due(secs: f64) -> u32 {
+    let t = secs - 0.4;
+    if t.is_nan() || t < 0.0 {
+        0
+    } else if t < 1.6 {
+        1 + (t / 0.1) as u32
+    } else {
+        17 + ((t - 1.6) / 0.04).min(1e6) as u32
+    }
+}
+
 /// The pixels of a drag on a field's arrows or label for one step.
 pub const DRAG_PX_PER_STEP: f32 = 4.0;
 
@@ -739,6 +753,24 @@ impl<N: Numeric> NumField<'_, N> {
             let line = egui::Stroke::new(1.0, crate::theme::Tokens::control_border());
             p.line_segment([spin.left_top(), spin.left_bottom()], line);
             let hover = spin_resp.hover_pos();
+            // An arrow held down steps again and again after a short wait,
+            // faster the longer it is held (#6753); a click that ends such
+            // a hold steps no more.
+            let hold_id = id.with("hold");
+            let held: Option<(f64, u32)> = ui.data(|m| m.get_temp(hold_id));
+            // Held in place: a press held long counts as a drag even when
+            // the pointer has not moved, so the distance tells.
+            let still = ui.input(|i| {
+                match (i.pointer.press_origin(), i.pointer.interact_pos()) {
+                    (Some(a), Some(b)) => a.distance(b) < DRAG_PX_PER_STEP,
+                    _ => false,
+                }
+            });
+            let holding = spin_resp.is_pointer_button_down_on() && still;
+            if !holding {
+                ui.data_mut(|m| m.remove::<(f64, u32)>(hold_id));
+            }
+            let held_repeats = held.map_or(0, |(_, n)| n);
             let halves = [
                 (
                     egui::Rect::from_min_max(spin.min, egui::pos2(spin.max.x, spin.center().y)),
@@ -772,12 +804,21 @@ impl<N: Numeric> NumField<'_, N> {
                     col,
                     egui::Stroke::NONE,
                 ));
-                if spin_resp.clicked()
-                    && spin_resp
-                        .interact_pointer_pos()
-                        .is_some_and(|q| half.contains(q))
-                {
+                let on_half = spin_resp
+                    .interact_pointer_pos()
+                    .is_some_and(|q| half.contains(q));
+                if spin_resp.clicked() && on_half && held_repeats == 0 {
                     stepped = Some((dir, ui.input(|i| i.modifiers)));
+                }
+                if holding && on_half {
+                    let now = ui.input(|i| i.time);
+                    let (start, done) = held.unwrap_or((now, 0));
+                    let due = held_repeats_due(now - start);
+                    if due > done {
+                        stepped = Some((dir * f64::from(due - done), ui.input(|i| i.modifiers)));
+                    }
+                    ui.data_mut(|m| m.insert_temp(hold_id, (start, due.max(done))));
+                    ui.ctx().request_repaint();
                 }
             }
         }
@@ -2158,6 +2199,75 @@ mod tests {
         assert_eq!(n, 2);
         wheel(&mut v, &mut n, b.center(), true, egui::Modifiers::NONE);
         assert_eq!(n, 3);
+    }
+
+    /// #6753: an arrow held down steps again and again after a short
+    /// wait, faster the longer it is held; letting go ends it with no
+    /// extra step, and a quick click still steps once.
+    #[test]
+    fn a_held_arrow_repeats_its_step() {
+        assert_eq!(held_repeats_due(0.3), 0);
+        assert_eq!(held_repeats_due(0.4), 1);
+        assert_eq!(held_repeats_due(0.95), 6);
+        assert_eq!(held_repeats_due(2.0), 17);
+        assert_eq!(held_repeats_due(2.41), 27);
+        let ctx = crate::theme::ui_context();
+        let mut n = 50i32;
+        let origin = egui::pos2(100.0, 100.0);
+        let run = |n: &mut i32, t: f64, events: Vec<egui::Event>| -> egui::Rect {
+            let mut rect = egui::Rect::NOTHING;
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(600.0, 400.0),
+                    )),
+                    time: Some(t),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    egui::Area::new(egui::Id::new("held"))
+                        .fixed_pos(origin)
+                        .show(ui.ctx(), |ui| {
+                            rect = ui.add(NumField::new(n).range(0..=1000)).rect;
+                        });
+                },
+            );
+            out.textures_delta.clear();
+            rect
+        };
+        run(&mut n, 0.0, Vec::new());
+        let b = run(&mut n, 0.01, Vec::new());
+        let up = egui::pos2(b.right() + SPIN_W / 2.0, b.top() + b.height() * 0.25);
+        let button = |pressed| egui::Event::PointerButton {
+            pos: up,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        run(&mut n, 0.02, vec![egui::Event::PointerMoved(up)]);
+        run(&mut n, 0.03, vec![button(true)]);
+        let mut t = 0.03;
+        while t < 0.3 {
+            t += 0.02;
+            run(&mut n, t, Vec::new());
+        }
+        assert_eq!(n, 50, "no repeat before the wait");
+        while t < 1.03 {
+            t += 0.02;
+            run(&mut n, t, Vec::new());
+        }
+        let after_a_second = n;
+        assert!((55..=58).contains(&after_a_second), "{after_a_second}");
+        run(&mut n, t + 0.02, vec![button(false)]);
+        run(&mut n, t + 0.04, Vec::new());
+        assert_eq!(n, after_a_second, "letting go stepped again");
+        // A quick click: one step.
+        run(&mut n, t + 1.0, vec![button(true)]);
+        run(&mut n, t + 1.05, vec![button(false)]);
+        run(&mut n, t + 1.1, Vec::new());
+        assert_eq!(n, after_a_second + 1);
     }
 
     /// A decimal field shown with no decimals steps whole units with its

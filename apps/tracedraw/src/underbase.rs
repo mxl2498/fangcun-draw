@@ -26,7 +26,10 @@ impl App {
         }
         let lowest = *sel.iter().min_by_key(|id| self.z_key(**id)).expect("not empty");
         let mark = self.engine.begin_group();
+        // The white leaves the holes of the art bare (#6811).
+        self.boundary_keeps_holes = true;
         self.shaping_with(Shaping::Boundary, true, true);
+        self.boundary_keeps_holes = false;
         let made: Vec<_> = self.selection.iter().copied().filter(|id| !sel.contains(id)).collect();
         if made.is_empty() {
             self.engine.end_group(mark, "White Underbase");

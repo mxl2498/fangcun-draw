@@ -288,6 +288,16 @@ fn guide_menu(app: &mut App, ui: &mut Ui, close: &mut bool) {
         && selected
             .iter()
             .all(|i| guides.get(*i).is_some_and(|g| g.locked));
+    // The Delete key shown on the menu's Delete row works with the menu
+    // open: the open menu takes the keys from the drawing (#6827).
+    if !locked
+        && !selected.is_empty()
+        && ui.input(|i| i.key_pressed(egui::Key::Delete) && i.modifiers.is_none())
+    {
+        *close = true;
+        app.delete_selected_guides();
+        return;
+    }
     let guide_lock_key = if locked {
         "guides.unlock"
     } else {

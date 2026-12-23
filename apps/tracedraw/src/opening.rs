@@ -469,11 +469,50 @@ pub(crate) fn free_ram() -> u64 {
             }
             0
         }
-        #[cfg(not(target_os = "linux"))]
+        // macOS: the pages `vm_stat` counts free, inactive, speculative
+        // or purgeable, all of which the system hands out on demand. It
+        // said nothing before, so the pictures of a large .cdr were read
+        // for a 2 GB machine and came in at three quarters of their
+        // pixels (#6875).
+        #[cfg(target_os = "macos")]
+        {
+            std::process::Command::new("vm_stat")
+                .output()
+                .ok()
+                .and_then(|o| String::from_utf8(o.stdout).ok())
+                .map_or(0, |t| vm_stat_available(&t))
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {
             0
         }
     }
+}
+
+/// Bytes the system can hand out at once, from the text `vm_stat`
+/// prints: its page size and the free, inactive, speculative and
+/// purgeable pages. 0 when the text says none of it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn vm_stat_available(text: &str) -> u64 {
+    let page = text
+        .lines()
+        .next()
+        .and_then(|l| l.split("page size of ").nth(1))
+        .and_then(|r| r.split_whitespace().next())
+        .and_then(|n| n.parse::<u64>().ok())
+        .unwrap_or(4096);
+    let pages: u64 = text
+        .lines()
+        .filter_map(|l| {
+            let (name, n) = l.split_once(':')?;
+            let counted = matches!(
+                name.trim(),
+                "Pages free" | "Pages inactive" | "Pages speculative" | "Pages purgeable"
+            );
+            counted.then(|| n.trim().trim_end_matches('.').parse::<u64>().ok())?
+        })
+        .sum();
+    pages.saturating_mul(page)
 }
 
 /// The bytes of `path`, counted in `done` and stopped when cancelled.
@@ -529,6 +568,23 @@ mod tests {
         let mut bytes = [0; 4];
         assert!(source.read_exact(&mut bytes).is_err());
         assert!(source.rewind().is_err());
+    }
+
+    /// #6875: the memory free on macOS is read from `vm_stat`: free,
+    /// inactive, speculative and purgeable pages at its page size.
+    #[test]
+    fn free_memory_is_read_from_vm_stat() {
+        let text = "Mach Virtual Memory Statistics: (page size of 16384 bytes)\n\
+Pages free:                               10000.\n\
+Pages active:                            200000.\n\
+Pages inactive:                           30000.\n\
+Pages speculative:                         1000.\n\
+Pages throttled:                              0.\n\
+Pages wired down:                         90000.\n\
+Pages purgeable:                           2000.\n\
+\"Translation faults\":                 123456789.\n";
+        assert_eq!(super::vm_stat_available(text), 43_000 * 16_384);
+        assert_eq!(super::vm_stat_available(""), 0);
     }
 
     /// #4845: Undo keeps room for a third of the machine's memory, at

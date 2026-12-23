@@ -899,6 +899,12 @@ struct Ctx<'a> {
     symbols_reading: std::collections::HashSet<u32>,
     /// Colours of spot colour libraries met: (library, number).
     library_inks: std::collections::BTreeSet<(u16, u16)>,
+    /// Named spot inks the fills name (`named_spot`): name
+    /// and process stand-in, ink `i + 1` for entry `i`.
+    named_spots: Vec<(String, [f32; 4])>,
+    /// Seed for the identities given to paths that fitted texts are tied
+    /// to, from the file's bytes, so a file opens the same each time.
+    uid_seed: u64,
     /// The font names of a version 3 `ftbl`, in file order.
     v3_fonts: Vec<String>,
     v3_effect_warned: bool,
@@ -1039,6 +1045,13 @@ impl<'a> Ctx<'a> {
             last_drew_nothing: false,
             outer_transform: Affine::IDENTITY,
             library_inks: Default::default(),
+            named_spots: Vec::new(),
+            uid_seed: main
+                .iter()
+                .take(1 << 16)
+                .fold(0xCBF2_9CE4_8422_2325u64 ^ main.len() as u64, |h, b| {
+                    (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01B3)
+                }),
             v3_fonts: Vec::new(),
             v3_effect_warned: false,
             envelope_warned: false,
@@ -1641,6 +1654,13 @@ pub(crate) fn parse_document_kept_data(
         crate::kept_data::restore(&mut doc, kept_data, &ids);
         give_object_data(&mut doc, &object_data, &ids);
     }
+    for (i, (name, cmyk)) in ctx.named_spots.iter().enumerate() {
+        doc.inks.push(tracedraw_core::document::Ink {
+            id: i as u32 + 1,
+            name: name.clone(),
+            cmyk: *cmyk,
+        });
+    }
     if !ctx.library_inks.is_empty() {
         let n = ctx.library_inks.len();
         for (palette, number) in &ctx.library_inks {
@@ -2219,23 +2239,69 @@ impl<'a> Ctx<'a> {
         let _since = r.u32()?;
         let _len = r.u32()?;
         let mut color = None;
+        // A colour of model 0x15 is a named spot ink (seen in version 27
+        // files, with the document palette's spot colours): its process
+        // stand-in in BGR and its tint, then, after its Lab colour, a
+        // record (0x03) with the ink's name.
+        let mut spot_tint = None;
         for _ in 0..64 {
-            let ptype = r.u8()?;
+            let Some(ptype) = r.u8() else { break };
             if ptype == 0 {
                 break;
             }
-            let plen = r.u32()? as usize;
+            let Some(plen) = r.u32() else { break };
+            let plen = plen as usize;
             let start = r.pos;
-            if ptype == 0x01 && plen == 12 {
+            if ptype == 0x01 && plen == 12 && color.is_none() {
                 let mut cr = self.reader_at(body, start);
                 color = self.read_color(&mut cr);
+                let model = body.get(start..start + 2).map(|m| u16::from_le_bytes([m[0], m[1]]));
+                if model == Some(0x15) {
+                    spot_tint = body.get(start + 11).map(|&t| f32::from(t.min(100)) / 100.0);
+                }
+            } else if ptype == 0x03 && color.is_some() {
+                if let (Some(tint), Some(name)) = (spot_tint, utf16_name(body.get(start..start + plen))) {
+                    color = color.map(|stand_in| self.named_spot(&name, tint, stand_in));
+                }
+                break;
             }
-            r.pos = start.checked_add(plen)?;
-            if color.is_some() {
+            let Some(next) = start.checked_add(plen) else { break };
+            r.pos = next;
+            if color.is_some() && spot_tint.is_none() {
                 break;
             }
         }
         color.map(Fill::Solid)
+    }
+
+    /// The spot ink `name` at `tint`, `stand_in` showing it at full
+    /// strength: an ink of the drawing's own (`named_spots`), the first
+    /// colour met giving its process stand-in.
+    fn named_spot(&mut self, name: &str, tint: f32, stand_in: Color) -> Color {
+        let i = match self
+            .named_spots
+            .iter()
+            .position(|(n, _)| n.eq_ignore_ascii_case(name))
+        {
+            Some(i) => i,
+            None => {
+                let cmyk = match stand_in.convert_to("CMYK") {
+                    Color::Cmyk { c, m, y, k } => [c, m, y, k],
+                    _ => [0.0, 0.0, 0.0, 1.0],
+                };
+                self.named_spots.push((name.to_string(), cmyk));
+                self.named_spots.len() - 1
+            }
+        };
+        let [c, m, y, k] = self.named_spots[i].1;
+        Color::Spot {
+            ink: i as u32 + 1,
+            tint,
+            c,
+            m,
+            y,
+            k,
+        }
     }
 
     /// Fountain fill body, see `docs/cdr-format.md` for the layout.
@@ -2252,7 +2318,16 @@ impl<'a> Ctx<'a> {
             11
         });
         let edge = if (6..13).contains(&v) {
-            r.i32()?
+            // A 32-bit field whose upper half some writers leave as stray
+            // bytes (00 00 98 00, 17 00 ae 02, #6819 #6820): only the
+            // lower half holds the pad, so the fills lost half their
+            // radius to a solid centre.
+            let raw = r.i32()?;
+            if (-100..=100).contains(&raw) {
+                raw
+            } else {
+                i32::from(raw as i16)
+            }
         } else {
             r.i16()? as i32
         };
@@ -6235,6 +6310,7 @@ impl<'a> Ctx<'a> {
                 });
             }
         }
+        let axis_transform = fill_axes.map_or(shape.transform, |t| recenter * t);
         // The fill runs between the points its object keeps for it
         // (#5587), when they agree with the fill's own angle: the edge
         // pad only says how long the run is, not where it lies.
@@ -6246,18 +6322,18 @@ impl<'a> Ctx<'a> {
             // (#5723: a bar mirrored left to right, angle -90 with the
             // points running up; its copy that is not mirrored holds
             // the same points and the angle as it is).
-            let mirrored = shape.transform.determinant() < 0.0;
+            let mirrored = axis_transform.determinant() < 0.0;
             let own_angle = fill_angle.map(|a| if mirrored { -a } else { a });
             let turn = (d.y.atan2(d.x).to_degrees() - own_angle.unwrap_or(f64::NAN))
                 .rem_euclid(360.0);
             let pb = (shape.transform * shape.local_path()).bounding_box();
-            let (s, e) = (shape.transform * start, shape.transform * end);
+            let (s, e) = (axis_transform * start, axis_transform * end);
             // An object turned, slanted or stretched keeps its fill's angle
             // as the run lies on the page less the object's own turn
             // (#5807: rays slanted and stretched, their points 4.7
             // degrees off the angle in the object's own space and 4.8
             // off it on the page, the object being turned by -4.8).
-            let [a, b, ..] = shape.transform.as_coeffs();
+            let [a, b, ..] = axis_transform.as_coeffs();
             let page_turn = ((e - s).y.atan2((e - s).x).to_degrees()
                 - b.atan2(a).to_degrees()
                 - fill_angle.unwrap_or(f64::NAN))
@@ -6300,7 +6376,7 @@ impl<'a> Ctx<'a> {
         if let (Some((Fill::Fountain(f), _)), Some((start, end))) = (&mut mask, mask_axis) {
             use tracedraw_core::geometry::Shape as _;
             let pb = (shape.transform * shape.local_path()).bounding_box();
-            let (s, e) = (shape.transform * start, shape.transform * end);
+            let (s, e) = (axis_transform * start, axis_transform * end);
             let place = |p: Point| Fountain::page_to_rel(pb, p);
             f.edge_pad = 0.0;
             f.set_handles(
@@ -7356,8 +7432,8 @@ impl<'a> Ctx<'a> {
                         anchored_path_for_text(shapes, &curves, &fitted, cap)
                     }),
             };
-            let Some((curve, anchor)) =
-                found.and_then(|(ci, a)| shapes.get(ci).cloned().map(|c| (c, a)))
+            let Some((ci, curve, anchor)) =
+                found.and_then(|(ci, a)| shapes.get(ci).cloned().map(|c| (ci, c, a)))
             else {
                 self.report
                     .warn("text fitted to a path whose path was not found; drawn straight");
@@ -7373,6 +7449,23 @@ impl<'a> Ctx<'a> {
             if !fits {
                 self.report
                     .warn("text fitted to a path that could not be placed on it; drawn straight");
+                continue;
+            }
+            // The text stays tied to its path, as in the file: editing or
+            // moving the path after opening takes the text with it
+            // (#6812). The path gets its identity here for the link.
+            let uid = *shapes[ci].uid.get_or_insert_with(|| {
+                let mut state = self.uid_seed ^ curve.id.0.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                tracedraw_core::document::Uid::next(&mut state)
+            });
+            if let ShapeKind::Text {
+                on_path: Some(tp), ..
+            } = &mut shapes[ti].kind
+            {
+                tp.source = Some(tracedraw_core::text_path::PathSource {
+                    shape: curve.id,
+                    uid,
+                });
             }
         }
     }
@@ -9879,6 +9972,22 @@ pub(crate) fn classify_arrowhead(path: &BezPath, pts: &[Point], types: &[u8]) ->
     }
 }
 
+/// A name record of a version 27 colour: a u32 count of UTF-16 units
+/// (the closing zero among them), then the units.
+fn utf16_name(data: Option<&[u8]>) -> Option<String> {
+    let data = data?;
+    let n = u32::from_le_bytes(data.get(..4)?.try_into().ok()?) as usize;
+    let units: Vec<u16> = data
+        .get(4..4 + 2 * n.min(256))?
+        .chunks_exact(2)
+        .map(|u| u16::from_le_bytes([u[0], u[1]]))
+        .take_while(|&u| u != 0)
+        .collect();
+    let name = String::from_utf16(&units).ok()?;
+    let name = name.trim();
+    (!name.is_empty()).then(|| name.to_string())
+}
+
 /// Point type byte: bits 7..6 are the operation (`00` move to, `01` line
 /// to, `10` cubic Bezier end point preceded by two control points, `11`
 /// control point); bit 3 marks the segment that closes the subpath (it is
@@ -11986,6 +12095,58 @@ pub(crate) mod tests {
         assert!(ctx.report.warnings.is_empty(), "{:?}", ctx.report.warnings);
     }
 
+    /// A version 27 fill of a named spot ink (model 0x15, then its Lab
+    /// colour and its name) is that ink at its tint, not its stand-in's
+    /// RGB (#6737).
+    #[test]
+    fn a_fill_naming_its_spot_ink_comes_in_as_that_ink() {
+        let tree = crate::riff::parse(&riff(b"CDR9", &[])).unwrap();
+        let main = riff(b"CDR9", &[]);
+        let mut ctx = Ctx::new(&main, &tree, 27);
+        let record = |tag: u8, payload: &[u8]| {
+            let mut v = vec![tag];
+            v.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+            v.extend_from_slice(payload);
+            v
+        };
+        let colour = |model: u16, value: [u8; 4]| {
+            let mut v = u16s(&[model, 5]);
+            v.extend_from_slice(&[0; 4]);
+            v.extend_from_slice(&value);
+            v
+        };
+        let name = |n: &str| {
+            let units: Vec<u16> = n.encode_utf16().chain([0]).collect();
+            let mut v = (units.len() as u32).to_le_bytes().to_vec();
+            v.extend(units.iter().flat_map(|u| u.to_le_bytes()));
+            v
+        };
+        let body = |n: &str, tint: u8| {
+            let mut b = u32s(&[1300, 0]);
+            b.extend(record(0x01, &colour(0x15, [0x15, 0x16, 0xe7, tint])));
+            b.extend(record(0x06, &colour(0x12, [0x7f, 0xc5, 0xb7, 0])));
+            b.extend(record(0x03, &name(n)));
+            b.push(0);
+            b
+        };
+        let (full, half) = (body("PANTONE 485 C", 100), body("PANTONE 485 C", 50));
+        let full = ctx.read_solid_fill(&full);
+        let half = ctx.read_solid_fill(&half);
+        let Some(Fill::Solid(Color::Spot { ink, tint, .. })) = full else {
+            panic!("{full:?}");
+        };
+        assert_eq!((ink, tint), (1, 1.0));
+        assert!(matches!(half, Some(Fill::Solid(Color::Spot { ink: 1, tint, .. })) if tint == 0.5));
+        assert_eq!(ctx.named_spots.len(), 1);
+        assert_eq!(ctx.named_spots[0].0, "PANTONE 485 C");
+        // Without a name it stays the colour it shows.
+        let mut plain = u32s(&[1300, 0]);
+        plain.extend(record(0x01, &colour(0x15, [0x15, 0x16, 0xe7, 100])));
+        plain.push(0);
+        let plain = ctx.read_solid_fill(&plain);
+        assert_eq!(plain, Some(Fill::Solid(Color::rgb8(0xe7, 0x16, 0x15))));
+    }
+
     #[test]
     fn solid_fill_before_version_13_has_two_unknown_bytes_before_the_colour() {
         let mut fild = u32s(&[7]);
@@ -12519,6 +12680,47 @@ pub(crate) mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn fountain_edge_pad_ignores_stray_bytes_in_its_upper_half() {
+        // Version 8 files of #6819 and #6820: the edge pad's 32-bit field
+        // holds 0 or 23 in its lower half and stray bytes (98 00, ae 02)
+        // in its upper half. Read whole, every radial balloon and cloud
+        // got the largest pad, a solid centre and a hard ring.
+        let read = |edge: [u8; 4]| {
+            let mut g = vec![0u8; 2];
+            g.push(2); // radial
+            g.extend_from_slice(&[0; 19]);
+            g.extend_from_slice(&edge);
+            g.extend_from_slice(&i32s(&[90_000_000]));
+            g.extend_from_slice(&i32s(&[0, 0]));
+            g.extend_from_slice(&[0; 2]);
+            g.extend_from_slice(&u32s(&[0]));
+            g.push(50);
+            g.push(0);
+            g.extend_from_slice(&u32s(&[2]));
+            for (c, pos) in [((255, 0, 0), 0u32), ((255, 255, 255), 100)] {
+                g.extend_from_slice(&color_bgr(c.0, c.1, c.2));
+                g.extend_from_slice(&u32s(&[pos]));
+            }
+            let mut fild = u32s(&[9]);
+            fild.extend_from_slice(&u16s(&[2]));
+            fild.extend_from_slice(&g);
+            let main = riff(b"CDR8", &chunk(b"fild", &fild));
+            let tree = crate::riff::parse(&main).unwrap();
+            let mut ctx = Ctx::new(&main, &tree, 8);
+            ctx.read_fill(tree.root.find(b"fild").unwrap());
+            match &ctx.fills[&9].fill {
+                Fill::Fountain(f) => f.edge_pad,
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(read([0, 0, 0x98, 0]), 0.0);
+        assert!((read([0x17, 0, 0xae, 0x02]) - 0.23).abs() < 1e-9);
+        // A clean value reads as before, negative ones too.
+        assert!((read([0x17, 0, 0, 0]) - 0.23).abs() < 1e-9);
+        assert_eq!(read([0xfb, 0xff, 0xff, 0xff]), 0.0);
     }
 
     #[test]
@@ -15638,10 +15840,39 @@ pub(crate) mod tests {
                 let b = p.path.bounding_box();
                 assert!((b.width() - 50.8).abs() < 1e-6, "{b:?}");
                 assert!(children[1].data.is_empty());
+                // Tied to its curve, so it follows edits of it (#6812).
+                let src = p.source.expect("the text is tied to its path");
+                assert_eq!(src.shape, children[0].id);
+                assert_eq!(Some(src.uid), children[0].uid);
             }
             other => panic!("{other:?}"),
         }
         assert_eq!(rep.shapes, 2);
+        // Bending the curve once the file is open bends the text too.
+        let curve = children[0].id;
+        let text = children[1].id;
+        let before = match &children[1].kind {
+            ShapeKind::Text { on_path: Some(p), .. } => p.path.clone(),
+            _ => unreachable!(),
+        };
+        let mut engine = tracedraw_core::Engine::new(doc.clone());
+        let mut bent = tracedraw_core::geometry::BezPath::new();
+        bent.move_to((0.0, 0.0));
+        bent.quad_to((25.4, 20.0), (50.8, 0.0));
+        engine
+            .run(&tracedraw_core::Command::SetShapeKind {
+                shape: curve,
+                kind: ShapeKind::Path {
+                    path: bent,
+                    closed: false,
+                },
+            })
+            .expect("bend the curve");
+        let after = match &engine.document().find_shape(text).expect("text").kind {
+            ShapeKind::Text { on_path: Some(p), .. } => p.path.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert_ne!(after, before, "the text follows its curve");
     }
 
     /// A version 21 artistic text record fitted to a path: the frame's
@@ -22165,6 +22396,113 @@ pub(crate) mod tests {
                 assert!((got - want).abs() < 0.05, "{b:?}");
             }
         }
+    }
+
+    /// #6524: a version 15 object with an envelope bakes its pre-envelope
+    /// matrices into the bent outline while keeping only the post-envelope
+    /// matrix in `shape.transform`; argument 12010 (`ARG_FILL_AXIS`) holds
+    /// points in the pre-`trfd` space, so they must go through all
+    /// matrices (`fill_axes`) rather than `shape.transform` alone.
+    #[test]
+    fn version_15_envelope_places_linear_fill_axis_through_all_matrices() {
+        let mut coords = u32s(&[5]);
+        coords.extend_from_slice(&i32s(&[
+            0, 0, 0, 100_000, 100_000, 100_000, 100_000, 0, 0, 0,
+        ]));
+        coords.extend_from_slice(&[0x0c, 0x44, 0x44, 0x44, 0x48]);
+        let mut axis = u32s(&[190]);
+        axis.extend_from_slice(&u16s(&[1, 0x1b0a]));
+        axis.extend_from_slice(&i32s(&[50_000, 0, 50_000, 50_000]));
+        let mut g = vec![0u8; 8];
+        g.push(1);
+        g.extend_from_slice(&[0; 17]);
+        g.extend_from_slice(&i16s(&[45]));
+        g.extend_from_slice(&i32s(&[90_000_000]));
+        g.extend_from_slice(&i32s(&[0, 0]));
+        g.extend_from_slice(&[0; 2]);
+        g.extend_from_slice(&u32s(&[0x0001_0000]));
+        g.extend_from_slice(&[50, 0]);
+        g.extend_from_slice(&u32s(&[2]));
+        g.extend_from_slice(&[0; 3]);
+        for (c, pos) in [((254, 183, 0), 0u32), ((255, 255, 255), 100)] {
+            g.extend_from_slice(&color_bgr(c.0, c.1, c.2));
+            g.extend_from_slice(&[0; 26]);
+            g.extend_from_slice(&u32s(&[pos]));
+            g.extend_from_slice(&[0; 3]);
+        }
+        let mut fild = u32s(&[1, 1300, (g.len() + 2) as u32]);
+        fild.extend_from_slice(&u16s(&[2]));
+        fild.extend_from_slice(&g);
+        // Pre-envelope matrix moves the 10 x 10 mm square down by 25 mm
+        // (`chain.before` = translate(0, -25 mm)); the envelope maps
+        // [0..10, -25..-15] onto [0..20, -25..-5], and the matrix after
+        // shifts up by 5 mm so the warped box sits at y = [c - 20 .. c].
+        // Without `fill_axes`, `shape.transform` omits `chain.before` and
+        // places the axis 25 mm too high at y = [c + 5 .. c + 10].
+        let t = trfd_v16(&[
+            trfd_matrix([1.0, 0.0, 0.0, 0.0, 1.0, -250_000.0]),
+            trfd_envelope([0, -150_000, 100_000, -250_000], [0, 1, 4, 5], 7),
+            trfd_matrix([1.0, 0.0, 0.0, 0.0, 1.0, 50_000.0]),
+        ]);
+        let env = envd(
+            &[
+                (0, -250_000),
+                (0, -150_000),
+                (66_667, -116_667),
+                (133_333, -83_333),
+                (200_000, -50_000),
+                (200_000, -250_000),
+                (0, -250_000),
+            ],
+            &[0x0c, 0x44, 0xc0, 0xc0, 0x84, 0x44, 0x48],
+        );
+        let obj = list(
+            b"obj ",
+            &list(
+                b"lgob",
+                &[
+                    chunk(
+                        b"loda",
+                        &loda(
+                            OBJ_CURVE,
+                            &[
+                                (ARG_COORDS, coords),
+                                (ARG_FILL, u32s(&[1])),
+                                (ARG_FILL_AXIS, axis),
+                            ],
+                        ),
+                    ),
+                    list(b"trfl", &[chunk(b"trfd", &t), chunk(b"envd", &env)].concat()),
+                ]
+                .concat(),
+            ),
+        );
+        let body = [
+            chunk(b"mcfg", &mcfg(15, 2_540_000, 2_540_000)),
+            chunk(b"fild", &fild),
+            list(b"page", &list(b"layr", &obj)),
+        ]
+        .concat();
+        let (doc, rep) = parse(&riff(b"CDRF", &body), 15);
+        assert!(rep.warnings.is_empty(), "{:?}", rep.warnings);
+        let s = first_shape(&doc);
+        let Fill::Fountain(f) = &s.fill else {
+            panic!("expected fountain");
+        };
+        let h = f.handles.expect("axis placed");
+        let pb = s.page_path().bounding_box();
+        let p_start = Fountain::rel_to_page(pb, h.start);
+        let p_end = Fountain::rel_to_page(pb, h.end);
+        let c = 127.0;
+        // Pre-`trfd` points (5, 0) and (5, 5) mm shifted by (0, -25 + 5) = -20 mm.
+        assert!(
+            (p_start.x - (c + 5.0)).abs() < 1e-4 && (p_start.y - (c - 20.0)).abs() < 1e-4,
+            "start landed at {p_start:?} (page box {pb:?})"
+        );
+        assert!(
+            (p_end.x - (c + 5.0)).abs() < 1e-4 && (p_end.y - (c - 15.0)).abs() < 1e-4,
+            "end landed at {p_end:?} (page box {pb:?})"
+        );
     }
 
     /// A distortion entry (version 16+, type 0x10) as the version 27

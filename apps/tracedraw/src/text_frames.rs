@@ -286,11 +286,25 @@ fn frame_box(s: &Shape) -> Option<Rect> {
     )
 }
 
+/// The factors of an axis-aligned transform (with any move), mirrored or
+/// not, else `None`.
+fn axis_factors(a: Affine) -> Option<(f64, f64)> {
+    let [sx, b, c, sy, e, f] = a.as_coeffs();
+    let finite = [sx, b, c, sy, e, f].iter().all(|v| v.is_finite());
+    (finite && b.abs() < 1e-12 && c.abs() < 1e-12 && sx.abs() > 1e-9 && sy.abs() > 1e-9)
+        .then_some((sx, sy))
+}
+
 /// The text kind of `s` (a paragraph text whose transform is an axis-
-/// aligned scale) with its frame made the image of its page-space frame
-/// under `t`.
-fn resized_kind(s: &Shape, t: Affine) -> Option<ShapeKind> {
-    let (tx, ty) = axis_scale(s.transform)?;
+/// aligned scale, mirrored or not) with its frame made the image of its
+/// page-space frame under `t`, and the transform it takes. A `t` that
+/// mirrors (a handle dragged past the opposite side, a Mirror button)
+/// mirrors the text about the new frame's middle, its letters keeping
+/// their size: they were scaled with the frame, upside down, and a text
+/// mirrored so took every later drag as a scale of its letters (#6785).
+fn resized_frame(s: &Shape, t: Affine) -> Option<(ShapeKind, Affine)> {
+    axis_factors(s.transform)?;
+    let (sx, sy) = axis_factors(t)?;
     let ShapeKind::Text {
         spans,
         align,
@@ -303,21 +317,37 @@ fn resized_kind(s: &Shape, t: Affine) -> Option<ShapeKind> {
         return None;
     };
     let old = frame_box(s)?;
-    let a = t * Point::new(old.x0, old.y0);
-    let b = t * Point::new(old.x1, old.y1);
-    let new = Rect::from_points(a, b);
-    let origin = s.transform.inverse() * Point::new(new.x0, new.y0);
-    Some(ShapeKind::Text {
+    let new = Rect::from_points(t * Point::new(old.x0, old.y0), t * Point::new(old.x1, old.y1));
+    let c = new.center().to_vec2();
+    let mirror = Affine::translate(c)
+        * Affine::scale_non_uniform(sx.signum(), sy.signum())
+        * Affine::translate(-c);
+    let transform = mirror * s.transform;
+    let inv = transform.inverse();
+    let local = Rect::from_points(inv * Point::new(new.x0, new.y0), inv * Point::new(new.x1, new.y1));
+    let kind = ShapeKind::Text {
         spans: spans.clone(),
-        origin,
-        frame: Some(Size::new(
-            (new.width() / tx).max(0.5),
-            (new.height() / ty).max(0.5),
-        )),
+        origin: Point::new(local.x0, local.y0),
+        frame: Some(Size::new(local.width().max(0.5), local.height().max(0.5))),
         align: *align,
         para: para.clone(),
         on_path: None,
-    })
+    };
+    Some((kind, transform))
+}
+
+/// The text kind [`resized_frame`] gives `s`.
+fn resized_kind(s: &Shape, t: Affine) -> Option<ShapeKind> {
+    resized_frame(s, t).map(|(kind, _)| kind)
+}
+
+/// `s` as [`resized_frame`] leaves it: its new frame and transform.
+fn resized_shape(s: &Shape, t: Affine) -> Option<Shape> {
+    let (kind, transform) = resized_frame(s, t)?;
+    let mut out = s.clone();
+    out.kind = kind;
+    out.transform = transform;
+    Some(out)
 }
 
 /// The table kind of `s` (a table whose transform is an axis-aligned
@@ -391,8 +421,12 @@ fn resized_fitted_text(s: &Shape, t: Affine) -> Option<ShapeKind> {
     if !(ok(sx) && ok(sy)) || ((sx - 1.0).abs() < 1e-9 && (sy - 1.0).abs() < 1e-9) {
         return None;
     }
+    // The distance changes the baseline's length (round a circle, with
+    // its radius): the offset goes with it, so the text keeps its place
+    // along the path instead of drifting round it (#6760).
     let mut on_path = on_path.clone();
-    on_path.distance *= sy;
+    let distance = on_path.distance * sy;
+    on_path.set_distance(distance);
     Some(ShapeKind::Text {
         spans: scale_letters(spans, sx, sy),
         origin: *origin,
@@ -507,7 +541,7 @@ impl App {
         if glyph_scale_drag(&self.drag) {
             return false;
         }
-        let Some((sx, sy)) = axis_scale(t) else {
+        let Some((sx, sy)) = axis_factors(t) else {
             return false;
         };
         if (sx - 1.0).abs() < 1e-9 && (sy - 1.0).abs() < 1e-9 {
@@ -598,6 +632,14 @@ impl App {
                     ..
                 }
             );
+            // A mirroring resize mirrors the text too (#6785), before its
+            // new frame, which counts in the mirrored text's own space.
+            if let Some((_, turned)) = resized_frame(s, t).filter(|(_, tr)| *tr != s.transform) {
+                cmds.push(Command::TransformShapes {
+                    shapes: vec![*id],
+                    transform: turned * s.transform.inverse(),
+                });
+            }
             if let Some(kind) = resized_any(s, t) {
                 let kind = if self.glyph_scale && !fitted {
                     with_scaled_letters(kind, t)
@@ -727,7 +769,7 @@ impl App {
             live.frames.remove(&id);
             return None;
         }
-        let place = s.transform
+        let place = resized_frame(s, t).map_or(s.transform, |(_, tr)| tr)
             * tracedraw_core::document::text_layout_shift(
                 *origin,
                 Some(*frame),
@@ -890,9 +932,7 @@ impl App {
             // flows in it now.
             let mut live = None;
             if let Some(t) = preview.filter(|t| selected && self.resizes_text_frame(s.id, *t)) {
-                if let Some(kind) = resized_kind(s, t) {
-                    let mut moved = s.clone();
-                    moved.kind = kind;
+                if let Some(moved) = resized_shape(s, t) {
                     c = moved.text_frame_corners().unwrap_or(c);
                 }
                 live = self.live_frame(s.id, t);
@@ -1232,6 +1272,53 @@ mod tests {
         assert_eq!(s.transform, turn);
         // Once turned, a scale scales the text as a whole.
         assert!(!app.resizes_text_frame(id, Affine::scale(2.0)));
+    }
+
+    /// #6785: a corner dragged past the opposite side mirrors a
+    /// paragraph text with its frame, the letters keeping their size (they
+    /// were scaled with it, upside down); the mirrored text then takes
+    /// every later drag as a new frame, its letters still as they were.
+    #[test]
+    fn a_frame_dragged_past_its_other_side_mirrors_and_keeps_the_letters() {
+        let mut app = App::headless();
+        let id = paragraph(&mut app);
+        let size = |app: &App| match app.doc().shape(id).map(|(_, s)| s.kind.clone()) {
+            Ok(ShapeKind::Text { spans, .. }) => spans[0].size_pt,
+            _ => panic!("text"),
+        };
+        let before = size(&app);
+        // The bottom right corner dragged up and left past the top left
+        // one, to half the size: the frame is 30 x 15 above and left of
+        // where it was.
+        let flip = Affine::translate((20.0, 20.0))
+            * Affine::scale(-0.5)
+            * Affine::translate((-20.0, -20.0));
+        assert!(app.resizes_text_frame(id, flip));
+        app.transform_selection(flip);
+        assert_eq!(size(&app), before, "the letters keep their size");
+        let s = app.doc().shape(id).expect("shape").1.clone();
+        let [a, _, _, d, _, _] = s.transform.as_coeffs();
+        assert!(a < 0.0 && d < 0.0, "mirrored both ways: {:?}", s.transform);
+        let b = frame_box(&s).expect("frame");
+        assert!(
+            (b.x0 - -10.0).abs() < 1e-6 && (b.y0 - 5.0).abs() < 1e-6,
+            "{b:?}"
+        );
+        assert!((b.width() - 30.0).abs() < 1e-6 && (b.height() - 15.0).abs() < 1e-6, "{b:?}");
+        // Dragged back out to twice that: the frame follows, the letters
+        // stay.
+        let grow = Affine::translate((-10.0, 5.0)) * Affine::scale(2.0) * Affine::translate((10.0, -5.0));
+        assert!(app.resizes_text_frame(id, grow));
+        app.transform_selection(grow);
+        assert_eq!(size(&app), before, "still the same letters");
+        let b = frame_box(&app.doc().shape(id).expect("shape").1.clone()).expect("frame");
+        assert!((b.width() - 60.0).abs() < 1e-6 && (b.height() - 30.0).abs() < 1e-6, "{b:?}");
+        // One undo step each.
+        app.undo();
+        app.undo();
+        let s = app.doc().shape(id).expect("shape").1.clone();
+        assert_eq!(s.transform, Affine::IDENTITY);
+        assert!((frame_of(&app, id).1.width - 60.0).abs() < 1e-6);
     }
 
     /// A side handle dragged with Alt stretches a paragraph text's

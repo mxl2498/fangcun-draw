@@ -546,6 +546,37 @@ fn takes_vector_fx(kind: &tracedraw_core::document::ShapeKind) -> bool {
     !matches!(kind, tracedraw_core::document::ShapeKind::Bitmap { .. })
 }
 
+/// The negative of `c` in its own colour model: a CMYK colour stays
+/// CMYK (white turns to black ink alone, black ink to no ink, cyan to
+/// red) and a grey stays grey; other colours are inverted in RGB.
+fn inverted_color(c: tracedraw_core::Color) -> tracedraw_core::Color {
+    use tracedraw_core::Color;
+    match c {
+        Color::Cmyk { c, m, y, k } => {
+            let [r, g, b] = [c, m, y].map(|v| 1.0 - (1.0 - v) * (1.0 - k));
+            let k = 1.0 - r.max(g).max(b);
+            let ink = |v: f32| {
+                if k >= 1.0 {
+                    0.0
+                } else {
+                    ((1.0 - v - k) / (1.0 - k)).clamp(0.0, 1.0)
+                }
+            };
+            Color::Cmyk {
+                c: ink(r),
+                m: ink(g),
+                y: ink(b),
+                k,
+            }
+        }
+        Color::Gray { v } => Color::Gray { v: 1.0 - v },
+        c => {
+            let [r, g, b] = c.to_rgb8();
+            Color::rgb8(255 - r, 255 - g, 255 - b)
+        }
+    }
+}
+
 impl crate::app::App {
     /// Change the effects of the object `id`: a bitmap's (its original
     /// kept aside), or a vector object's (drawn as their picture).
@@ -623,10 +654,7 @@ impl crate::app::App {
             return None;
         }
         let mut s = s.clone();
-        crate::export::map_colors(&mut s, &|c: tracedraw_core::Color| {
-            let [r, g, b] = c.to_rgb8();
-            tracedraw_core::Color::rgb8(255 - r, 255 - g, 255 - b)
-        });
+        crate::export::map_colors(&mut s, &inverted_color);
         Some(s)
     }
 
@@ -1871,6 +1899,24 @@ mod tests {
         app.undo();
         assert!(app.doc().find_shape(id).expect("shape").raster_fx.is_none());
         assert_eq!(pixel_at(&app, 40.0, 30.0)[..3], [220, 20, 20]);
+    }
+
+    /// A CMYK or grey colour inverts in its own model: white to black
+    /// ink alone and back, cyan to red, no turn to RGB (#6765).
+    #[test]
+    fn inverting_cmyk_colours_keeps_them_cmyk() {
+        use tracedraw_core::Color;
+        let cmyk = |c, m, y, k| Color::Cmyk { c, m, y, k };
+        let pairs = [
+            (cmyk(0.0, 0.0, 0.0, 0.0), cmyk(0.0, 0.0, 0.0, 1.0)),
+            (cmyk(0.0, 0.0, 0.0, 1.0), cmyk(0.0, 0.0, 0.0, 0.0)),
+            (cmyk(1.0, 0.0, 0.0, 0.0), cmyk(0.0, 1.0, 1.0, 0.0)),
+            (cmyk(0.0, 0.0, 0.0, 0.25), cmyk(0.0, 0.0, 0.0, 0.75)),
+        ];
+        for (c, negative) in pairs {
+            assert_eq!(inverted_color(c), negative);
+        }
+        assert_eq!(inverted_color(Color::Gray { v: 0.2 }), Color::Gray { v: 0.8 });
     }
 
     /// Invert Colors on a vector object inverts its colours and keeps it

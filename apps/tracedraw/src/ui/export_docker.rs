@@ -257,24 +257,9 @@ pub fn export_docker(app: &mut App, ui: &mut Ui) {
             app.export_assets.assets.remove(i);
         }
     }
-    match show {
-        Some(AssetSource::Page(p)) => {
-            if let Some(idx) = app.doc().pages.iter().position(|pg| pg.id == p) {
-                app.goto_page(idx);
-            }
-        }
-        Some(AssetSource::Objects { page, shapes }) => {
-            if let Some(idx) = app.doc().pages.iter().position(|pg| pg.id == page) {
-                app.goto_page(idx);
-            }
-            app.select(shapes);
-        }
-        Some(AssetSource::Area { page, .. }) => {
-            if let Some(idx) = app.doc().pages.iter().position(|pg| pg.id == page) {
-                app.goto_page(idx);
-            }
-        }
-        None => {}
+    if let Some(source) = show {
+        let now = ui.input(|i| i.time);
+        app.show_export_source(&source, now);
     }
 
     ui.separator();

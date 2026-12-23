@@ -1639,7 +1639,10 @@ fn read_txsm_7_frames(
 
 /// A character's placement from its raw fields (a shift of 100 is the
 /// font size); values out of reason (shifts beyond 100 times the font
-/// size) are dropped.
+/// size) are dropped. A placement given as nought is kept: it puts the
+/// letter back on the baseline under a paragraph style that raises its
+/// letters (a version 27 menu's prices, "$1800" with a raised style and
+/// the "8" set back to 0, the "00" left raised, #6663).
 fn char_shift(angle: Option<i32>, dx: Option<i32>, dy: Option<i32>) -> Option<CharShift> {
     const MAX_SHIFT: i32 = 10_000;
     let dx = dx.unwrap_or(0);
@@ -1660,7 +1663,7 @@ fn char_shift(angle: Option<i32>, dx: Option<i32>, dy: Option<i32>) -> Option<Ch
         x_pct: f64::from(dx),
         y_pct: f64::from(dy),
     };
-    (shift != CharShift::default()).then_some(shift)
+    Some(shift)
 }
 
 /// `deg` half a turn on, the short way (-180 to 180).
@@ -3577,9 +3580,18 @@ mod tests {
         assert_eq!((c.x_pct, c.y_pct), (236.0, 192.0));
         assert!((half_turned(c.angle_deg) + 41.066888).abs() < 1e-9);
         assert!((half_turned(-170.0) - 10.0).abs() < 1e-9);
-        // An upright letter with no shift keeps none.
+        // An upright letter with no shift keeps that nought (#6663); a
+        // style naming no placement has none.
         let plain = r#"{"character":{"angle":"0","h_shift":"0","v_shift":"0"}}"#;
-        assert_eq!(parse_style_string(plain).char_shift, None);
+        assert_eq!(parse_style_string(plain).char_shift, Some(CharShift::default()));
+        assert_eq!(parse_style_string(r#"{"character":{}}"#).char_shift, None);
+        // Under a paragraph style that raises its letters by 45 % (the
+        // "00" of a price "$1800"), the "8" set back to nought sits on
+        // the baseline; a letter naming nothing keeps the raise.
+        let raised = parse_style_string(r#"{"character":{"latin":{"font":"Arial","size":"41883"},"v_shift":"45"}}"#);
+        assert_eq!(parse_style_string(plain).over(&raised).char_shift, Some(CharShift::default()));
+        let left = parse_style_string(r#"{"character":{}}"#).over(&raised).char_shift.expect("kept");
+        assert_eq!(left.y_pct, 45.0);
     }
 
     /// Style strings of version 17 on are UTF-8: a font named in Chinese

@@ -485,6 +485,68 @@ fn boundary_has_no_fill() {
     assert!(made[0].stroke.is_some(), "an outline");
 }
 
+/// A badge whose letters are holes in it, and a label over its edge:
+/// Create Boundary goes round the outside of them alone, one edge with no
+/// holes; it went round every hole too (#6811).
+fn badge_with_holes(app: &mut App) -> Vec<ShapeId> {
+    let mut p = BezPath::new();
+    p.move_to((0.0, 0.0));
+    p.line_to((100.0, 0.0));
+    p.line_to((100.0, 100.0));
+    p.line_to((0.0, 100.0));
+    p.close_path();
+    for x in [20.0, 60.0] {
+        p.move_to((x, 30.0));
+        p.line_to((x, 70.0));
+        p.line_to((x + 20.0, 70.0));
+        p.line_to((x + 20.0, 30.0));
+        p.close_path();
+    }
+    let badge = app
+        .new_shape(ShapeKind::Path {
+            path: p,
+            closed: true,
+        })
+        .expect("badge");
+    let label = app
+        .new_shape(ShapeKind::Rect {
+            rect: tracedraw_core::geometry::Rect::new(-10.0, 80.0, 110.0, 110.0),
+            radius: 0.0,
+            corners: None,
+        })
+        .expect("label");
+    vec![badge, label]
+}
+
+#[test]
+fn boundary_goes_round_the_outside_and_leaves_out_the_holes() {
+    let (area, made, _) =
+        run(&badge_with_holes, Shaping::Boundary, &as_built).expect("a boundary");
+    assert_eq!(made.len(), 1);
+    let contours = made[0]
+        .page_path()
+        .elements()
+        .iter()
+        .filter(|e| matches!(e, tracedraw_core::geometry::PathEl::MoveTo(_)))
+        .count();
+    assert_eq!(contours, 1, "one outer edge, no holes");
+    // The badge and the label sticking out: 100 x 100 + 2 x (10 x 30) + 100 x 10.
+    assert!(near(area, 11_600.0, 50.0), "{area}");
+    // White Underbase leaves the holes bare: no white under them.
+    let mut app = App::headless();
+    let ids = badge_with_holes(&mut app);
+    app.select(ids);
+    assert!(app.white_underbase(0.0));
+    let base = app.doc().find_shape(app.selection[0]).expect("underbase").clone();
+    let contours = base
+        .page_path()
+        .elements()
+        .iter()
+        .filter(|e| matches!(e, tracedraw_core::geometry::PathEl::MoveTo(_)))
+        .count();
+    assert_eq!(contours, 3, "the outer edge and the two holes");
+}
+
 /// The objects of `group` (one level), in their order.
 fn children_of(app: &App, group: ShapeId) -> Vec<Shape> {
     match &app.doc().find_shape(group).expect("group").kind {

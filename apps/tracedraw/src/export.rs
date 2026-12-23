@@ -2836,7 +2836,11 @@ fn print_on(
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(shared_file_name(name));
     crate::files::write(&path, pdf).map_err(|e| e.to_string())?;
-    crate::printers::print_pdf(printer, &path, copies, collate, title)?;
+    let media = doc
+        .pages
+        .first()
+        .and_then(|p| crate::printers::lp_media(p.size.width, p.size.height));
+    crate::printers::print_pdf(printer, &path, copies, collate, title, media)?;
     Ok(trf("status.print_sent_printer", &[("name", printer)]))
 }
 

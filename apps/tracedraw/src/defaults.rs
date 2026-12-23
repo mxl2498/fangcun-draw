@@ -8,7 +8,7 @@ use crate::i18n::{tr, trf};
 use serde::{Deserialize, Serialize};
 use tracedraw_core::{
     style::{Fill, Stroke},
-    Color, Command, DefaultKind, DefaultProperties,
+    Color, Command, DefaultKind, DefaultProperties, Shape,
 };
 
 /// A change made with nothing selected.
@@ -99,19 +99,31 @@ impl App {
     /// The outline new graphic objects get.
     pub fn default_stroke(&self) -> Option<Stroke> {
         let mut stroke = self.doc().defaults.graphic.stroke.clone();
-        // Options > Tools > Curves: a mitre limit of the user's for new
-        // outlines that still have the usual one (#3907).
-        if self.settings.custom_miter_limit {
-            if let Some(s) = stroke.as_mut() {
-                if s.miter_limit == Stroke::DEFAULT_MITER_LIMIT {
-                    s.miter_limit = self
-                        .settings
-                        .new_miter_limit
-                        .clamp(*Stroke::MITER_LIMIT_RANGE.start(), *Stroke::MITER_LIMIT_RANGE.end());
-                }
-            }
+        if let Some(s) = stroke.as_mut() {
+            self.take_custom_miter_limit(s);
         }
         stroke
+    }
+
+    /// Options > Tools > Curves: a mitre limit of the user's for new
+    /// outlines that still have the usual one (#3907).
+    fn take_custom_miter_limit(&self, s: &mut Stroke) {
+        if self.settings.custom_miter_limit && s.miter_limit == Stroke::DEFAULT_MITER_LIMIT {
+            s.miter_limit = self
+                .settings
+                .new_miter_limit
+                .clamp(*Stroke::MITER_LIMIT_RANGE.start(), *Stroke::MITER_LIMIT_RANGE.end());
+        }
+    }
+
+    /// Give the new object `shape` the fill and outline of its kind
+    /// (Default Properties), its outline taking the mitre limit of
+    /// Options > Tools > Curves when one is set (#6781).
+    pub fn apply_defaults(&self, shape: &mut Shape) {
+        self.doc().defaults.apply_to(shape);
+        if let Some(s) = shape.stroke.as_mut() {
+            self.take_custom_miter_limit(s);
+        }
     }
 
     /// A fill or outline chosen with nothing selected: ask which kinds of
@@ -340,6 +352,38 @@ mod tests {
         };
         assert_eq!((para.columns, para.bullets), (2, true));
         assert_eq!(para.hyphenate, app.text_hyphenation);
+    }
+
+    /// A drawn object's outline takes the mitre limit of the option, not
+    /// only the property bar's display of the defaults (#6781).
+    #[test]
+    fn a_drawn_curve_takes_the_miter_limit_of_the_option() {
+        use tracedraw_core::geometry::{BezPath, Point};
+        let mut app = App::headless();
+        app.settings.custom_miter_limit = true;
+        app.settings.new_miter_limit = 5.0;
+        let mut path = BezPath::new();
+        path.move_to(Point::new(0.0, 0.0));
+        path.line_to(Point::new(20.0, 5.0));
+        path.line_to(Point::new(40.0, 0.0));
+        let id = app
+            .new_shape(tracedraw_core::document::ShapeKind::Path { path, closed: false })
+            .expect("a curve");
+        let s = app.doc().find_shape(id).expect("drawn");
+        assert_eq!(s.stroke.as_ref().map(|k| k.miter_limit), Some(5.0));
+        // Off, the usual limit.
+        app.settings.custom_miter_limit = false;
+        let mut path = BezPath::new();
+        path.move_to(Point::new(0.0, 10.0));
+        path.line_to(Point::new(40.0, 10.0));
+        let id = app
+            .new_shape(tracedraw_core::document::ShapeKind::Path { path, closed: false })
+            .expect("a curve");
+        let s = app.doc().find_shape(id).expect("drawn");
+        assert_eq!(
+            s.stroke.as_ref().map(|k| k.miter_limit),
+            Some(Stroke::DEFAULT_MITER_LIMIT)
+        );
     }
 
     #[test]

@@ -5,7 +5,7 @@
 use crate::app::App;
 use crate::ui::dialogs::{ExportState, EXPORT_FORMATS};
 use std::path::{Path, PathBuf};
-use tracedraw_core::{PageId, ShapeId};
+use tracedraw_core::{PageId, Rect, ShapeId};
 
 /// What an asset exports.
 #[derive(Debug, Clone, PartialEq)]
@@ -48,7 +48,14 @@ pub struct ExportAssets {
     pub format: usize,
     pub dpi: f64,
     pub color_mode: usize,
+    /// The area an asset's "Show it in the drawing" link marks on the
+    /// drawing for a moment: its page, its rectangle and when it was
+    /// clicked (#6860).
+    pub shown: Option<(PageId, Rect, f64)>,
 }
+
+/// How long a shown area stays marked on the drawing, in seconds.
+pub const SHOWN_AREA_SECS: f64 = 2.5;
 
 impl ExportAssets {
     pub fn new() -> Self {
@@ -61,6 +68,7 @@ impl ExportAssets {
                 .unwrap_or(0),
             dpi: 150.0,
             color_mode: 0,
+            shown: None,
         }
     }
 }
@@ -324,6 +332,47 @@ impl App {
                     color_mode: self.export_assets.color_mode,
                     checked: true,
                 });
+            }
+        }
+    }
+
+    /// An asset's "Show it in the drawing" link (#6860): its page comes
+    /// to the front (the selection stays when it is already there), a
+    /// page asset's page whole; objects are selected; an area is brought
+    /// into view and marked on the drawing for a moment (`now`, the
+    /// interface's clock). An area was only its page, the selection
+    /// lost, and nothing showed which part of the page it was.
+    pub fn show_export_source(&mut self, source: &AssetSource, now: f64) {
+        let page = match source {
+            AssetSource::Page(p) => *p,
+            AssetSource::Objects { page, .. } | AssetSource::Area { page, .. } => *page,
+        };
+        if page != self.page {
+            if let Some(idx) = self.doc().pages.iter().position(|pg| pg.id == page) {
+                self.goto_page(idx);
+            }
+        }
+        match source {
+            AssetSource::Page(_) => {}
+            AssetSource::Objects { shapes, .. } => self.select(shapes.clone()),
+            AssetSource::Area { page, rect } => {
+                if self.page != *page {
+                    return;
+                }
+                let screen = self.view.rect_to_screen(*rect);
+                if !self.canvas_rect.contains_rect(screen) && self.canvas_rect.width() > 0.0 {
+                    let margin = self.fit_margin();
+                    let fits = screen.width() + 2.0 * margin <= self.canvas_rect.width()
+                        && screen.height() + 2.0 * margin <= self.canvas_rect.height();
+                    if fits {
+                        // At the zoom in use, the area in the middle.
+                        let d = self.canvas_rect.center() - screen.center();
+                        self.view.origin += d;
+                    } else {
+                        self.view.fit_with_margin(*rect, self.canvas_rect, margin);
+                    }
+                }
+                self.export_assets.shown = Some((*page, *rect, now));
             }
         }
     }
@@ -648,6 +697,36 @@ mod tests {
         app.prune_export_assets();
         assert_eq!(app.export_assets.assets.len(), 2);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #6860: a slice's "Show it in the drawing" link keeps the object
+    /// selected, brings the slice into view and marks it on the drawing;
+    /// it went to the page alone, which cleared the selection.
+    #[test]
+    fn showing_a_slice_keeps_the_selection_and_marks_its_area() {
+        let mut app = App::headless();
+        app.canvas_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let id = app
+            .new_shape(tracedraw_core::ShapeKind::Rect {
+                rect: tracedraw_core::Rect::new(20.0, 20.0, 60.0, 40.0),
+                radius: 0.0,
+                corners: None,
+            })
+            .expect("a rectangle");
+        app.select(vec![id]);
+        app.export_assets = ExportAssets::new();
+        app.add_slice_assets(2, 2);
+        let source = app.export_assets.assets[3].source.clone();
+        let AssetSource::Area { rect, .. } = source else {
+            panic!("an area");
+        };
+        // The view far from the slice.
+        app.view.origin = egui::pos2(-50_000.0, -50_000.0);
+        app.show_export_source(&source, 7.0);
+        assert_eq!(app.selection, vec![id]);
+        let shown = app.view.rect_to_screen(rect);
+        assert!(app.canvas_rect.contains_rect(shown), "{shown:?}");
+        assert_eq!(app.export_assets.shown, Some((app.page, rect, 7.0)));
     }
 
     /// Add Slices: each selected object's area cut into the grid, each

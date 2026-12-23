@@ -305,7 +305,52 @@ fn outline_kind(f: &ttf_parser::Face) -> u32 {
 /// the family as the run names it in the file, bold and italic. Files
 /// fill both for every face they find; TraceDraw wrote 4 and an empty
 /// version whatever the font (#1484).
-pub(crate) type FaceTech = std::collections::HashMap<(String, bool, bool), (u32, String)>;
+/// The third member says the face is a symbol font ([`is_symbol_font`]).
+pub(crate) type FaceTech = std::collections::HashMap<(String, bool, bool), (u32, String, bool)>;
+
+/// A symbol font: its Windows character map is the symbol one (platform
+/// 3, encoding 0) and it has no Unicode one (3, 1 or 3, 10), as legacy
+/// fonts that keep their letters on Latin key positions have it (the
+/// Tamil "SR-Tamil001" and "STMZH - 001" of #5740, Wingdings). Files
+/// list such a face under the symbol character set (2) and the script
+/// "Symbol": the style strings of the program that reads them give its
+/// Wingdings bullet font `charset` 2. Listed as Western (0), the Tamil
+/// faces were reported missing in that program, as "SR-Tamil001-Normal",
+/// although they were installed, and a Latin stand-in drew the text
+/// (#5740).
+pub(crate) fn is_symbol_font(data: &[u8]) -> bool {
+    let Ok(f) = ttf_parser::Face::parse(data, 0) else {
+        return false;
+    };
+    let Some(cmap) = f.tables().cmap else {
+        return false;
+    };
+    let windows = |enc: u16| {
+        cmap.subtables
+            .into_iter()
+            .any(|t| t.platform_id == ttf_parser::PlatformId::Windows && t.encoding_id == enc)
+    };
+    windows(0) && !windows(1) && !windows(10)
+}
+
+/// The character set files give a face: 2 for a symbol font, else 0.
+pub(crate) fn face_charset(face: &FontFace) -> u8 {
+    if face.data.as_deref().is_some_and(|d| is_symbol_font(d)) {
+        2
+    } else {
+        0
+    }
+}
+
+/// The script name a font table entry and a `font` record give a
+/// character set.
+pub(crate) fn charset_script(charset: u8) -> &'static str {
+    if charset == 2 {
+        "Symbol"
+    } else {
+        "Western"
+    }
+}
 
 /// [`FaceTech`] of `faces`, each under its family and, when it is written
 /// as the family without its weight ([`split_family`]), under that too.
@@ -319,7 +364,11 @@ pub(crate) fn face_tech(faces: &[FontFace], embed: bool) -> FaceTech {
         else {
             continue;
         };
-        let tech = (outline_kind(&f), english_name(&f, 5));
+        let tech = (
+            outline_kind(&f),
+            english_name(&f, 5),
+            face_charset(face) == 2,
+        );
         if let Some((head, _)) = split_family(&face.family, face.bold, faces) {
             out.entry((head, face.bold, written_italic(face)))
                 .or_insert_with(|| tech.clone());
@@ -723,14 +772,15 @@ pub fn members(
         let (face, inf) = (&faces[p.face], &p.info);
         let mut e = Buf::default();
         // The face's font number (its family's font id), then the
-        // character set (Western).
-        e.u16(p.number).u16(0).u32(p.table_flags);
+        // character set (Western, or Symbol for a symbol font, #5740).
+        let charset = face_charset(face);
+        e.u16(p.number).u16(u16::from(charset)).u32(p.table_flags);
         for b in inf.panose {
             e.u8(b);
         }
         string(&mut e, &p.family);
-        e.u8(0);
-        string(&mut e, "Western");
+        e.u8(charset);
+        string(&mut e, charset_script(charset));
         e.u32(u32::from(p.embedded)).u32(inf.kind);
         string(&mut e, &inf.postscript);
         string(&mut e, &inf.version);

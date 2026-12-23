@@ -561,10 +561,14 @@ fn finish_open<R: Read + Seek>(
             ));
         }
     }
-    doc_report.0.palette = archive
+    let palette = archive
         .as_deref_mut()
         .map(container::zip_document_palette)
-        .unwrap_or_default()
+        .unwrap_or_default();
+    // The spot inks the drawing's colours name take the process colour
+    // the document palette gives them (#6737).
+    spot::inks_from_palette(&mut doc_report.0, &palette);
+    doc_report.0.palette = palette
         .into_iter()
         .map(|(name, c)| spot::palette_ink(&mut doc_report.0, &name, c))
         .collect();
