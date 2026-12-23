@@ -35,8 +35,12 @@ pub fn assistant(app: &mut App, ui: &mut Ui) {
     );
     ui.add_space(6.0);
     context_bar(app, ui);
+    let locate_key = "assistant.locate_selection";
     if ui
-        .add_enabled(!app.selection.is_empty(), egui::Button::new(tr("assistant.locate_selection")))
+        .add_enabled(
+            !app.selection.is_empty(),
+            crate::ui::btn_icons::Ib::with_text(locate_key, tr(locate_key)),
+        )
         .clicked()
     {
         app.zoom_to_selection();
