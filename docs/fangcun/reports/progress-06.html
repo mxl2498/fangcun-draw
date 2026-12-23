@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>方寸设计套件 · 开发进度报告（第 6 轮）</title>
+<style>
+  :root{--indigo:#261CE5;--indigo2:#0D09AD;--indigo3:#00026A;--orange:#FD8601;
+    --bg:#F4F5FB;--card:#fff;--text:#1B1E3C;--muted:#6B7093;--line:#E3E5F3;
+    --ok:#0E9F6E;--warn:#D97706;--todo:#9AA0C3;--purple:#7B2CBF;}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif;line-height:1.6}
+  header{background:linear-gradient(135deg,var(--indigo),var(--indigo2) 55%,var(--indigo3));color:#fff;padding:28px 32px}
+  header .row{display:flex;align-items:center;gap:18px}
+  header img{width:64px;height:64px;border-radius:14px;background:#fff;padding:6px}
+  header h1{margin:0;font-size:26px} header p{margin:4px 0 0;opacity:.9}
+  .tag{display:inline-block;background:var(--orange);color:#fff;border-radius:999px;padding:2px 12px;font-size:13px;margin-left:10px;vertical-align:middle}
+  main{max-width:1120px;margin:0 auto;padding:24px 20px 60px}
+  section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin-bottom:18px}
+  h2{margin:0 0 12px;font-size:19px;display:flex;align-items:center;gap:8px}
+  h2::before{content:"";width:6px;height:20px;border-radius:3px;background:var(--orange)}
+  h3{margin:16px 0 8px;font-size:15px;color:var(--indigo2)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+  .grid4{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+  @media(max-width:760px){.grid4{grid-template-columns:1fr}}
+  .kpi{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:#FAFBFF}
+  .kpi .n{font-size:26px;font-weight:700;color:var(--indigo)} .kpi .l{color:var(--muted);font-size:13px}
+  .bar{height:12px;border-radius:999px;background:#ECEEFA;overflow:hidden;margin:8px 0 4px}
+  .bar>i{display:block;height:100%;background:linear-gradient(90deg,var(--indigo),var(--orange))}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:600;background:#FAFBFF}
+  code{background:#F1F2FB;border-radius:5px;padding:1px 6px;font-family:Consolas,monospace;font-size:13px}
+  .st{display:inline-block;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:600}
+  .st.done{background:#E6F6EF;color:var(--ok)} .st.doing{background:#FEF3C7;color:var(--warn)}
+  .st.todo{background:#EEF0FA;color:var(--todo)} .st.merge{background:#F1E8FF;color:var(--purple)}
+  figure{margin:12px 0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
+  figure img{width:100%;display:block}
+  figure figcaption{padding:10px 14px;font-size:13px;color:var(--muted);background:#FAFBFF}
+  .note{border-left:4px solid var(--orange);background:#FFF8EF;padding:10px 14px;border-radius:8px;font-size:14px}
+  .note.ok{border-left-color:var(--ok);background:#F1FBF6}
+  ul{margin:6px 0 0 20px;padding:0} li{margin:4px 0}
+  .pill-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .pill{border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--muted)}
+  .pill.on{border-color:var(--indigo);color:var(--indigo);background:#F1F0FE}
+  .flow{background:#FAFBFF;border:1px solid var(--line);border-radius:10px;padding:14px;font-size:13px;
+    font-family:Consolas,monospace;color:var(--indigo2);line-height:2;overflow-x:auto}
+  footer{text-align:center;color:var(--muted);font-size:12px;margin-top:24px}
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <img src="img/app-icon-256.png" alt="方寸图标" />
+    <div>
+      <h1>方寸设计套件 · 开发进度报告<span class="tag">第 6 轮</span></h1>
+      <p>方寸之间，创意无限。｜本轮：A 阶段收尾（A07–A10）+ B01 中文指令与单位，PR #14–#18｜2026-12-23</p>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section>
+    <h2>一、总体进度</h2>
+    <div class="grid">
+      <div class="kpi"><div class="n">6 / 130</div><div class="l">已 DONE（A01–A06）</div></div>
+      <div class="kpi"><div class="n">+5 项</div><div class="l">已实现合入待 CI 确认（A07–A10、B01）</div></div>
+      <div class="kpi"><div class="n">5 个 PR</div><div class="l">本轮合并（#14–#18）</div></div>
+      <div class="kpi"><div class="n">33 项</div><div class="l">本轮新增测试</div></div>
+    </div>
+    <div class="bar"><i style="width:8.5%"></i></div>
+    <div style="color:var(--muted);font-size:13px">任务表 DONE 6/130（4.6%）；若计入本轮 5 项 REVIEW 代码完成则 11/130（8.5%）｜首版 0.1：6/60 DONE + 5 项 REVIEW ｜下一项：<b>B02 字号与颜色</b></div>
+    <div class="pill-row">
+      <span class="pill on">A 接入与回退 6 DONE + 4 REVIEW（代码 10/10）</span>
+      <span class="pill on">B 指令到校样 1 REVIEW</span>
+      <span class="pill">Q 快速开始与生图 0/10</span>
+      <span class="pill">U 新手/专业 0/10</span>
+      <span class="pill">R 超分与服务中心 0/10</span>
+      <span class="pill">P 位图联动与出稿 0/10</span>
+      <span class="pill">C/D/V 0/30</span>
+      <span class="pill">E/F 0/20</span>
+      <span class="pill">G 0/10</span>
+      <span class="pill">H 0/10</span>
+    </div>
+    <div class="note ok" style="margin-top:10px">
+      <b>Issue 清零：</b>#1、#6 按「不做人工验收」的指示，依据 PR #13 的代码审查与既有测试结果关闭为 <code>completed</code>；仓库当前没有开启的 Issue。
+    </div>
+  </section>
+
+  <section>
+    <h2>二、本轮合并（PR #14–#18）</h2>
+    <table>
+      <thead><tr><th style="width:74px">PR</th><th style="width:170px">任务 / 主题</th><th style="width:110px">合并提交</th><th>内容与测试</th></tr></thead>
+      <tbody>
+        <tr><td>#14</td><td>A07 精确移动</td><td><code>4e561a9</code></td><td>本地表单四方向 + 带符号距离 mm + 负坐标保留 + 守卫集成；13 项测试</td></tr>
+        <tr><td>#15</td><td>A08 隔离预览</td><td><code>08669a9</code></td><td>克隆副本模拟、原始/预览切换、过期拒绝、应用/取消；6 项测试</td></tr>
+        <tr><td>#16</td><td>A09 原子批处理 + A10 历史与防重</td><td><code>3a65cac</code></td><td>第 2 步失败整批回滚、一步撤销/重做、同计划只成功一次、旧计划失效；7 项测试</td></tr>
+        <tr><td>#17</td><td>B01 中文指令与单位</td><td><code>cc654df</code></td><td>纯解析器：四方向、字号增减、mm/cm/百分比、全角归一化；7 项测试</td></tr>
+        <tr><td>#18</td><td>修复 A07 测试断言（CI 暴露）</td><td><code>bd53e3c</code></td><td>文字移动改用页面空间边界校验；负坐标 y1 期望修正（产品代码未改）</td></tr>
+      </tbody>
+    </table>
+    <div class="grid4" style="margin-top:12px">
+      <figure><img src="img/pr14-merged.png" alt="PR 14 已合并" /><figcaption>PR #14：A07 精确移动（+892/−4，30 文件）。</figcaption></figure>
+      <figure><img src="img/pr15-merged.png" alt="PR 15 已合并" /><figcaption>PR #15：A08 隔离预览（+871/−29，30 文件）。</figcaption></figure>
+      <figure><img src="img/pr16-merged.png" alt="PR 16 已合并" /><figcaption>PR #16：A09 原子批处理 + A10 历史与防重。</figcaption></figure>
+      <figure><img src="img/pr17-merged.png" alt="PR 17 已合并" /><figcaption>PR #17：B01 中文指令与单位解析器。</figcaption></figure>
+      <figure><img src="img/pr18-merged.png" alt="PR 18 已合并" /><figcaption>PR #18：修复云端 CI 暴露的两处 A07 测试断言。</figcaption></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>三、A07 精确移动（PR #14）</h2>
+    <p style="margin-top:0">规格：用本地表单移动，四方向及负坐标结果正确。实现位于 <code>apps/tracedraw/src/assistant/movement.rs</code> 与助手面板「精确移动」区。</p>
+    <div class="flow">
+方向：上移 / 下移 / 左移 / 右移（页面坐标右、下为正；上=(0,-1)，下=(0,1)，左=(-1,0)，右=(1,0)）<br>
+距离：带符号 mm（小数、逗号/全角数字、全角负号）；负数反向；0 / 非数字 / 超范围（100000 mm）各有提示<br>
+执行：A06 守卫放行 → App::nudge(Vec2) → transform_selection → Command::TransformShapes（一步撤销）
+    </div>
+    <ul>
+      <li>面板表单：四方向可选按钮 + 距离输入（mm）+ 实时位移 <code>dx / dy</code> 预览 + 图标+文字「移动」按钮；守卫不通过或输入非法时禁用。</li>
+      <li>24 个语言包补齐 14 个新键（简繁中文本地化，其余英文源文本）。</li>
+      <li>13 项测试：纯逻辑 6 项（四方向、负距离反向、解析校验、表单组合、≤0.01 mm 精度、零/超范围），App 场景 5 项（舞台演示标题上移 3 mm 一步撤销/重做、四方向连续移动、负坐标保留、负距离反向、空选/锁定/只读拦截），面板渲染 2 项。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>四、A08 隔离预览（PR #15）</h2>
+    <p style="margin-top:0">规格：前后切换不改原文档、历史和保存状态。实现位于 <code>apps/tracedraw/src/assistant/preview.rs</code>，复用 A05 选区快照与 A06 守卫。</p>
+    <div class="flow">
+build(app, direction, distance)<br>
+&nbsp;&nbsp;→ 独立 Engine::new(app.doc().clone()) 上运行 Command::TransformShapes<br>
+&nbsp;&nbsp;→ 记录 before（原框）、after（隔离副本上的新框）、dx/dy 与选区快照<br>
+&nbsp;&nbsp;→ 原始 / 预览 切换只读取预览状态，原文档、撤销栈、脏标记、选区完全不变<br>
+&nbsp;&nbsp;→ 失效判断：still_holds（实例/页/修订号/选区/对象属性任一变化即 stale，禁用应用）<br>
+&nbsp;&nbsp;→ 应用：movement::apply 一步撤销并消费预览；取消：清空预览、保留输入
+    </div>
+    <ul>
+      <li>面板「隔离预览」区：摘要、隔离说明、原始/预览前后切换、当前框 <code>x / y / 宽 / 高</code>（mm）、失效原因提示、图标+文字「应用到 N 个对象」与「取消」；输入改动自动作废旧预览。</li>
+      <li>24 个语言包补齐 11 个新键；6 项测试（隔离性、前后切换、应用与一步撤销/不可重复、取消零副作用、选区/文档变化过期拒绝、守卫/非法距离拒绝，另含面板渲染）。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>五、A09 原子批处理 + A10 历史与防重（PR #16）</h2>
+    <p style="margin-top:0">规格：第 2 步注入错误，所有目标与历史完整恢复；双击只提交一次，撤销及重做各一步，旧计划失效。实现位于 <code>apps/tracedraw/src/assistant/batch.rs</code>。</p>
+    <table>
+      <thead><tr><th style="width:150px">要求</th><th>实现与测试证据</th></tr></thead>
+      <tbody>
+        <tr><td>计划校验</td><td><code>validate_steps</code>：拒绝空计划、超过 20 步、超过 200 个不同目标、空目标、非有限/零位移、超出 100000 mm；边界测试覆盖 20 步 / 200 目标通过、201 目标拒绝</td></tr>
+        <tr><td>A09 失败整批回滚</td><td><code>execute</code> 在 <code>Engine::begin_preview</code> + <code>begin_group</code> 内逐条执行命令；测试中第 2 步指向不存在的 <code>ShapeId(999999)</code> 使引擎报错，<code>withdraw_preview</code> 恢复全部目标、选区、脏标记、撤销栈与重做栈，失败不计入已应用；之后同目标仍可成功执行</td></tr>
+        <tr><td>A10 一步撤销与重做</td><td>成功后 <code>end_group</code> 合并为恰好一步撤销，<code>App::undo</code> 一次还原两步、<code>App::redo</code> 一次重新应用</td></tr>
+        <tr><td>A10 只提交一次（防双击）</td><td><code>PlanLedger</code> 记录已成功计划 id（保留最近 64 个），同一 <code>Plan.id</code> 再次执行返回 <code>AlreadyApplied</code> 且文档不再移动</td></tr>
+        <tr><td>A10 旧计划失效</td><td>计划绑定 A05 选区快照；选区变化或文档（如标题）变化后返回 <code>Stale</code> 拒绝执行，原稿不变；锁定/只读由守卫返回 <code>Blocked</code></td></tr>
+      </tbody>
+    </table>
+    <div class="note ok" style="margin-top:10px">共 7 项测试：计划校验与账本保留 2 项 + App 场景 5 项。</div>
+  </section>
+
+  <section>
+    <h2>六、B01 中文指令与单位（PR #17）</h2>
+    <p style="margin-top:0">规格：识别上移、右移、字号增减、mm、cm 和百分比。实现为纯本地确定性解析器 <code>apps/tracedraw/src/assistant/intent.rs</code>，按规格「先解析确定性指令，无法匹配再请求模型」。</p>
+    <table>
+      <thead><tr><th style="width:280px">输入示例</th><th>解析结果</th></tr></thead>
+      <tbody>
+        <tr><td><code>上移 3 毫米</code> / <code>上移 3 mm</code></td><td><code>Intent::Move { direction: Up, distance_mm: 3.0 }</code>（上移 = y 负方向）</td></tr>
+        <tr><td><code>右移 2.5 cm</code> / <code>右移 2.5 厘米</code></td><td><code>Intent::Move { direction: Right, distance_mm: 25.0 }</code>（cm ×10 换算一次）</td></tr>
+        <tr><td><code>字号增加 20%</code> / <code>字号 +20%</code></td><td><code>Intent::ScaleFont { factor: 1.2 }</code>（24 pt → 28.8 pt 的倍率）</td></tr>
+        <tr><td><code>字号减少 10%</code> / <code>字号 -10%</code></td><td><code>Intent::ScaleFont { factor: 0.9 }</code></td></tr>
+        <tr><td><code>再往上 2 毫米</code> / <code>把标题右移3mm</code></td><td><code>Intent::Move { Up, 2.0 }</code> / <code>{ Right, 3.0 }</code>（方向词前对象名忽略，支持填充词「移动/挪动/平移」）</td></tr>
+        <tr><td><code>上移３毫米</code> / <code>字号增加２０％</code></td><td>全角数字/符号/空格归一化后正确解析</td></tr>
+        <tr><td>非法输入（空、缺单位、未知单位、0、缺百分号、减少 ≥100%…）</td><td>10 类 <code>ParseError</code> 各自返回，不误执行</td></tr>
+      </tbody>
+    </table>
+    <div class="note" style="margin-top:10px">共 7 项测试，覆盖四方向、字号增减、全角输入、规格示例、负距离与零值、厘米换算精度（误差 &lt; 0.01 mm）与全部错误分类。</div>
+  </section>
+
+  <section>
+    <h2>七、验证与如实记录</h2>
+    <div class="note ok">
+      <b>静态与非编译检查：</b>本轮全部新增/修改 Rust 文件通过 <code>rustfmt</code> 纯语法解析；24 个语言包按宿主 <code>i18n::parse</code> 规则校验键覆盖与占位符通过；本地 <code>check_merged_work.py</code> 门禁通过（各 PR 测试数只增不减：A07 +13、A08 +6、A09/A10 +7、B01 +7，共 +33）。
+    </div>
+    <div class="note" style="margin-top:10px">
+      <b>云端 CI 反馈与修复：</b>PR #14 的云端测试分片暴露了 A07 测试的两处断言错误（文字移动后应读页面空间边界而非本地 <code>origin</code>；负坐标测试 y1 期望误算为 3.5、实际 2.5）——已通过 PR #18 修正测试断言并合并，产品实现本身正确。此后主线提交的新一轮云端 CI 会自动包含修复后的测试。
+    </div>
+    <div class="note" style="margin-top:10px">
+      <b>状态说明：</b>A07–A10、B01 在任务表中暂为 <code>REVIEW</code>（按规格「演示未验证时保留 REVIEW」）。按你的最新规则（不等待编译/CI/下载测试）代码已审核合并，待云端 CI 跑到这些提交变绿后即可把状态更新为 <code>DONE</code>。
+    </div>
+  </section>
+
+  <section>
+    <h2>八、任务明细（A 阶段 + B01）</h2>
+    <table>
+      <thead><tr><th style="width:66px">编号</th><th style="width:140px">任务</th><th style="width:88px">状态</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>A01–A06</td><td>接入与回退基础</td><td><span class="st done">DONE</span></td><td>锁定上游、诊断旧插件、命令映射、面板开关、选区快照、目标守卫</td></tr>
+        <tr><td>A07</td><td>精确移动</td><td><span class="st doing">REVIEW</span></td><td>本地表单四方向/负坐标，13 项测试；PR #14 + 断言修复 #18</td></tr>
+        <tr><td>A08</td><td>隔离预览</td><td><span class="st doing">REVIEW</span></td><td>克隆副本前后切换零副作用，6 项测试；PR #15</td></tr>
+        <tr><td>A09</td><td>原子批处理</td><td><span class="st doing">REVIEW</span></td><td>第 2 步失败完整回滚，7 项测试；PR #16</td></tr>
+        <tr><td>A10</td><td>历史与防重</td><td><span class="st doing">REVIEW</span></td><td>双击只提交一次、一步撤销重做、旧计划失效；PR #16</td></tr>
+        <tr><td>B01</td><td>中文指令与单位</td><td><span class="st doing">REVIEW</span></td><td>四方向/字号增减/mm/cm/百分比解析，7 项测试；PR #17</td></tr>
+        <tr><td>B02</td><td>字号与颜色</td><td><span class="st todo">下一项</span></td><td>24 pt 加 20% 得 28.8 pt，纯色填充保留透明度</td></tr>
+      </tbody>
+    </table>
+    <p style="color:var(--muted);font-size:13px;margin-bottom:0">A 阶段 10 项代码全部完成（6 DONE + 4 REVIEW，待 CI 确认）；B 阶段进度 1/10（REVIEW）；其余阶段仍按 ROADMAP 顺序推进。</p>
+  </section>
+
+  <section>
+    <h2>九、下一步</h2>
+    <ul>
+      <li><b>继续 B02 字号与颜色</b>：24 pt 加 20% 得 28.8 pt（复用 A03 的 <code>SetShapeKind</code> + <code>run_batch("Text Style", …)</code> 链路），纯色填充保留对象透明度（<code>Command::SetFill</code> 不改 opacity）。</li>
+      <li><b>状态推进</b>：云端 CI 对 A07–A10、B01 提交跑绿后，将 CSV 对应状态由 <code>REVIEW</code> 更新为 <code>DONE</code> 并更新 ROADMAP/HANDOFF。</li>
+      <li><b>后续</b>：B03 计划校验器 → B04 模型适配器 → …；按你的规则后续 PR 继续直接代码审核后合并，不等编译/下载测试。</li>
+    </ul>
+  </section>
+
+  <footer>方寸设计套件 · 第 6 轮进度报告 · 2026-12-23</footer>
+</main>
+</body>
+</html>

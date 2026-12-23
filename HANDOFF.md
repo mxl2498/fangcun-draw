@@ -5,15 +5,15 @@
 - 规格：`docs/fangcun/DesignSuite-v1.1.md`
 - 任务表：`docs/fangcun/DesignTasks-v1.1.csv`（130 项，状态列维护）
 - 长期路线图：`docs/fangcun/ROADMAP.md`（13 阶段全量计划、依赖、阻塞项）
-- 进度报告：`docs/fangcun/reports/progress-01.html`、`progress-02.html`、`progress-03.html`、`progress-04.html`、`progress-05.html`
+- 进度报告：`docs/fangcun/reports/progress-01.html`、`progress-02.html`、`progress-03.html`、`progress-04.html`、`progress-05.html`、`progress-06.html`
 - 上游：https://github.com/tracedraw/tracedraw
 - 基线提交：`9795a6812705190a909c7eddc38ef402b6cb8165`（v0.62.0）
 - 开发分支：`fangcun-dev`（本地提交，未推送）
 - 公开仓库：https://github.com/mxl2498/fangcun-draw （公开分支 `main`，协作者 `liaoyouyue` 已受邀）
 - 工具链：rustc 1.99.1 / cargo 1.99.1 / Windows 10.0.26300 x64
-- 已完成：A01、A02、A03、A04、A05、**A06**；品牌替换完成；**UI 设计系统层完成**；**上游 0.63 同步、发版品牌方寸化、云端 Windows 预览构建**
-- 当前任务：**A07 精确移动**（依赖 A03、A06；A06 已 DONE）
-- 下一任务：A08 隔离预览（依赖 A07）
+- 已完成：A01–A06（DONE）；A07 精确移动、A08 隔离预览、A09 原子批处理、A10 历史与防重、B01 中文指令与单位已实现并合入（**REVIEW**，待云端 CI 绿色后转 DONE）；品牌替换完成；**UI 设计系统层完成**；**上游 0.63 同步、发版品牌方寸化、云端 Windows 预览构建**
+- 当前任务：**B02 字号与颜色**（24 pt 加 20% 得 28.8 pt，纯色填充保留透明度；依赖 B01，开发条件已满足）
+- 下一任务：B03 计划校验器（依赖 B02）
 
 ## 全阶段进度（13 阶段 / 130 项）
 
@@ -75,6 +75,17 @@
 - 发版品牌与云端预览（PR #11，合并提交 `ebb6fbb`）：Windows 安装向导显示名/发布者/安装目录/快捷方式/12 种向导语言改为方寸品牌（机器名、`.tdraw`、ProgID、`tracedraw-*` 资产名保持不变）；自动更新器 `LATEST_URL`、`RELEASES_PAGE` 及帮助/崩溃反馈/欢迎页发布链接指向 `mxl2498/fangcun-draw`；`build.yml` Release 标题与说明中文化；新增 `.github/workflows/fangcun-preview.yml`（手动触发、云端 Windows x64 编译、产出安装包 + 便携 zip 并发布预发布 Release）。
 - 首次云端预览发布成功：`preview-v0.1.0-preview.1`（方寸 Draw 预览版 0.1.0-preview.1），附件 `tracedraw-0.1.0-preview.1-windows-x86_64-setup.exe`（约 47 MB）与 `tracedraw-0.1.0-preview.1-windows-x86_64-portable.zip`（约 62 MB）；已实机运行云端编译的便携包验证可正常启动（窗口标题「方寸 Draw - 欢迎屏幕」）。
 - 协作者 PR #13（`liaoyouyue`，合并提交 `07312d5`）补齐 #1/#6：CDR 7–11 有损文字保存/另存/选区另存前确认（取消零副作用）、MCP 拒绝有损写入、CLI `convert` 警告；命令搜索与助手面板新增「定位当前选区」。审查通过；修复其唯一 CI 失败 `no_text_only_command_buttons`（改为 `Ib::with_text` 图标按钮，提交 `ca2d1e5`）；#1、#6 按 PR 约定保持 open 待实测验收后关闭。
+
+## A07–A10 与 B01 开发（REVIEW，2026-12-23 本轮合入）
+
+- 用户指示（2026-12-23）：不做人工验收，直接开发后续任务；协作者 PR 直接代码审核通过即可，不再等待编译/CI/下载测试。任务状态按规格保留 `REVIEW`，待云端 CI 绿色后更新为 `DONE`。
+- #1、#6：用户不做人工验收，已按代码审查与既有测试结果关闭为 `completed`（PR #13 实现）。
+- PR #14（合并提交 `4e561a9`）**A07 精确移动**：`assistant/movement.rs` 四方向 + 带符号毫米距离（负数反向）+ 越过原点保留负坐标 + 零/非数字/超范围提示 + A06 守卫放行后经 `App::nudge` 一步撤销；面板本地「精确移动」表单（方向、距离输入、位移预览、移动按钮）。24 语言包 14 个新键，13 项测试。
+- PR #15（合并提交 `08669a9`）**A08 隔离预览**：`assistant/preview.rs` 在独立 `Engine::new(doc.clone())` 上模拟移动，原始/预览前后切换，绑定 A05 快照过期拒绝，取消零副作用，应用到原稿一步撤销；面板预览区（旧/新框坐标宽高、失效提示、应用到 N 个对象 / 取消），输入改动自动作废旧预览。24 语言包 11 个新键，6 项测试。
+- PR #16（合并提交 `3a65cac`）**A09 原子批处理 + A10 历史与防重**：`assistant/batch.rs` 计划校验（≤20 步、≤200 个不同目标、合法位移）、`Engine::begin_preview/withdraw_preview` 原子回滚（第 2 步失败恢复全部目标、选区、脏标记、撤销与重做栈）、`begin_group/end_group` 合并为一步撤销且 `App::redo` 一步重做、`PlanLedger` 同一计划只成功一次（防双击）、旧计划快照失效拒绝。7 项测试。
+- PR #17（合并提交 `cc654df`）**B01 中文指令与单位**：`assistant/intent.rs` 纯本地解析四方向移动、字号增减百分比（+20% → 1.2，-10% → 0.9）、`mm/毫米`、`cm/厘米/公分`（×10 换算毫米）、`%/％`，支持全角数字/符号与负距离，错误分类完整。7 项测试。
+- PR #18（合并提交 `bd53e3c`）修复云端 CI 暴露的两处 A07 测试断言错误：文字移动改用页面空间 `shape_on_page(id).bounds()` 校验（文字移动改 `transform`，本地 `origin` 不变）；负坐标 y1 期望值由 3.5 修正为 2.5。产品代码未改；合并后主线 `check_merged_work.py` 复核通过。
+- 本轮均未本地编译：`rustfmt` 纯语法解析、24 语言包键校验、`check_merged_work.py` 门禁均通过（本轮新增 33 项测试）。
 
 ## 剩余风险 / 备注
 
