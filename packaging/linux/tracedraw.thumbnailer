@@ -1,0 +1,4 @@
+[Thumbnailer Entry]
+TryExec=tracedraw-cli
+Exec=tracedraw-cli thumbnail %i %o %s
+MimeType=application/x-tdraw;application/x-cdr;application/vnd.corel-draw;

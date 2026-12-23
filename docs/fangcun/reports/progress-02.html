@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>方寸设计套件 · 开发进度报告（第 2 轮）</title>
+<style>
+  :root{--indigo:#261CE5;--indigo2:#0D09AD;--indigo3:#00026A;--orange:#FD8601;
+    --bg:#F4F5FB;--card:#fff;--text:#1B1E3C;--muted:#6B7093;--line:#E3E5F3;
+    --ok:#0E9F6E;--warn:#D97706;--todo:#9AA0C3;}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif;line-height:1.6}
+  header{background:linear-gradient(135deg,var(--indigo),var(--indigo2) 55%,var(--indigo3));color:#fff;padding:28px 32px}
+  header .row{display:flex;align-items:center;gap:18px}
+  header img{width:64px;height:64px;border-radius:14px;background:#fff;padding:6px}
+  header h1{margin:0;font-size:26px} header p{margin:4px 0 0;opacity:.9}
+  .tag{display:inline-block;background:var(--orange);color:#fff;border-radius:999px;padding:2px 12px;font-size:13px;margin-left:10px;vertical-align:middle}
+  main{max-width:1120px;margin:0 auto;padding:24px 20px 60px}
+  section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin-bottom:18px}
+  h2{margin:0 0 12px;font-size:19px;display:flex;align-items:center;gap:8px}
+  h2::before{content:"";width:6px;height:20px;border-radius:3px;background:var(--orange)}
+  h3{margin:16px 0 8px;font-size:15px;color:var(--indigo2)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+  .kpi{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:#FAFBFF}
+  .kpi .n{font-size:26px;font-weight:700;color:var(--indigo)} .kpi .l{color:var(--muted);font-size:13px}
+  .bar{height:12px;border-radius:999px;background:#ECEEFA;overflow:hidden;margin:8px 0 4px}
+  .bar>i{display:block;height:100%;background:linear-gradient(90deg,var(--indigo),var(--orange))}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:600;background:#FAFBFF}
+  code{background:#F1F2FB;border-radius:5px;padding:1px 6px;font-family:Consolas,monospace;font-size:13px}
+  .st{display:inline-block;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:600}
+  .st.done{background:#E6F6EF;color:var(--ok)} .st.doing{background:#FEF3C7;color:var(--warn)}
+  .st.todo{background:#EEF0FA;color:var(--todo)} .st.block{background:#FDECEC;color:#C0392B}
+  figure{margin:12px 0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
+  figure img{width:100%;display:block}
+  figure figcaption{padding:10px 14px;font-size:13px;color:var(--muted);background:#FAFBFF}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:760px){.two{grid-template-columns:1fr}}
+  .note{border-left:4px solid var(--orange);background:#FFF8EF;padding:10px 14px;border-radius:8px;font-size:14px}
+  .note.ok{border-left-color:var(--ok);background:#F1FBF6}
+  ul{margin:6px 0 0 20px;padding:0} li{margin:4px 0}
+  .pill-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .pill{border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--muted)}
+  .pill.on{border-color:var(--indigo);color:var(--indigo);background:#F1F0FE}
+  footer{text-align:center;color:var(--muted);font-size:12px;margin-top:24px}
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <img src="img/app-icon-256.png" alt="方寸图标" />
+    <div>
+      <h1>方寸设计套件 · 开发进度报告<span class="tag">第 2 轮</span></h1>
+      <p>方寸之间，创意无限。｜基于 TraceDraw 0.62.0 fork 的原生 AI 设计套件｜2026-12-19</p>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section>
+    <h2>一、总体进度</h2>
+    <div class="grid">
+      <div class="kpi"><div class="n">4 / 130</div><div class="l">任务表已完成</div></div>
+      <div class="kpi"><div class="n">4 / 60</div><div class="l">首版 0.1 任务</div></div>
+      <div class="kpi"><div class="n">A04 ✓</div><div class="l">本轮完成任务（面板开关）</div></div>
+      <div class="kpi"><div class="n">4 套</div><div class="l">主题已换方寸配色</div></div>
+    </div>
+    <div class="bar"><i style="width:3.1%"></i></div>
+    <div style="color:var(--muted);font-size:13px">总进度 3.1%｜首版 0.1 进度 6.7%｜当前在 A05（选区快照）</div>
+    <div class="pill-row">
+      <span class="pill on">A 接入与回退 4/10</span>
+      <span class="pill">B 指令到校样 0/10</span>
+      <span class="pill">Q 快速开始与生图 0/10</span>
+      <span class="pill">U 新手/专业 0/10</span>
+      <span class="pill">R 超分与服务中心 0/10</span>
+      <span class="pill">P 位图联动与出稿 0/10</span>
+      <span class="pill">C/D/V 0/30</span>
+      <span class="pill">E/F 0/20</span>
+      <span class="pill">G 0/10</span>
+      <span class="pill">H 0/10</span>
+    </div>
+  </section>
+
+  <section>
+    <h2>二、A04 面板开关（本轮完成，实机截图）</h2>
+    <figure>
+      <img src="img/assistant-panel.png" alt="方寸助手面板" />
+      <figcaption>
+        实机截图：右侧「方寸助手」面板已就位（面板标签栏有其图标），内容为上下文栏 —— 标语「方寸之间，创意无限。」、文件、页码、选中对象、其中已锁定；下方的指令区与预览将在 A05–A10 逐步接入。
+      </figcaption>
+    </figure>
+    <table>
+      <thead><tr><th style="width:120px">验收点</th><th>结果</th></tr></thead>
+      <tbody>
+        <tr><td>可停靠</td><td>作为常规停靠面板参与列布局、标签条与浮动窗口，可拖动</td></tr>
+        <tr><td>可关闭</td><td>面板关闭按钮与其它面板一致；<code>close_docker</code> 生效</td></tr>
+        <tr><td>可恢复</td><td>窗口 &gt; 面板、面板栏三-dot 列表均可再次打开</td></tr>
+        <tr><td>关闭功能后原界面正常</td><td>选项 &gt; 常规 &gt;「方寸助手面板」关掉后：菜单不再列出、面板立即移出布局、<b>保存过的工作区也不会把它拉回来</b>（这条是测试发现并修掉的真 bug）</td></tr>
+        <tr><td>测试</td><td>3 项通过：面板开合、设置关闭时不列出、设置关闭时不被 saved layout 拉起</td></tr>
+        <tr><td>多语言</td><td>21 个语言包全部补齐新键，<code>i18n::every_language_covers_english_keys</code> 通过</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>三、UI 全面重设计 · 设计系统层（本轮完成）</h2>
+    <p style="margin-top:0">先把「一次改、全局生效」的设计系统层做掉：改 <code>theme.rs</code> 的四套调色板与圆角、强调色，不动 196 个 UI 文件的逻辑；分区精修在此基础上逐块推进。</p>
+    <div class="two">
+      <figure>
+        <img src="img/theme-light.png" alt="浅色主题" />
+        <figcaption>浅色主题：冷灰蓝面板底 + 靛蓝强调，按钮/输入框圆角 6px，窗口 10px，菜单 8px（原全局 2px）。</figcaption>
+      </figure>
+      <figure>
+        <img src="img/theme-dark.png" alt="深色主题" />
+        <figcaption>深色主题：深靛蓝底 + 提亮靛紫强调，栏与浮层层次更分明。</figcaption>
+      </figure>
+    </div>
+    <table>
+      <thead><tr><th style="width:150px">项目</th><th>改动</th></tr></thead>
+      <tbody>
+        <tr><td>配色体系</td><td>四套调色板（浅/中浅/中深/深）全部重写为方寸冷灰蓝；强调色由系统蓝 <code>#0078D7</code> 换为方寸靛蓝 <code>#261CE5</code>，深色主题用提亮 <code>#8C8AF8</code>，橙色 <code>#FD8601</code> 留给品牌元素</td></tr>
+        <tr><td>圆角</td><td>控件 5–6px、窗口 10px、菜单 8px</td></tr>
+        <tr><td>对比度</td><td>四套主题 field/text 对比度 9.86–16.18，全部满足仓库测试阈值 4.5（<code>theme::tests</code> 18 项通过）</td></tr>
+        <tr><td>旧名清理</td><td>弹窗标题、选项页标题、更新卡片与进度、宏管理中的 "TraceDraw" → "方寸 Draw"</td></tr>
+        <tr><td>验证</td><td>主题测试 18 项、i18n 测试 21 项、构建 0 error；实机浅/深两套主题截图</td></tr>
+      </tbody>
+    </table>
+    <div class="note" style="margin-top:12px">
+      <b>后续分区精修（尚未开始）：</b>① 主窗口框架（标题栏/菜单栏/工具栏/状态栏/标尺）② 停靠面板体系 ③ 对话框与弹出菜单 ④ 欢迎页/启动页/关于页 ⑤ 图标系统（线性统一 1.5px 描边）。每块改完单独截图给你看。
+    </div>
+  </section>
+
+  <section>
+    <h2>四、任务明细（A 阶段）</h2>
+    <table>
+      <thead><tr><th style="width:70px">编号</th><th style="width:130px">任务</th><th style="width:80px">状态</th><th>做到什么程度 / 证据</th></tr></thead>
+      <tbody>
+        <tr><td>A01</td><td>锁定上游</td><td><span class="st done">DONE</span></td><td>基线 <code>9795a681</code>（v0.62.0）；构建 0 error；未修改测试基线如实记录。<code>docs/fangcun/a01-baseline.md</code></td></tr>
+        <tr><td>A02</td><td>诊断旧插件</td><td><span class="st done">DONE</span></td><td>7 类失败记录，6 类含真机实测。<code>docs/fangcun/old-plugin-diagnosis.md</code></td></tr>
+        <tr><td>A03</td><td>命令映射表</td><td><span class="st done">DONE</span></td><td>移动/字号/填充/撤销/导出五条链路追到核心命令，行号逐条核对。<code>docs/fangcun/a03-command-map.md</code></td></tr>
+        <tr><td>A04</td><td>面板开关</td><td><span class="st done">DONE</span></td><td>方寸助手面板 + 选项开关 + 3 项测试；实机截图见上</td></tr>
+        <tr><td>A05</td><td>选区快照</td><td><span class="st doing">下一项</span></td><td>切页、切文档、撤销后数量与属性匹配画布</td></tr>
+        <tr><td>A06</td><td>目标守卫</td><td><span class="st todo">TODO</span></td><td>空选、锁定、隐藏、只读、组内目标的原因提示</td></tr>
+        <tr><td>A07</td><td>精确移动</td><td><span class="st todo">TODO</span></td><td>复用 A03 已确认的 <code>TransformShapes</code> 链路</td></tr>
+        <tr><td>A08</td><td>隔离预览</td><td><span class="st todo">TODO</span></td><td>副本上模拟，不动原文档与历史</td></tr>
+        <tr><td>A09</td><td>原子批处理</td><td><span class="st todo">TODO</span></td><td>用 <code>run_batch</code> / <code>begin_group</code></td></tr>
+        <tr><td>A10</td><td>历史与防重</td><td><span class="st todo">TODO</span></td><td>一次提交一步撤销，旧计划失效</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>五、质量与风险（如实记录）</h2>
+    <div class="note ok">
+      <b>本轮通过：</b>构建 0 error（多轮）；<code>theme::tests</code> 18 项；<code>i18n::tests</code> 21 项；方寸助手面板 3 项；实机浅/深主题与面板截图。
+    </div>
+    <div class="note" style="margin-top:10px">
+      <b>待处理：</b><code>cargo clippy --workspace -D warnings</code> 在 <code>crates/core</code> 有 11 处上游既有报错（deprecated <code>fetch_update</code>、<code>chunks_exact</code> 等）；本机 rustc 1.99.1 比上游 CI 固定的 1.97.0 更严，本次改动的 <code>apps/tracedraw</code> 文件<b>零告警</b>。后续任务按上游规则用固定工具链复核。
+    </div>
+  </section>
+
+  <section>
+    <h2>六、下一步与待你决定</h2>
+    <ul>
+      <li><b>A05 选区快照</b> → A06 目标守卫 → A07 精确移动（面板的指令区与预览逐步长出来）。</li>
+      <li><b>UI 分区精修</b>：从主窗口框架开始，每块改完截图给你确认。</li>
+      <li><b>需要你授权：</b>① 推送 <code>fangcun-dev</code> 到你的私有仓库（现在只有本地提交）② 真实模型/生图/超分服务与凭据、计费授权（U10/R10/P09）③ 位图宿主选型（H 阶段）。</li>
+    </ul>
+  </section>
+
+  <footer>方寸设计套件 · 进度报告生成于 2026-12-19</footer>
+</main>
+</body>
+</html>

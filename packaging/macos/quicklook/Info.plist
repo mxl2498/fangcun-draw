@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The Quick Look thumbnail extension inside TraceDraw.app (#5501):
+     Contents/PlugIns/TraceDrawThumbnail.appex. Finder turns it on when
+     TraceDraw is first opened; System Settings > General > Login Items
+     & Extensions > Quick Look turns it off and on again. -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>TraceDrawThumbnail</string>
+  <key>CFBundleDisplayName</key><string>TraceDraw Thumbnails</string>
+  <key>CFBundleIdentifier</key><string>dev.tracedraw.app.thumbnail</string>
+  <key>CFBundleExecutable</key><string>TraceDrawThumbnail</string>
+  <key>CFBundlePackageType</key><string>XPC!</string>
+  <key>CFBundleVersion</key><string>__VERSION__</string>
+  <key>CFBundleShortVersionString</key><string>__VERSION__</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>
+  <key>LSMinimumSystemVersion</key><string>11.0</string>
+  <key>NSHumanReadableCopyright</key><string>Copyright © 2026 TraceDraw members and contributors</string>
+  <key>NSExtension</key>
+  <dict>
+    <key>NSExtensionAttributes</key>
+    <dict>
+      <key>QLSupportedContentTypes</key>
+      <array>
+        <string>dev.tracedraw.tdraw</string>
+        <string>dev.tracedraw.cdr</string>
+        <string>com.apple.disk-image-cdr</string>
+      </array>
+      <key>QLThumbnailMinimumDimension</key><integer>16</integer>
+    </dict>
+    <key>NSExtensionPointIdentifier</key><string>com.apple.quicklook.thumbnail</string>
+    <key>NSExtensionPrincipalClass</key><string>TraceDrawThumbnail.ThumbnailProvider</string>
+  </dict>
+</dict>
+</plist>

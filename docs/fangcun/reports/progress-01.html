@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>方寸设计套件 · 开发进度报告（第 1 轮）</title>
+<style>
+  :root {
+    --indigo: #261CE5; --indigo2: #0D09AD; --indigo3: #00026A;
+    --orange: #FD8601; --bg: #F4F5FB; --card: #fff; --text: #1B1E3C;
+    --muted: #6B7093; --line: #E3E5F3; --ok: #0E9F6E; --warn: #D97706; --todo: #9AA0C3;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; line-height: 1.6; }
+  header { background: linear-gradient(135deg, var(--indigo), var(--indigo2) 55%, var(--indigo3));
+    color: #fff; padding: 28px 32px; }
+  header .row { display: flex; align-items: center; gap: 18px; }
+  header img { width: 64px; height: 64px; border-radius: 14px; background: #fff; padding: 6px; }
+  header h1 { margin: 0; font-size: 26px; }
+  header p { margin: 4px 0 0; opacity: .9; }
+  .tag { display: inline-block; background: var(--orange); color: #fff; border-radius: 999px;
+    padding: 2px 12px; font-size: 13px; margin-left: 10px; vertical-align: middle; }
+  main { max-width: 1120px; margin: 0 auto; padding: 24px 20px 60px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 20px 22px; margin-bottom: 18px; }
+  h2 { margin: 0 0 12px; font-size: 19px; display: flex; align-items: center; gap: 8px; }
+  h2::before { content: ""; width: 6px; height: 20px; border-radius: 3px; background: var(--orange); }
+  h3 { margin: 18px 0 8px; font-size: 15px; color: var(--indigo2); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+  .kpi { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; background: #FAFBFF; }
+  .kpi .n { font-size: 26px; font-weight: 700; color: var(--indigo); }
+  .kpi .l { color: var(--muted); font-size: 13px; }
+  .bar { height: 12px; border-radius: 999px; background: #ECEEFA; overflow: hidden; margin: 8px 0 4px; }
+  .bar > i { display: block; height: 100%; background: linear-gradient(90deg, var(--indigo), var(--orange)); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; background: #FAFBFF; }
+  code { background: #F1F2FB; border-radius: 5px; padding: 1px 6px; font-family: Consolas, monospace; font-size: 13px; }
+  .st { display: inline-block; border-radius: 999px; padding: 1px 10px; font-size: 12px; font-weight: 600; }
+  .st.done { background: #E6F6EF; color: var(--ok); }
+  .st.doing { background: #FEF3C7; color: var(--warn); }
+  .st.todo { background: #EEF0FA; color: var(--todo); }
+  .st.block { background: #FDECEC; color: #C0392B; }
+  figure { margin: 12px 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #fff; }
+  figure img { width: 100%; display: block; }
+  figure figcaption { padding: 10px 14px; font-size: 13px; color: var(--muted); background: #FAFBFF; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 760px) { .two { grid-template-columns: 1fr; } }
+  .note { border-left: 4px solid var(--orange); background: #FFF8EF; padding: 10px 14px; border-radius: 8px; font-size: 14px; }
+  ul { margin: 6px 0 0 20px; padding: 0; }
+  li { margin: 4px 0; }
+  .pill-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .pill { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 12px; color: var(--muted); }
+  footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 24px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <img src="img/app-icon-256.png" alt="方寸图标" />
+    <div>
+      <h1>方寸设计套件 · 开发进度报告<span class="tag">第 1 轮</span></h1>
+      <p>方寸之间，创意无限。｜基于 TraceDraw 0.62.0 fork 的原生 AI 设计套件｜2026-12-19</p>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section>
+    <h2>一、总体进度</h2>
+    <div class="grid">
+      <div class="kpi"><div class="n">3 / 130</div><div class="l">任务表已完成（共 130 项）</div></div>
+      <div class="kpi"><div class="n">3 / 60</div><div class="l">首版 0.1 任务（60 项）</div></div>
+      <div class="kpi"><div class="n">4</div><div class="l">本地提交（未推送）</div></div>
+      <div class="kpi"><div class="n">0 error</div><div class="l">品牌替换后构建结果</div></div>
+    </div>
+    <div class="bar"><i style="width:2.3%"></i></div>
+    <div style="color:var(--muted);font-size:13px">总进度 2.3%｜首版 0.1 进度 5%｜当前在 A04（面板开关）</div>
+    <div class="pill-row">
+      <span class="pill">A 接入与回退 3/10</span>
+      <span class="pill">B 指令到校样 0/10</span>
+      <span class="pill">Q 快速开始与生图 0/10</span>
+      <span class="pill">U 新手/专业 0/10</span>
+      <span class="pill">R 超分与服务中心 0/10</span>
+      <span class="pill">P 位图联动与出稿 0/10</span>
+    </div>
+  </section>
+
+  <section>
+    <h2>二、品牌替换（已完成，附实机截图）</h2>
+    <figure>
+      <img src="img/app-welcome.png" alt="方寸 Draw 实机截图" />
+      <figcaption>
+        实机截图：窗口标题「方寸 Draw - 欢迎屏幕」、欢迎页大标题「方寸 Draw」、任务栏图标为方寸 logo（靛蓝底 + 橙色方块）。
+        界面功能保持上游原样，尚未加入方寸助手面板。
+      </figcaption>
+    </figure>
+    <div class="two">
+      <figure>
+        <img src="img/brand-slogan.png" alt="方寸组合标志与口号" />
+        <figcaption>品牌资料：组合标志与口号「方寸之间，创意无限。」，已用于 About 页标语与启动页配色。</figcaption>
+      </figure>
+      <div>
+        <h3>已替换</h3>
+        <ul>
+          <li>应用图标：8 个尺寸 PNG + ICO</li>
+          <li>窗口标题、欢迎页大标题、文件对话框名称</li>
+          <li>品牌色：靛蓝渐变 + 橙色强调</li>
+          <li>20 个语言包内的产品名</li>
+          <li>About 标语与简介、AI 提示词中的产品名</li>
+        </ul>
+        <h3>按仓库规则保留</h3>
+        <ul>
+          <li>包名 <code>tracedraw</code>、扩展名 <code>.tdraw</code>、文件格式标记</li>
+          <li>原因：上游 AGENTS.md 要求机器名不变，否则影响文件兼容与打包</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>三、任务明细（A01–A10 阶段）</h2>
+    <table>
+      <thead><tr><th style="width:70px">编号</th><th style="width:130px">任务</th><th style="width:80px">状态</th><th>做到什么程度 / 证据</th></tr></thead>
+      <tbody>
+        <tr><td>A01</td><td>锁定上游</td><td><span class="st done">DONE</span></td>
+          <td>基线提交 <code>9795a681</code>（v0.62.0）；构建成功（15m39s，0 error）；未修改测试基线：桌面端 5482 项中 5320 通过、95 失败、约 67 项挂起后终止。<br>证据：<code>docs/fangcun/a01-baseline.md</code></td></tr>
+        <tr><td>A02</td><td>诊断旧插件</td><td><span class="st done">DONE</span></td>
+          <td>7 类失败记录，其中 6 类含 TraceDraw 0.61.0 真机实测；覆盖会话/目标不一致、菜单可做脚本不可做、对象可写性、部分失败、导出格式受限、界面承诺超出宿主能力。<br>证据：<code>docs/fangcun/old-plugin-diagnosis.md</code></td></tr>
+        <tr><td>A03</td><td>命令映射表</td><td><span class="st done">DONE</span></td>
+          <td>移动 / 字号 / 填充 / 撤销 / 导出五条菜单调用链追到核心命令，行号逐条核对。<br>关键结论：旧插件缺的导出选项（CMYK、缩放、压缩、转曲、透明、逐页/逐对象）宿主原生已有，原生实现应复用 <code>prepare_export</code>。<br>证据：<code>docs/fangcun/a03-command-map.md</code></td></tr>
+        <tr><td>A04</td><td>面板开关</td><td><span class="st doing">进行中</span></td>
+          <td>已完成调研：面板枚举 <code>DockerTab</code>（<code>app.rs:3096</code>）、菜单分组、已有"外部程序面板"先例（<code>external_panel.rs</code>）。尚未写代码。</td></tr>
+        <tr><td>A05</td><td>选区快照</td><td><span class="st todo">TODO</span></td><td>依赖 A04</td></tr>
+        <tr><td>A06</td><td>目标守卫</td><td><span class="st todo">TODO</span></td><td>依赖 A05</td></tr>
+        <tr><td>A07</td><td>精确移动</td><td><span class="st todo">TODO</span></td><td>依赖 A03、A06；A03 已给出可复用链路</td></tr>
+        <tr><td>A08</td><td>隔离预览</td><td><span class="st todo">TODO</span></td><td>依赖 A07</td></tr>
+        <tr><td>A09</td><td>原子批处理</td><td><span class="st todo">TODO</span></td><td>依赖 A08；A03 已确认可用 <code>run_batch</code></td></tr>
+        <tr><td>A10</td><td>历史与防重</td><td><span class="st todo">TODO</span></td><td>依赖 A09</td></tr>
+      </tbody>
+    </table>
+    <div class="note" style="margin-top:14px">
+      <b>顺序说明：</b>任务表按依赖推进（A01→A04→A05→A06→A07→A08→A09→A10→B01…）。A01–A03 是不写功能代码的前置项，已全部完成；从 A04 开始进入原生功能开发。
+    </div>
+  </section>
+
+  <section>
+    <h2>四、基线测试情况（如实记录）</h2>
+    <table>
+      <thead><tr><th>项目</th><th>结果</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>构建 <code>cargo build -p tracedraw</code></td><td><span class="st done">成功</span></td><td>0 error，36 条上游既有 warning</td></tr>
+        <tr><td>品牌替换后重新构建</td><td><span class="st done">成功</span></td><td>7m12s，0 error</td></tr>
+        <tr><td>桌面端单元测试（未修改基线）</td><td><span class="st block">部分失败</span></td><td>5320 通过 / 95 失败 / 约 67 项挂起后终止；失败集中在 Android 打包、文件对话框、GPU、剪贴板等 Windows 环境相关</td></tr>
+        <tr><td>库 crate（cdr / cdr-format）</td><td><span class="st done">通过</span></td><td>cdr 500 项、cdr-format 28 项全过</td></tr>
+        <tr><td><code>tracedraw-core</code> 全量</td><td><span class="st todo">未跑完</span></td><td>超时终止，未取得汇总</td></tr>
+        <tr><td>clippy / 人工界面验收</td><td><span class="st todo">未做</span></td><td>后续任务合并前补</td></tr>
+      </tbody>
+    </table>
+    <div class="note" style="margin-top:12px">
+      基线并非全绿，后续任务的"通过"必须相对本基线对比，不把基线既有失败算作回归。
+    </div>
+  </section>
+
+  <section>
+    <h2>五、下一轮计划</h2>
+    <ul>
+      <li><b>A04 面板开关</b>：新增"方寸助手"停靠面板（枚举 + 绘制函数 + 语言包名称），可停靠 / 关闭 / 恢复；关闭功能后原界面正常。</li>
+      <li>随后 A05 选区快照 → A06 目标守卫 → A07 精确移动（复用 A03 已确认的 <code>TransformShapes</code> 链路）。</li>
+      <li>每完成一项：跑相关测试、更新任务表状态与证据路径、更新 <code>HANDOFF.md</code>。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>六、需要你决定 / 授权的事</h2>
+    <ul>
+      <li><b>推送代码</b>：分支 <code>fangcun-dev</code> 有 4 个本地提交，按文档"未经授权不推送"暂未推送。要推送到你的私有仓库吗？</li>
+      <li><b>真实服务联测</b>（U10 / R10 / P09）：需要你提供模型/生图/超分服务地址与凭据，并授权计费；未授权前只做离线模拟并标记待验收。</li>
+      <li><b>位图宿主</b>（H 阶段）：规格未指定，暂缓。</li>
+    </ul>
+  </section>
+
+  <footer>方寸设计套件 · 进度报告生成于 2026-12-19</footer>
+</main>
+</body>
+</html>

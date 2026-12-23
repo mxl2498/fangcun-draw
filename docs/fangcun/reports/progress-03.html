@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>方寸设计套件 · 开发进度报告（第 3 轮）</title>
+<style>
+  :root{--indigo:#261CE5;--indigo2:#0D09AD;--indigo3:#00026A;--orange:#FD8601;
+    --bg:#F4F5FB;--card:#fff;--text:#1B1E3C;--muted:#6B7093;--line:#E3E5F3;
+    --ok:#0E9F6E;--warn:#D97706;--todo:#9AA0C3;}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif;line-height:1.6}
+  header{background:linear-gradient(135deg,var(--indigo),var(--indigo2) 55%,var(--indigo3));color:#fff;padding:28px 32px}
+  header .row{display:flex;align-items:center;gap:18px}
+  header img{width:64px;height:64px;border-radius:14px;background:#fff;padding:6px}
+  header h1{margin:0;font-size:26px} header p{margin:4px 0 0;opacity:.9}
+  .tag{display:inline-block;background:var(--orange);color:#fff;border-radius:999px;padding:2px 12px;font-size:13px;margin-left:10px;vertical-align:middle}
+  main{max-width:1120px;margin:0 auto;padding:24px 20px 60px}
+  section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin-bottom:18px}
+  h2{margin:0 0 12px;font-size:19px;display:flex;align-items:center;gap:8px}
+  h2::before{content:"";width:6px;height:20px;border-radius:3px;background:var(--orange)}
+  h3{margin:16px 0 8px;font-size:15px;color:var(--indigo2)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+  .kpi{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:#FAFBFF}
+  .kpi .n{font-size:26px;font-weight:700;color:var(--indigo)} .kpi .l{color:var(--muted);font-size:13px}
+  .bar{height:12px;border-radius:999px;background:#ECEEFA;overflow:hidden;margin:8px 0 4px}
+  .bar>i{display:block;height:100%;background:linear-gradient(90deg,var(--indigo),var(--orange))}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:600;background:#FAFBFF}
+  code{background:#F1F2FB;border-radius:5px;padding:1px 6px;font-family:Consolas,monospace;font-size:13px}
+  .st{display:inline-block;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:600}
+  .st.done{background:#E6F6EF;color:var(--ok)} .st.doing{background:#FEF3C7;color:var(--warn)}
+  .st.todo{background:#EEF0FA;color:var(--todo)}
+  figure{margin:12px 0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
+  figure img{width:100%;display:block}
+  figure figcaption{padding:10px 14px;font-size:13px;color:var(--muted);background:#FAFBFF}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:760px){.two{grid-template-columns:1fr}}
+  .note{border-left:4px solid var(--orange);background:#FFF8EF;padding:10px 14px;border-radius:8px;font-size:14px}
+  .note.ok{border-left-color:var(--ok);background:#F1FBF6}
+  ul{margin:6px 0 0 20px;padding:0} li{margin:4px 0}
+  .pill-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .pill{border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--muted)}
+  .pill.on{border-color:var(--indigo);color:var(--indigo);background:#F1F0FE}
+  .flow{background:#FAFBFF;border:1px solid var(--line);border-radius:10px;padding:14px;font-size:13px;
+    font-family:Consolas,monospace;color:var(--indigo2);line-height:2;overflow-x:auto}
+  footer{text-align:center;color:var(--muted);font-size:12px;margin-top:24px}
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <img src="img/app-icon-256.png" alt="方寸图标" />
+    <div>
+      <h1>方寸设计套件 · 开发进度报告<span class="tag">第 3 轮</span></h1>
+      <p>方寸之间，创意无限。｜基于 TraceDraw 0.62.0 fork 的原生 AI 设计套件｜2026-12-19</p>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section>
+    <h2>一、总体进度</h2>
+    <div class="grid">
+      <div class="kpi"><div class="n">5 / 130</div><div class="l">任务表已完成</div></div>
+      <div class="kpi"><div class="n">5 / 60</div><div class="l">首版 0.1 任务</div></div>
+      <div class="kpi"><div class="n">A05 ✓</div><div class="l">本轮完成（选区快照）</div></div>
+      <div class="kpi"><div class="n">13 项</div><div class="l">新增测试全通过</div></div>
+    </div>
+    <div class="bar"><i style="width:3.8%"></i></div>
+    <div style="color:var(--muted);font-size:13px">总进度 3.8%｜首版 0.1 进度 8.3%｜当前在 A06（目标守卫）</div>
+    <div class="pill-row">
+      <span class="pill on">A 接入与回退 5/10</span>
+      <span class="pill">B 指令到校样 0/10</span>
+      <span class="pill">Q 快速开始与生图 0/10</span>
+      <span class="pill">U 新手/专业 0/10</span>
+      <span class="pill">R 超分与服务中心 0/10</span>
+      <span class="pill">P 位图联动与出稿 0/10</span>
+      <span class="pill">C/D/V 0/30</span>
+      <span class="pill">E/F 0/20</span>
+      <span class="pill">G 0/10</span>
+      <span class="pill">H 0/10</span>
+    </div>
+  </section>
+
+  <section>
+    <h2>二、A05 选区快照（本轮完成）</h2>
+    <p style="margin-top:0">规格要求「切页、切文档、撤销后数量与属性匹配画布」。本轮建立了助手的第一个核心模块
+      <code>assistant/snapshot.rs</code>：<b>不可变快照</b>，记录图稿实例、修订号、页、对象 ID 与对象当时的属性；
+      计划只能在该快照仍然成立时执行，否则拒绝并说明原因——这正是规格里「晚到的回包绝不能落到新选区」那条规则的基础。</p>
+    <div class="flow">
+快照 = { 图稿实例, 修订号, 页, [对象：ID / 名称 / 包围盒 / 锁定 / 可见 / 透明 / 填充 / 描边 / 字号 / 文字] }<br>
+still_holds(app)  →  同一图稿 + 同一页 + 同一修订号 + 同一批对象 + 属性未变<br>
+stale_reason(app) →  assistant.stale_other_drawing / other_page / changed / selection
+    </div>
+    <table>
+      <thead><tr><th style="width:180px">验收点</th><th>结果</th></tr></thead>
+      <tbody>
+        <tr><td>切页后失效</td><td><span class="st done">通过</span> 切到另一页 → <code>stale_reason = other_page</code></td></tr>
+        <tr><td>切文档后失效</td><td><span class="st done">通过</span> 图稿实例不同 → <code>other_drawing</code></td></tr>
+        <tr><td>撤销后失效</td><td><span class="st done">通过</span> 撤销使修订号变化 → <code>changed</code></td></tr>
+        <tr><td>选区变化后失效</td><td><span class="st done">通过</span> 选中对象变化 → <code>selection</code>；改回原选区则重新成立</td></tr>
+        <tr><td>属性与画布一致</td><td><span class="st done">通过</span> 快照记录种类、包围盒、锁定状态，与画布一致</td></tr>
+        <tr><td>面板可见</td><td><span class="st done">通过</span> 面板列出所选对象（种类 + 尺寸 mm），无选区时明确提示</td></tr>
+        <tr><td>测试</td><td>快照 8 项 + 面板 5 项 = <b>13 项全通过</b>；构建 0 error</td></tr>
+      </tbody>
+    </table>
+    <figure>
+      <img src="img/assistant-panel.png" alt="方寸助手面板" />
+      <figcaption>实机截图：方寸助手面板的上下文栏与对象清单（本轮新增「所选对象」区块，显示对象种类与毫米尺寸）。</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2>三、任务明细（A 阶段）</h2>
+    <table>
+      <thead><tr><th style="width:70px">编号</th><th style="width:130px">任务</th><th style="width:80px">状态</th><th>做到什么程度 / 证据</th></tr></thead>
+      <tbody>
+        <tr><td>A01</td><td>锁定上游</td><td><span class="st done">DONE</span></td><td>基线 <code>9795a681</code>（v0.62.0）；构建 0 error；未修改测试基线如实记录</td></tr>
+        <tr><td>A02</td><td>诊断旧插件</td><td><span class="st done">DONE</span></td><td>7 类失败记录，6 类含真机实测</td></tr>
+        <tr><td>A03</td><td>命令映射表</td><td><span class="st done">DONE</span></td><td>五条链路追到核心命令，行号逐条核对</td></tr>
+        <tr><td>A04</td><td>面板开关</td><td><span class="st done">DONE</span></td><td>方寸助手面板 + 选项开关 + 3 项测试；修掉「关闭后被工作区拉回」的真 bug</td></tr>
+        <tr><td>A05</td><td>选区快照</td><td><span class="st done">DONE</span></td><td><code>assistant/snapshot.rs</code>；切页/切文档/撤销/选区变化均正确失效；13 项测试</td></tr>
+        <tr><td>A06</td><td>目标守卫</td><td><span class="st doing">下一项</span></td><td>空选、锁定、隐藏、只读、组内目标各有原因提示</td></tr>
+        <tr><td>A07</td><td>精确移动</td><td><span class="st todo">TODO</span></td><td>复用 A03 已确认的 <code>TransformShapes</code> 链路</td></tr>
+        <tr><td>A08</td><td>隔离预览</td><td><span class="st todo">TODO</span></td><td>副本上模拟，不动原文档与历史</td></tr>
+        <tr><td>A09</td><td>原子批处理</td><td><span class="st todo">TODO</span></td><td>用 <code>run_batch</code> / <code>begin_group</code></td></tr>
+        <tr><td>A10</td><td>历史与防重</td><td><span class="st todo">TODO</span></td><td>一次提交一步撤销，旧计划失效</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>四、验证与风险（如实记录）</h2>
+    <div class="note ok">
+      <b>本轮通过：</b><code>cargo build -p tracedraw</code> 0 error；<code>assistant::snapshot</code> 8 项；<code>assistant_docker</code> 5 项（含 2 项无头渲染断言）；21 个语言包键一致（新增 16 个键）。
+    </div>
+    <div class="note" style="margin-top:10px">
+      <b>遗留：</b><code>cargo clippy --workspace -D warnings</code> 在 <code>crates/core</code> 有 11 处上游既有报错（本机 rustc 1.99.1 比上游 CI 的 1.97.0 严），本次改动的 <code>apps/tracedraw</code> 文件零告警；后续按上游规则用固定工具链复核。
+    </div>
+  </section>
+
+  <section>
+    <h2>五、下一步与待你决定</h2>
+    <ul>
+      <li><b>A06 目标守卫</b>：对空选区、锁定对象、隐藏对象、只读文档、组内对象分别给出明确原因提示（规格要求的「禁止把所有失败都归为权限不足」）。</li>
+      <li><b>A07 精确移动</b>：用本地表单做四方向与负坐标移动，误差 ≤ 0.01 mm。</li>
+      <li><b>需要你授权：</b>① 推送 <code>fangcun-dev</code>（现有 10 个本地提交）② 真实模型/生图/超分服务与凭据、计费授权 ③ 位图宿主选型（H 阶段）。</li>
+    </ul>
+  </section>
+
+  <footer>方寸设计套件 · 进度报告生成于 2026-12-19</footer>
+</main>
+</body>
+</html>
