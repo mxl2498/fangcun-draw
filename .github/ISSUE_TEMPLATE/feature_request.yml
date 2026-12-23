@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Check [docs/features.md](https://github.com/tracedraw/tracedraw/blob/main/docs/features.md) first: it lists every capability and its status.
+        Check [docs/features.md](https://github.com/mxl2498/fangcun-draw/blob/main/docs/features.md) first: it lists every capability and its status.
 
         One feature per request, please. Something that exists but works wrong is a **Bug report**.
   - type: textarea

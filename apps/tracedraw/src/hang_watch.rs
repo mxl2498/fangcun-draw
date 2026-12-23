@@ -361,7 +361,7 @@ pub fn issue_url(offer: &Offer) -> String {
         "Linux"
     };
     format!(
-        "https://github.com/tracedraw/tracedraw/issues/new?template=bug_report.yml&labels=bug&title={}&what={}&platform={}&version={}&files={}",
+        "https://github.com/mxl2498/fangcun-draw/issues/new?template=bug_report.yml&labels=bug&title={}&what={}&platform={}&version={}&files={}",
         encode(title),
         encode(&what),
         encode(platform),
@@ -492,7 +492,7 @@ mod tests {
             summary: "TraceDraw 0.51.1 stopped: x\nDoing: tool Pick & more".into(),
         };
         let url = issue_url(&offer);
-        assert!(url.starts_with("https://github.com/tracedraw/tracedraw/issues/new?template=bug_report.yml"));
+        assert!(url.starts_with("https://github.com/mxl2498/fangcun-draw/issues/new?template=bug_report.yml"));
         assert!(url.contains("&title=TraceDraw%20closed%20with%20an%20error&"));
         assert!(url.contains("tool%20Pick%20%26%20more"), "{url}");
         assert!(url.contains(&format!("&version={}", env!("CARGO_PKG_VERSION"))));
