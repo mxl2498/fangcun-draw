@@ -10,8 +10,9 @@
 //! move on a copy, switch before and after, never touching the original
 //! document, history or save state. `batch` is the atomic plan executor
 //! (A09) and its one-success-only, stale-refusing ledger (A10). `intent`
-//! parses Chinese instructions and units (B01). The plan protocol comes
-//! with its own steps (B03).
+//! parses Chinese instructions and units (B01). `style` is the font-size
+//! and solid-fill operations (B02). The plan protocol comes with its own
+//! steps (B03).
 
 pub mod batch;
 pub mod guard;
@@ -19,3 +20,4 @@ pub mod intent;
 pub mod movement;
 pub mod preview;
 pub mod snapshot;
+pub mod style;
