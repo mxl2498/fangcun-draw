@@ -58,7 +58,7 @@ pub fn assistant(app: &mut App, ui: &mut Ui) {
     ui.add_space(8.0);
     ui.separator();
     ui.add_space(6.0);
-    ui.label(tr("assistant.preview_soon"));
+    preview_section(app, ui);
 }
 
 /// The context bar: the drawing's name, the page, how many objects are
@@ -177,24 +177,38 @@ fn move_form(app: &mut App, ui: &mut Ui) {
             .color(Tokens::text_dim())
             .size(11.0),
     );
+    let mut input_changed = false;
     ui.horizontal_wrapped(|ui| {
         for direction in MoveDirection::ALL {
-            ui.selectable_value(
-                &mut app.assistant_move.direction,
-                direction,
-                tr(direction.name_key()),
-            );
+            if ui
+                .selectable_value(
+                    &mut app.assistant_move.direction,
+                    direction,
+                    tr(direction.name_key()),
+                )
+                .clicked()
+            {
+                input_changed = true;
+            }
         }
     });
     ui.horizontal(|ui| {
         ui.label(tr("assistant.move_distance"));
-        ui.add(
-            egui::TextEdit::singleline(&mut app.assistant_move.distance_text)
-                .desired_width(72.0)
-                .hint_text("3.00"),
-        );
+        if ui
+            .add(
+                egui::TextEdit::singleline(&mut app.assistant_move.distance_text)
+                    .desired_width(72.0)
+                    .hint_text("3.00"),
+            )
+            .changed()
+        {
+            input_changed = true;
+        }
         ui.label("mm");
     });
+    if input_changed {
+        crate::assistant::preview::cancel(app);
+    }
 
     let parsed = parse_distance(&app.assistant_move.distance_text);
     let report = check_app(app, &GuardPolicy::default());
@@ -232,23 +246,175 @@ fn move_form(app: &mut App, ui: &mut Ui) {
 
     let ready = parsed.is_ok() && report.can_apply();
     let apply_key = "assistant.move_apply";
-    if ui
-        .add_enabled(
-            ready,
-            crate::ui::btn_icons::Ib::with_text(apply_key, tr(apply_key)),
-        )
-        .clicked()
-    {
-        if let Ok(distance) = parsed {
-            if let Some(moved) = apply(app, direction, distance) {
-                let dir = tr(direction.name_key());
-                let mm = format!("{:.2}", distance);
-                let n = moved.to_string();
-                app.status = crate::i18n::trf(
-                    "assistant.move_done",
-                    &[("dir", &dir), ("mm", &mm), ("n", &n)],
-                );
+    let preview_key = "assistant.preview_btn";
+    let mut preview_clicked = false;
+    ui.horizontal(|ui| {
+        if ui
+            .add_enabled(
+                ready,
+                crate::ui::btn_icons::Ib::with_text(apply_key, tr(apply_key)),
+            )
+            .clicked()
+        {
+            if let Ok(distance) = parsed {
+                if let Some(moved) = apply(app, direction, distance) {
+                    let dir = tr(direction.name_key());
+                    let mm = format!("{:.2}", distance);
+                    let n = moved.to_string();
+                    app.status = crate::i18n::trf(
+                        "assistant.move_done",
+                        &[("dir", &dir), ("mm", &mm), ("n", &n)],
+                    );
+                    crate::assistant::preview::cancel(app);
+                }
             }
+        }
+        if ui
+            .add_enabled(
+                ready,
+                crate::ui::btn_icons::Ib::with_text(preview_key, tr(preview_key)),
+            )
+            .clicked()
+        {
+            preview_clicked = true;
+        }
+    });
+    if preview_clicked {
+        if let Ok(distance) = parsed {
+            let built = crate::assistant::preview::build(app, direction, distance);
+            app.assistant_preview = built.ok();
+        }
+    }
+}
+
+/// The isolated preview area (A08): shows the old and the previewed boxes
+/// of the move on a copy of the drawing, lets the user switch between
+/// them, and applies or cancels. Previewing changes nothing in the
+/// original drawing, its history or its saved state.
+fn preview_section(app: &mut App, ui: &mut Ui) {
+    use crate::assistant::preview::{apply, cancel};
+
+    let Some(preview) = app.assistant_preview.as_ref() else {
+        ui.label(
+            egui::RichText::new(tr("assistant.preview_hint"))
+                .color(Tokens::text_dim())
+                .size(11.0),
+        );
+        return;
+    };
+    ui.label(
+        egui::RichText::new(tr("assistant.preview_section"))
+            .color(Tokens::text_dim())
+            .size(11.0),
+    );
+    let direction = preview.direction;
+    let distance = preview.distance_mm;
+    let count = preview.len();
+    let n = count.to_string();
+    let dir = tr(direction.name_key());
+    let mm = format!("{:.2}", distance);
+    ui.label(
+        egui::RichText::new(crate::i18n::trf(
+            "assistant.preview_summary",
+            &[("dir", &dir), ("mm", &mm), ("n", &n)],
+        ))
+        .size(12.0),
+    );
+    ui.label(
+        egui::RichText::new(tr("assistant.preview_isolated_note"))
+            .color(Tokens::text_dim())
+            .size(11.0),
+    );
+
+    let stale = preview.stale_reason(app);
+    let mut set_before: Option<bool> = None;
+    let mut do_apply = false;
+    let mut do_cancel = false;
+    let cancel_key = "assistant.preview_cancel";
+    if let Some(reason) = stale {
+        ui.label(
+            egui::RichText::new(tr(reason))
+                .color(Tokens::text())
+                .size(12.0),
+        );
+        do_cancel = ui
+            .add_enabled(
+                true,
+                crate::ui::btn_icons::Ib::with_text(cancel_key, tr(cancel_key)),
+            )
+            .clicked();
+    } else {
+        ui.horizontal(|ui| {
+            if ui
+                .selectable_label(preview.show_before, tr("assistant.preview_before"))
+                .clicked()
+            {
+                set_before = Some(true);
+            }
+            if ui
+                .selectable_label(!preview.show_before, tr("assistant.preview_after"))
+                .clicked()
+            {
+                set_before = Some(false);
+            }
+        });
+        let side_key = if preview.show_before {
+            "assistant.preview_before"
+        } else {
+            "assistant.preview_after"
+        };
+        let side = tr(side_key);
+        let bounds = preview.shown_bounds();
+        let x = format!("{:.2}", bounds.x0);
+        let y = format!("{:.2}", bounds.y0);
+        let w = format!("{:.2}", bounds.x1 - bounds.x0);
+        let h = format!("{:.2}", bounds.y1 - bounds.y0);
+        ui.label(
+            egui::RichText::new(crate::i18n::trf(
+                "assistant.preview_box",
+                &[("side", &side), ("x", &x), ("y", &y), ("w", &w), ("h", &h)],
+            ))
+            .size(12.0),
+        );
+        ui.horizontal(|ui| {
+            let apply_key = "assistant.preview_apply";
+            let apply_text = crate::i18n::trf(apply_key, &[("n", &n)]);
+            if ui
+                .add_enabled(
+                    true,
+                    crate::ui::btn_icons::Ib::with_text(apply_key, apply_text),
+                )
+                .clicked()
+            {
+                do_apply = true;
+            }
+            if ui
+                .add_enabled(
+                    true,
+                    crate::ui::btn_icons::Ib::with_text(cancel_key, tr(cancel_key)),
+                )
+                .clicked()
+            {
+                do_cancel = true;
+            }
+        });
+    }
+    if let Some(flag) = set_before {
+        if let Some(state) = app.assistant_preview.as_mut() {
+            state.show_before = flag;
+        }
+    }
+    if do_cancel {
+        cancel(app);
+        return;
+    }
+    if do_apply {
+        if let Some(moved) = apply(app) {
+            let applied = moved.to_string();
+            app.status = crate::i18n::trf(
+                "assistant.preview_applied",
+                &[("dir", &dir), ("mm", &mm), ("n", &applied)],
+            );
         }
     }
 }
@@ -532,6 +698,66 @@ mod render_tests {
         assert!(
             drawn.iter().any(|t| *t == tr("assistant.move_err_number")),
             "{drawn:?}"
+        );
+    }
+
+    /// The preview area shows the old and the previewed box of an
+    /// isolated move, and drawing it does not touch the drawing (A08).
+    #[test]
+    fn the_preview_section_shows_before_and_after_boxes_without_moving() {
+        let mut app = App::headless();
+        let id = app
+            .new_shape(ShapeKind::Rect {
+                rect: Rect::new(10.0, 10.0, 40.0, 30.0),
+                radius: 0.0,
+                corners: None,
+            })
+            .expect("a shape");
+        app.select(vec![id]);
+        let revision = app.engine.revision();
+        let preview = crate::assistant::preview::build(
+            &app,
+            crate::assistant::movement::MoveDirection::Up,
+            3.0,
+        )
+        .expect("preview");
+        app.assistant_preview = Some(preview);
+
+        let drawn = texts(&mut app, 320.0);
+        assert!(
+            drawn.iter().any(|t| *t == tr("assistant.preview_btn")),
+            "{drawn:?}"
+        );
+        assert!(
+            drawn.iter().any(|t| *t == tr("assistant.preview_section")),
+            "{drawn:?}"
+        );
+        let apply_text = crate::i18n::trf("assistant.preview_apply", &[("n", "1")]);
+        assert!(
+            drawn.iter().any(|t| *t == apply_text),
+            "missing {apply_text} in {drawn:?}"
+        );
+        // After view: the moved box (y 7.00, height 20.00) is named.
+        assert!(
+            drawn
+                .iter()
+                .any(|t| t.contains("7.00") && t.contains("20.00")),
+            "{drawn:?}"
+        );
+        // Switching to the before view shows the original box (y 10.00).
+        app.assistant_preview.as_mut().expect("preview").show_before = true;
+        let drawn = texts(&mut app, 320.0);
+        assert!(
+            drawn
+                .iter()
+                .any(|t| t.contains("10.00") && t.contains("20.00")),
+            "{drawn:?}"
+        );
+        assert_eq!(app.engine.revision(), revision);
+        let b = app.doc().find_shape(id).expect("shape").bounds();
+        assert!(
+            (b.y0 - 10.0).abs() < 0.01 && (b.y1 - 30.0).abs() < 0.01,
+            "{b:?}"
         );
     }
 }
