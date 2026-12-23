@@ -274,7 +274,7 @@ fn start_buttons(app: &mut App, ui: &mut Ui) {
         ui,
         icons::Action::Open,
         tr("welcome.open_document"),
-        "Ctrl+O".into(),
+        crate::shortcuts::shown("Ctrl+O".into()),
     ) {
         app.open_dialog();
         if app.file.is_some() || app.doc().all_layers().any(|l| !l.shapes.is_empty()) {

@@ -14650,3 +14650,7 @@ options.extract_frees_frame = "Ekstrak Isi mengembalikan bentuk biasa"
 options.extract_frees_frame_tip = "Objek > Klip ke Bingkai > Ekstrak Isi: isi keluar dan bingkai kembali menjadi objek biasa asalnya. Mati, bingkai tetap bingkai kosong yang siap diisi."
 dialog.embed_profile = "Sematkan profil warna"
 dialog.embed_profile_desc = "Berkas membawa profil warna dari warna-warnanya, agar program lain menampilkan dan mencetaknya sesuai maksud: profil RGB yang dipilih di Manajemen Warna, jika tidak sRGB (PDF CMYK: profil CMYK). Mati, berkas tidak membawa profil, seperti sebelumnya."
+
+file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
+dialog.cdr_rect_curve = "Versi 15 hingga 20 mengubah persegi panjang menjadi kurva."
+dialog.psd_raster_layers = "Lapisan PSD dirasterisasi. Simpan berkas asli untuk menyunting teks dan bentuk."

@@ -14645,3 +14645,7 @@ options.extract_frees_frame = "Lấy nội dung ra trả lại hình thường"
 options.extract_frees_frame_tip = "Đối tượng > Cắt vào khung > Lấy nội dung ra: nội dung được lấy ra và khung trở lại thành đối tượng thường đã tạo ra nó. Khi tắt, khung vẫn là khung trống sẵn cho nội dung mới."
 dialog.embed_profile = "Nhúng hồ sơ màu"
 dialog.embed_profile_desc = "Tệp mang hồ sơ màu của các màu trong nó, để chương trình khác hiển thị và in đúng ý: hồ sơ RGB đã chọn trong Quản lý màu, nếu không thì sRGB (PDF CMYK: hồ sơ CMYK). Khi tắt, tệp không mang hồ sơ nào, như trước."
+
+file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
+dialog.cdr_rect_curve = "Phiên bản 15 đến 20 chuyển hình chữ nhật thành đường cong."
+dialog.psd_raster_layers = "Các lớp PSD được chuyển thành ảnh điểm. Giữ bản gốc để sửa văn bản và hình dạng."

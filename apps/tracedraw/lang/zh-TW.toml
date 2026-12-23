@@ -14650,3 +14650,7 @@ options.extract_frees_frame = "擷取內容後恢復為普通形狀"
 options.extract_frees_frame_tip = "物件 > 裁剪到框架 > 擷取內容：內容取出，框架恢復為製作它的普通物件。關閉時，框架仍是裁剪框架，空著等待新內容。"
 dialog.embed_profile = "嵌入色彩設定檔"
 dialog.embed_profile_desc = "檔案帶上其色彩所用的色彩設定檔，使其他程式按原意顯示和列印：色彩管理中選擇的 RGB 設定檔，否則為 sRGB（CMYK PDF 為 CMYK 設定檔）。關閉時檔案不帶設定檔，與以前相同。"
+
+file.fangcun_tdraw = "方寸 Draw (*.tdraw)"
+dialog.cdr_rect_curve = "v15 至 v20 會將矩形轉為曲線。"
+dialog.psd_raster_layers = "PSD 圖層會轉為點陣圖。請保留原稿以便編輯文字和圖形。"

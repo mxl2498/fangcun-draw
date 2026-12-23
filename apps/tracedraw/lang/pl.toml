@@ -14650,3 +14650,7 @@ options.extract_frees_frame = "Wyodrębnij zawartość przywraca zwykły kształ
 options.extract_frees_frame_tip = "Obiekt > Przytnij do ramki > Wyodrębnij zawartość: zawartość wychodzi, a ramka wraca do zwykłego obiektu, z którego powstała. Wyłączone: ramka zostaje pustą ramką na nową zawartość."
 dialog.embed_profile = "Osadź profil kolorów"
 dialog.embed_profile_desc = "Plik zawiera profil kolorów swoich barw, by inne programy pokazywały i drukowały je zgodnie z zamiarem: profil RGB wybrany w Zarządzaniu kolorami, w przeciwnym razie sRGB (PDF w CMYK: profil CMYK). Wyłączone: plik nie zawiera profilu, jak dotąd."
+
+file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
+dialog.cdr_rect_curve = "W wersjach 15–20 prostokąty są zamieniane na krzywe."
+dialog.psd_raster_layers = "Warstwy PSD są rasteryzowane. Zachowaj oryginał do edycji tekstu i kształtów."

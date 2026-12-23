@@ -84,7 +84,7 @@ pub fn document(app: &App) -> Value {
     let doc = app.engine.document();
     json!({
         "title": doc.title,
-        "file": app.file.as_ref().map(|p| p.display().to_string()),
+        "file": app.file.as_ref().or(app.opened_from.as_ref()).map(|p| p.display().to_string()),
         "modified": app.engine.is_dirty(),
         "pages": doc.pages.iter().map(|p| json!({
             "id": p.id.0,

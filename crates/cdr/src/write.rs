@@ -8154,12 +8154,27 @@ impl<'a> Writer<'a> {
             // italic code (0x80) and one of 8 with the bold code (0x1000)
             // and the red fill (#1139). Overrides of the font are written
             // in no version: no file of 7 to 15 shows them.
+            // Before version 12 every encoded byte has a description, including
+            // both bytes of a double-byte character. Choose one code page for
+            // the paragraph before counting the bytes in each styled run.
+            let text: String = runs.iter().map(|sp| sp.text.as_str()).collect();
+            let legacy = if v.unicode() {
+                None
+            } else {
+                let known = self.font_charsets.get(&base.font).copied();
+                let encoded = old_text_bytes(&text, known);
+                if let Some((_, Some(cs))) = encoded.as_ref() {
+                    self.font_charsets.entry(base.font).or_insert(*cs);
+                }
+                Some(encoded)
+            };
+            let mut record_of_letter = Vec::new();
             let by_look = n < 14;
             let last_run = runs.len().saturating_sub(1);
             // (size, fill, style flags, letters) of each record, and each
             // run's record.
             let mut records: Vec<(i32, u32, u32, usize)> = Vec::new();
-            let mut record_of_run: Vec<usize> = Vec::with_capacity(runs.len());
+
             if by_look {
                 records.push((base.size, base.fill, base.flags, 1));
             }
@@ -8182,9 +8197,16 @@ impl<'a> Writer<'a> {
                     }
                 };
                 if let Some(r) = records.get_mut(index) {
-                    r.3 += sp.text.encode_utf16().count() + end;
+                    let len = match &legacy {
+                        None => sp.text.encode_utf16().count(),
+                        Some(Some((bytes, _))) if runs.len() == 1 => bytes.len(),
+                        Some(Some((_, Some(cs)))) => charset_bytes(&sp.text, *cs)
+                            .map_or_else(|| sp.text.chars().count(), |b| b.len()),
+                        Some(_) => sp.text.chars().count(),
+                    };
+                    r.3 += len + end;
+                    record_of_letter.extend(std::iter::repeat_n(index as u8, len));
                 }
-                record_of_run.push(index);
             }
             t.u32(records.len() as u32);
             for (size, fill_id, style, letters) in &records {
@@ -8223,18 +8245,21 @@ impl<'a> Writer<'a> {
             }
             // The letters, each description numbering its record times 2
             // in its third byte (4 bytes before 12, 8 from 12).
-            let mut text = String::new();
-            let mut record_of_letter: Vec<u8> = Vec::new();
-            for (ri, sp) in runs.iter().enumerate() {
-                text.push_str(&sp.text);
-                let number = record_of_run.get(ri).copied().unwrap_or(0).min(127) as u8;
-                record_of_letter
-                    .extend(std::iter::repeat_n(number, sp.text.encode_utf16().count()));
-            }
-            // A letter is a UTF-16 unit: a letter beyond U+FFFF (an emoji,
-            // a mathematical letter) is two, a surrogate pair.
-            let chars = text.encode_utf16().count();
-            if v.unicode() {
+            let chars = record_of_letter.len();
+            if let Some(encoded) = legacy {
+                t.u32(chars as u32);
+                for number in &record_of_letter {
+                    t.u8(0).u8(0).u8(number << 1).u8(0);
+                }
+                let bytes = match encoded {
+                    Some((bytes, _)) => bytes,
+                    None => text
+                        .chars()
+                        .map(|c| if c.is_ascii() { c as u8 } else { b'?' })
+                        .collect(),
+                };
+                t.bytes(&bytes);
+            } else {
                 // From version 12 a letter of U+0000 to U+00FF is one byte
                 // (its code point) unless bit 0 of the first byte of its
                 // 8-byte record marks it as a UTF-16 unit in two bytes.
@@ -8264,28 +8289,6 @@ impl<'a> Writer<'a> {
                 }
                 t.u32(chars as u32).bytes(&descriptions.done());
                 t.u32(bytes.len() as u32).bytes(&bytes);
-            } else {
-                // Before 12: 4-byte descriptions (the saves of versions 7
-                // to 11 number the letters so; zeros were written until
-                // 2026-10-29) and one byte per letter in Windows-1252.
-                t.u32(chars as u32);
-                for number in &record_of_letter {
-                    t.u8(0).u8(0).u8(number << 1).u8(0);
-                }
-                let known = self.font_charsets.get(&base.font).copied();
-                let bytes = match old_text_bytes(&text, known) {
-                    Some((bytes, cs)) => {
-                        if let (None, Some(cs)) = (known, cs) {
-                            self.font_charsets.insert(base.font, cs);
-                        }
-                        bytes
-                    }
-                    None => text
-                        .chars()
-                        .map(|c| if c.is_ascii() { c as u8 } else { b'?' })
-                        .collect(),
-                };
-                t.bytes(&bytes);
             }
             t.u8(0); // no per-letter path data
         }

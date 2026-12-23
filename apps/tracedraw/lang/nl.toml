@@ -14650,3 +14650,7 @@ options.extract_frees_frame = "Inhoud uitnemen geeft de gewone vorm terug"
 options.extract_frees_frame_tip = "Object > Knippen in kader > Inhoud uitnemen: de inhoud komt eruit en het kader wordt weer het gewone object waaruit het gemaakt is. Uit blijft het kader een leeg kader voor nieuwe inhoud."
 dialog.embed_profile = "Kleurprofiel insluiten"
 dialog.embed_profile_desc = "Het bestand draagt het kleurprofiel van zijn kleuren, zodat andere programma's ze tonen en afdrukken zoals bedoeld: het RGB-profiel gekozen in Kleurbeheer, anders sRGB (een CMYK-pdf: het CMYK-profiel). Uit draagt het bestand er geen, zoals voorheen."
+
+file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
+dialog.cdr_rect_curve = "Versies 15 tot 20 zetten rechthoeken om in krommen."
+dialog.psd_raster_layers = "PSD-lagen worden gerasterd. Bewaar het origineel om tekst en vormen te bewerken."

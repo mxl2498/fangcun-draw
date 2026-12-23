@@ -523,7 +523,9 @@ fn gather(app: &mut App, ctx: &egui::Context) -> Vec<Found> {
         let key = f.key.clone();
         en(f, &key)
     }));
-    for tab in crate::app::DockerTab::ALL {
+    let assistant = crate::ui::assistant_docker::listed(app)
+        .then_some(crate::app::DockerTab::Assistant);
+    for tab in crate::app::DockerTab::ALL.into_iter().chain(assistant) {
         let f = Found::panel(tab);
         let key = f.key.clone();
         found.push(en(f, &key));
@@ -1149,9 +1151,11 @@ mod tests {
     /// frame, and Esc closes the box.
     #[test]
     fn the_box_lists_menu_commands_and_runs_the_one_chosen() {
-        crate::i18n::set_language("en");
         let ctx = crate::theme::ui_context();
         let mut app = App::headless();
+        // Startup applies the system locale. Choose the language for these
+        // English search queries after the application has loaded settings.
+        crate::i18n::set_language("en");
         app.show_welcome = false;
         let frame = |app: &mut App, events: Vec<egui::Event>| {
             let input = egui::RawInput {
@@ -1186,6 +1190,7 @@ mod tests {
         frame(&mut app, Vec::new());
         assert!(app.command_search.open, "Ctrl+Shift+P opens the box");
         let st = &app.command_search;
+        assert!(st.entries.iter().any(|f| f.target == Target::Panel(crate::app::DockerTab::Assistant)));
         assert!(st.entries.len() > 100, "{}", st.entries.len());
         assert!(st.entries.iter().all(|f| f.key != MENU_KEY));
         let dup = st
@@ -1195,7 +1200,8 @@ mod tests {
             .expect("Edit > Duplicate");
         assert_eq!(dup.name, "Duplicate");
         assert_eq!(dup.place, "Edit");
-        assert_eq!(dup.shortcut, "Ctrl+D");
+        let duplicate_key = if crate::shortcuts::mac_keys() { "Cmd+D" } else { "Ctrl+D" };
+        assert_eq!(dup.shortcut, duplicate_key);
         assert_eq!(
             ranked(&st.entries, "duplicate")
                 .first()

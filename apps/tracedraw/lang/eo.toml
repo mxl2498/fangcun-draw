@@ -14643,3 +14643,7 @@ options.extract_frees_frame = "Eltiri enhavon redonas la simplan formon"
 options.extract_frees_frame_tip = "Objekto > Tondi en kadron > Eltiri enhavon: la enhavo eliras kaj la kadro reiĝas la simpla objekto, el kiu ĝi estis farita. Malŝaltite, la kadro restas malplena tondkadro por nova enhavo."
 dialog.embed_profile = "Enmeti kolorprofilon"
 dialog.embed_profile_desc = "La dosiero portas la kolorprofilon de siaj koloroj, por ke aliaj programoj montru kaj presu ilin kiel celite: la RGB-profilon elektitan en Kolormastrumado, alie sRGB (CMYK-PDF: la CMYK-profilon). Malŝaltite, la dosiero portas neniun, kiel antaŭe."
+
+file.fangcun_tdraw = "Fangcun Draw (*.tdraw)"
+dialog.cdr_rect_curve = "En versioj 15 ĝis 20 ortanguloj iĝas kurboj."
+dialog.psd_raster_layers = "PSD-tavoloj iĝas rastrumaj. Konservu la originalon por redakti tekston kaj formojn."

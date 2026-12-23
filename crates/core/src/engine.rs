@@ -27,6 +27,8 @@ struct HistoryEntry {
     /// The drawing on the other side of the step: before it on the undo
     /// stack, after it on the redo stack.
     other: Arc<Document>,
+    /// Revision of the snapshot, for recognizing the save point after a swap.
+    other_revision: u64,
     /// About how much memory `other` holds of its own (see
     /// [`snapshot_bytes`]), for the history's memory limit.
     bytes: usize,
@@ -430,6 +432,7 @@ impl Engine {
             label,
             id,
             other: before,
+            other_revision: self.revision,
             bytes,
         });
         self.finish_step();
@@ -487,6 +490,7 @@ impl Engine {
             label,
             id,
             other: before,
+            other_revision: self.revision,
             bytes,
         });
         self.finish_step();
@@ -587,10 +591,10 @@ impl Engine {
         if !self.at_recorded_step() || self.last_step_id() != Some(id) {
             return false;
         }
-        let Some(e) = self.undo.pop() else {
+        let Some(mut e) = self.undo.pop() else {
             return false;
         };
-        let _ = self.swap_in(e.other);
+        self.swap_entry(&mut e);
         self.undone_bytes = None;
         self.step_revision = u64::MAX;
         true
@@ -696,18 +700,12 @@ impl Engine {
         self.doc_mut().ids_mut().shape()
     }
 
-    /// Put `snapshot` in place of the drawing, keeping the id counters, the
-    /// time tracker and the saved view (they never rewind); the drawing it replaced is
-    /// returned, for the other stack.
-    fn swap_in(&mut self, snapshot: Arc<Document>) -> Arc<Document> {
-        let mut slot = snapshot;
-        self.swap_slot(&mut slot);
-        slot
-    }
-
-    /// [`Self::swap_in`] with the copy in `slot`, which then holds the
-    /// drawing it replaced.
-    fn swap_slot(&mut self, slot: &mut Arc<Document>) {
+    /// Swap the drawing with a history entry. Keep the cache revision monotonic
+    /// even when the drawing returns to the saved state.
+    fn swap_entry(&mut self, entry: &mut HistoryEntry) {
+        let restore_saved = entry.other_revision == self.saved_revision;
+        entry.other_revision = self.revision;
+        let slot = &mut entry.other;
         self.selection_result = None;
         let ids = self.ids_ahead.take().unwrap_or_else(|| self.doc.ids().clone());
         let tracker = self.doc.time_tracker.clone();
@@ -741,11 +739,16 @@ impl Engine {
         }
         self.single_shape_run = None;
         self.revision += 1;
+        if restore_saved {
+            self.mark_saved();
+        }
     }
 
     /// Mark the drawing changed without an undo step (an edit of state kept
     /// outside the history, which should still be saved).
     pub fn mark_changed(&mut self) {
+        // Undo cannot reverse a change outside history.
+        self.mark_unsaved();
         self.single_shape_run = None;
         self.selection_result = None;
         self.revision += 1;
@@ -753,7 +756,7 @@ impl Engine {
 
     pub fn undo(&mut self) -> Result<&'static str> {
         let mut e = self.undo.pop().ok_or(Error::NothingToUndo)?;
-        self.swap_slot(&mut e.other);
+        self.swap_entry(&mut e);
         self.undone_bytes = Some(e.bytes);
         let label = e.label;
         self.redo.push(e);
@@ -772,7 +775,7 @@ impl Engine {
                 e
             }
         };
-        self.swap_slot(&mut e.other);
+        self.swap_entry(&mut e);
         let label = e.label;
         self.undo.push(e);
         Ok(label)
@@ -827,11 +830,9 @@ impl Engine {
             let Some(mut e) = self.undo.pop() else {
                 break;
             };
+            self.swap_entry(&mut e);
             if m.redone.contains(&e.id) {
-                self.swap_slot(&mut e.other);
                 m.redo.push(e);
-            } else {
-                self.swap_in(e.other);
             }
         }
         self.redo = m.redo;
@@ -1528,6 +1529,31 @@ mod tests {
             uid
         );
         assert!(serde_json::from_str::<crate::document::Uid>("\"zz\"").is_err());
+    }
+
+    #[test]
+    fn history_recognizes_the_saved_snapshot_without_reusing_revisions() {
+        let mut e = Engine::default();
+        let edit = |name: &str| Command::SetTitle { title: name.into() };
+        e.run(&edit("saved")).unwrap();
+        e.mark_saved();
+        let rev = e.revision();
+        e.run_batch("change", &[edit("other")]).unwrap();
+        e.undo().unwrap();
+        assert!(!e.is_dirty());
+        assert!(e.revision() > rev);
+        e.undo().unwrap();
+        assert!(e.is_dirty());
+        e.redo().unwrap();
+        assert!(!e.is_dirty());
+        e.redo().unwrap();
+        assert!(e.is_dirty());
+        e.mark_changed();
+        e.undo().unwrap();
+        assert!(e.is_dirty());
+        e.run(&edit("branch")).unwrap();
+        e.undo().unwrap();
+        assert!(e.is_dirty());
     }
 
     #[test]

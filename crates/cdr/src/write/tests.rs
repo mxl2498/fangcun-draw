@@ -12447,6 +12447,8 @@ fn old_versions_keep_thai_and_cyrillic_text_in_their_fonts_code_page() {
         ("Привет мир", "Arial"),
         ("plain", "Tahoma"),
         ("café", "Verdana"),
+        ("方寸广告 1000×300 mm", "SimSun"),
+        ("广告设计招牌制作", "SimSun"),
     ];
     let shapes = texts
         .iter()

@@ -153,10 +153,7 @@ pub fn call_tool(app: &mut App, name: &str, args: &Value) -> Result<String, Stri
             if !path.exists() {
                 return Err(format!("no such file: {}", path.display()));
             }
-            app.open_path(path);
-            if app.status.contains("failed") || app.status.contains("error") {
-                return Err(app.status.clone());
-            }
+            app.open_for_mcp(path)?;
             Ok(describe(app).to_string())
         }
         "new_document" => {
@@ -508,6 +505,19 @@ mod tests {
         );
         assert_eq!(r["result"]["isError"], true, "nothing selected: {r}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn failed_open_does_not_report_the_previous_document_as_success() {
+        let mut app = App::headless();
+        let before = app.engine.instance();
+        let path = std::env::temp_dir().join(format!("invalid-mcp-{}.cdr", std::process::id()));
+        std::fs::write(&path, b"not a drawing").unwrap();
+        let result = call_tool(&mut app, "open", &json!({"path": path}));
+        std::fs::remove_file(&path).unwrap();
+        assert!(result.is_err());
+        assert_eq!(app.engine.instance(), before);
+        assert!(app.opening.is_none());
     }
 
     #[test]
