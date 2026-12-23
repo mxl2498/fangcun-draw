@@ -1,8 +1,85 @@
-> [!IMPORTANT]
-> **方寸 Draw（Fangcun Draw）** 是 [TraceDraw](https://github.com/tracedraw/tracedraw) 的一个 fork
-> （基线提交 `9795a6812705190a909c7eddc38ef402b6cb8165`，MIT OR Apache-2.0）：在上游原生 Rust/egui 桌面矢量编辑器之上，
-> 使用方寸品牌并新增可关闭的原生「方寸助手」面板。产品方向、开发规格、任务表与参与方式见 [`docs/fangcun/README.md`](docs/fangcun/README.md)。
-> 本仓库与上游各自独立维护；下方为上游原文档。
+<p align="center">
+  <img src="assets/icon/tracedraw-256.png" alt="方寸 Draw" width="120">
+</p>
+
+<h1 align="center">方寸 Draw · FANGCUN</h1>
+
+<p align="center">
+  <b>方寸之间，创意无限。</b><br>
+  面向广告图文行业的原生 AI 设计软件：在开源矢量编辑器
+  <a href="https://github.com/tracedraw/tracedraw">TraceDraw</a> 之上，
+  用方寸品牌与可关闭的原生「方寸助手」面板，把选区、精确修改、预览与撤销做成一条可靠的工作流。
+</p>
+
+<p align="center">
+  <img src="docs/fangcun/reports/img/assistant-panel.png" alt="方寸助手面板" width="820">
+</p>
+
+## 现在做到哪了（2026-12）
+
+| 项目 | 状态 |
+|---|---|
+| 品牌 | 名称、图标、口号、四套主题配色与 20 余个语言包已全部换成方寸 |
+| 方寸助手面板（A04） | 可停靠、关闭、恢复；选项里可整体关闭；显示上下文与所选对象清单 |
+| 选区快照（A05） | 切页、切文档、撤销、选区变化时自动失效，并说明失效原因 |
+| 命令映射表（A03） | 移动、字号、填充、撤销、导出五条链路已对接宿主命令 |
+| 旧插件诊断（A02） | 7 类失败记录，其中 6 类为真机实测 |
+| 基线（A01） | 锁定上游 `9795a681`，构建 0 error，未修改测试结果如实记录 |
+| 总体进度 | 130 项任务完成 5 项；首版 0.1 共 60 项 |
+
+## 路线图（13 个阶段 / 130 项）
+
+| 里程碑 | 阶段 | 内容 |
+|---|---|---|
+| 0.1 技术预览 | A、B | 原生接入与可回退编辑；从指令到可交付校样 |
+| 0.1 首版 | Q、U、R、P | 快速开始与生图；新手与专业共用画布；高清放大；位图联动与生产出稿 |
+| 0.2 首版增强 | C、D、V | 精确排版；中文文字与品牌样式；文件可靠性 |
+| 0.3 生产增强 | E、F | 印前检查与副本输出；批量制作与节省材料 |
+| 0.4 智能辅助 | G | 多方案与自动复查 |
+| 0.5 双端验证 | H | 位图端深度集成 |
+
+每个阶段 10 项任务，按依赖推进。
+
+## 如何参与
+
+```sh
+git clone https://github.com/mxl2498/fangcun-draw.git
+cd fangcun-draw
+cargo build -p tracedraw          # 构建桌面端
+cargo test --workspace           # 全量测试
+cargo run --release -p tracedraw # 运行
+```
+
+- 任务表：[`docs/fangcun/DesignTasks-v1.1.csv`](docs/fangcun/DesignTasks-v1.1.csv)（130 项，含依赖、完成标准、状态与证据）
+- 开发规格：[`docs/fangcun/DesignSuite-v1.1.md`](docs/fangcun/DesignSuite-v1.1.md)
+- 路线图与阻塞项：[`docs/fangcun/ROADMAP.md`](docs/fangcun/ROADMAP.md)
+- 当前进度与交接：[`HANDOFF.md`](HANDOFF.md)
+- 上游贡献约定：[`AGENTS.md`](AGENTS.md)（命令化修改、测试把关、毫米单位、英文代码与注释）
+- 提交信息用英文并带 `Signed-off-by:`（DCO）；新增用户可见功能请同步更新 `docs/features.md`
+- 认领任务、讨论方案请开 Issue；每完成一项请更新任务表状态与证据路径
+
+## 与上游的关系
+
+本仓库是 [TraceDraw](https://github.com/tracedraw/tracedraw) 的 fork（基线提交 `9795a6812705190a909c7eddc38ef402b6cb8165`）。
+上游的文档、许可与归属声明保持原样，本仓库与上游各自独立维护。
+
+本仓库以单个初始提交发布，未包含上游的提交历史。上游远端已配置为 `upstream`，合并上游更新时使用：
+
+```sh
+git fetch upstream
+git merge --allow-unrelated-histories upstream/main
+```
+
+## 许可
+
+MIT OR Apache-2.0（见 [`LICENSE-MIT`](LICENSE-MIT)、[`LICENSE-APACHE`](LICENSE-APACHE)、[`ATTRIBUTION.md`](ATTRIBUTION.md)）。
+
+> 品牌名称与图标为概念稿，尚未完成商标检索与矢量规范制作。
+
+---
+
+<details>
+<summary>上游 TraceDraw 原文档（点击展开）</summary>
 
 > [!WARNING]
 > **Holiday break:** from **December 21, 2026** until **early January 2027** (around January 4), new releases and replies to issues and pull requests may be slower than usual. Thanks for your patience, and happy holidays!
@@ -600,3 +677,5 @@ product names belong to their owners; file format names such as
 are used only to describe the files TraceDraw reads and writes. The
 software is provided "as is", without warranty of any kind, as the
 licenses state.</sub>
+
+</details>
