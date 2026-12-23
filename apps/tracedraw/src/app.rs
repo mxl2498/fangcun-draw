@@ -2468,6 +2468,8 @@ pub struct App {
     pub ai_vectorize: crate::ai_vectorize::VectorizeSession,
     /// The Fangcun Assistant's local exact-move form (A07).
     pub assistant_move: crate::assistant::movement::MoveForm,
+    /// The Fangcun Assistant's isolated preview of a move (A08).
+    pub assistant_preview: Option<crate::assistant::preview::PreviewState>,
     /// AI agents editing the open drawing (MCP), while allowed.
     #[cfg(not(target_arch = "wasm32"))]
     pub mcp_link: Option<crate::mcp_link::Link>,
@@ -4422,6 +4424,7 @@ impl App {
             ai_image: Default::default(),
             ai_vectorize: Default::default(),
             assistant_move: Default::default(),
+            assistant_preview: None,
             #[cfg(not(target_arch = "wasm32"))]
             mcp_link: None,
             find_state: Default::default(),
