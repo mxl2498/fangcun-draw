@@ -12,7 +12,7 @@
 
 use crate::app::App;
 use crate::assistant::guard::{check_app, GuardPolicy};
-use crate::assistant::intention::MAX_FONT_PERCENT;
+use crate::assistant::intent::MAX_FONT_PERCENT;
 use tracedraw_core::document::ShapeKind;
 use tracedraw_core::{Color, Command, Fill};
 
@@ -136,7 +136,7 @@ mod tests {
 
     fn text_size(app: &App, id: tracedraw_core::ShapeId) -> f64 {
         let shape = app.doc().find_shape(id).expect("text");
-        let ShapeKind::Text { spans, .. } = shape.kind else {
+        let ShapeKind::Text { spans, .. } = &shape.kind else {
             panic!("text expected");
         };
         let size = spans.iter().map(|s| s.size_pt).fold(f64::MIN, f64::max);
@@ -176,7 +176,7 @@ mod tests {
         assert_eq!(scale_fonts(&mut app, 0.75), Ok(1));
         assert!(close(text_size(&app, id), 18.0));
         let shape = app.doc().find_shape(id).expect("text");
-        let ShapeKind::Text { spans, origin, .. } = shape.kind else {
+        let ShapeKind::Text { spans, origin, .. } = &shape.kind else {
             panic!("text expected");
         };
         assert_eq!(spans[0].text, "标题");
