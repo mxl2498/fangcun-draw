@@ -1752,6 +1752,11 @@ pub struct Settings {
     /// of Vectorize with AI (#2713).
     #[serde(default)]
     pub ai_vectorize: crate::ai_vectorize::VectorizePrefs,
+    /// Q03: the text planning and image generation connections, each with
+    /// its own base URL, protocol and model name. Keys are kept as
+    /// references (`env:NAME`), never as values.
+    #[serde(default)]
+    pub connections: crate::connections::Connections,
     /// The separate image service older versions saved. Read once and
     /// folded into `ai` (see `migrate_ai`); it stays in the file only
     /// when it holds a remembered key the one service could not take, so
@@ -4080,6 +4085,7 @@ impl Default for Settings {
             ai: Default::default(),
             ai_enabled: false,
             ai_vectorize: Default::default(),
+            connections: Default::default(),
             ai_image: None,
             mcp_window: false,
             check_updates: true,
