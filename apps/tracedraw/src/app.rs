@@ -2473,6 +2473,8 @@ pub struct App {
     /// Plan ids that already succeeded, so a plan commits only once (A10).
     pub assistant_plans: crate::assistant::batch::PlanLedger,
     pub assistant_panel_state: crate::assistant::panel::Panel,
+    /// The last proof copy saved or refused (B09).
+    pub assistant_proof: Option<crate::assistant::proof::ProofOutcome>,
     /// Pending model requests and their cancellation (B07).
     pub assistant_requests: crate::assistant::request::RequestTracker,
     /// AI agents editing the open drawing (MCP), while allowed.
@@ -4432,6 +4434,7 @@ impl App {
             assistant_preview: None,
             assistant_plans: Default::default(),
             assistant_panel_state: Default::default(),
+            assistant_proof: None,
             assistant_requests: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             mcp_link: None,
