@@ -33,6 +33,7 @@ pub mod color_styles_docker;
 pub mod command_search;
 pub mod comments_docker;
 pub mod connector_bar;
+pub mod connections;
 pub mod context;
 pub mod context_menu_branches;
 pub mod context_menu_editor;

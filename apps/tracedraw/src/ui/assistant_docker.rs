@@ -64,6 +64,7 @@ pub fn assistant(app: &mut App, ui: &mut Ui) {
     ui.separator();
     ui.add_space(6.0);
     proof_section(app, ui);
+    crate::ui::connections::section(app, ui);
 }
 
 /// The context bar: the drawing's name, the page, how many objects are
