@@ -5,7 +5,7 @@ fn request_controls(
     ui: &mut Ui,
 ) {
     if let Some(id) = current.or_else(|| requests.pending().last().map(|request| request.id)) {
-        if ui.button(tr("docker.stop")).clicked() {
+        if ui.add(Ib::new("docker.stop")).clicked() {
             requests.cancel(id);
         }
     }
@@ -21,7 +21,7 @@ use super::{
     sequence::{self, SequencePreview},
     snapshot::SelectionSnapshot,
 };
-use crate::{app::App, i18n::tr};
+use crate::{app::App, i18n::tr, ui::btn_icons::Ib};
 use egui::{Key, KeyboardShortcut, Modifiers, Popup, TextEdit, Ui};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
@@ -208,7 +208,7 @@ impl Panel {
         } else if ui
             .add_enabled(
                 !self.text.trim().is_empty() && !app.selection.is_empty(),
-                egui::Button::new(tr("assistant.preview_btn")),
+                Ib::new("assistant.preview_btn"),
             )
             .clicked()
             || (action == Some(Action::Submit) && !popup)
@@ -218,7 +218,13 @@ impl Panel {
         }
         if self.clarify {
             ui.label(tr("assistant.clarify"));
-            if ui.button(tr("assistant.font_choice")).clicked() {
+            if ui
+                .add(Ib::with_text(
+                    "font_gallery.open",
+                    tr("assistant.font_choice"),
+                ))
+                .clicked()
+            {
                 self.text = if self.text.contains("缩小") {
                     "字号减少 ".into()
                 } else {
@@ -228,7 +234,10 @@ impl Panel {
                 self.notice = Some("assistant.percent");
                 response.request_focus();
             }
-            ui.add_enabled(false, egui::Button::new(tr("assistant.object_unavailable")));
+            ui.add_enabled(
+                false,
+                Ib::with_text("toolbar.ft_scale", tr("assistant.object_unavailable")),
+            );
         }
         if let Some(key) = self.notice {
             ui.label(tr(key));
@@ -257,7 +266,10 @@ impl Panel {
             if ui
                 .add_enabled(
                     valid,
-                    egui::Button::new(tr("assistant.preview_apply").replace("{n}", &n.to_string())),
+                    Ib::with_text(
+                        "assistant.preview_apply",
+                        tr("assistant.preview_apply").replace("{n}", &n.to_string()),
+                    ),
                 )
                 .clicked()
             {
@@ -269,7 +281,7 @@ impl Panel {
                         "assistant.check_instruction"
                     });
                 }
-            } else if ui.button(tr("assistant.preview_cancel")).clicked() {
+            } else if ui.add(Ib::new("assistant.preview_cancel")).clicked() {
                 self.preview = None;
                 self.applied = None;
             }
