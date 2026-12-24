@@ -20,6 +20,8 @@ pub const MAX_SHAPES: usize = 5000;
 /// The dialog's state: the file read, which column holds what, the gap.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TableShapes {
+    /// A welcome-page import must never edit the parked drawing.
+    pub from_welcome: bool,
     pub path: Option<PathBuf>,
     pub headers: Vec<String>,
     pub rows: Vec<Vec<String>>,
@@ -372,13 +374,44 @@ pub fn dialog(app: &mut App, ctx: &egui::Context, st: &mut TableShapes, close: &
         }
     });
     if ok {
-        app.insert_table_shapes(&items, st.gap_mm);
+        apply_table(app, st, &items);
     }
+}
+
+fn apply_table(app: &mut App, st: &TableShapes, items: &[Item]) {
+    if items.is_empty() {
+        return;
+    }
+    if st.from_welcome {
+        app.new_document();
+    }
+    app.insert_table_shapes(items, st.gap_mm);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn welcome_import_preserves_the_open_document() {
+        let mut app = App::headless();
+        let mut st = table(&["width", "height"], &[&["90", "54"]]);
+        let items = st.items(app.units);
+        assert_eq!(items.len(), 1);
+        let original = app.active_doc;
+        let count = app.docs.len();
+        apply_table(&mut app, &st, &items);
+        let selection = app.selection.clone();
+        assert!(!selection.is_empty());
+        assert_eq!(app.docs.len(), count);
+        st.from_welcome = true;
+        apply_table(&mut app, &st, &[]);
+        assert_eq!(app.docs.len(), count);
+        apply_table(&mut app, &st, &items);
+        assert_eq!(app.docs.len(), count + 1);
+        app.switch_document(original);
+        assert!(app.doc().find_shape(selection[0]).is_some());
+    }
 
     fn table(headers: &[&str], rows: &[&[&str]]) -> TableShapes {
         let mut t = TableShapes {

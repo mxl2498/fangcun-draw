@@ -2033,6 +2033,7 @@ pub struct App {
     // ----- added with the full menu structure -----
     pub settings: crate::settings::Settings,
     pub welcome_tab: WelcomeTab,
+    pub(crate) quick: crate::quick_start::Start,
     pub fullscreen_preview: bool,
     pub preview_session: Option<crate::ui::preview::PreviewSession>,
     /// File > Print Preview, while it is open.
@@ -4228,6 +4229,7 @@ impl App {
             grid_frequency: false,
             settings: crate::settings::Settings::default(),
             welcome_tab: WelcomeTab::GetStarted,
+            quick: Default::default(),
             fullscreen_preview: false,
             preview_session: None,
             print_preview: None,

@@ -207,10 +207,221 @@ fn big_button(ui: &mut Ui, icon: icons::Action, title: String, subtitle: String)
     resp.clicked()
 }
 
+fn studio_banner(ui: &mut Ui, compact: bool) {
+    use egui::{pos2, vec2, Align2, Color32, FontId, Rect, Stroke};
+    let w = ui.available_width().max(0.0);
+    let (r, _) = ui.allocate_exact_size(
+        vec2(w, if compact { 88. } else { 126. }),
+        egui::Sense::hover(),
+    );
+    let p = ui.painter_at(r);
+    let ink = Color32::from_rgb(25, 30, 78);
+    let blue = Color32::from_rgb(77, 88, 219);
+    let coral = Color32::from_rgb(255, 94, 52);
+    let paper = Color32::from_rgb(255, 244, 217);
+    p.rect_filled(r, 10., ink);
+    let pt = |x: f32, y: f32| r.left_top() + vec2(x, y);
+    let step = if compact { 16. } else { 21. };
+    for i in 0..(w / step) as i32 {
+        let x = i as f32 * step;
+        p.line_segment(
+            [pt(x, 0.), pt(x, r.height())],
+            Stroke::new(1., Color32::from_white_alpha(10)),
+        );
+    }
+    let t = if compact { 16. } else { 28. };
+    p.rect_filled(Rect::from_min_size(pt(t, t), vec2(18., 3.)), 1., coral);
+    p.text(
+        pt(t + 26., t + 1.),
+        Align2::LEFT_CENTER,
+        "FANGCUN   /   DRAW",
+        FontId::monospace(11.),
+        paper,
+    );
+    p.text(
+        pt(t, r.height() * 0.60),
+        Align2::LEFT_CENTER,
+        tr("welcome.quick"),
+        FontId::proportional(if compact { 20. } else { 27. }),
+        paper,
+    );
+    if w < 385. {
+        return;
+    }
+    let x = r.right() - if compact { 109. } else { 181. };
+    let y = r.center().y;
+    let c = pos2(x, y);
+    let s = if compact { 0.72 } else { 1. };
+    for (dx, dy, col) in [(62., -17., blue), (33., 12., coral), (0., 0., paper)] {
+        let card = Rect::from_center_size(c + vec2(dx, dy) * s, vec2(78., 108.) * s);
+        p.rect_filled(
+            card.translate(vec2(3., 4.)),
+            2.,
+            Color32::from_black_alpha(48),
+        );
+        p.rect_filled(card, 2., col);
+    }
+    p.circle_filled(c + vec2(9., -19.) * s, 23. * s, coral);
+    for i in 0..7 {
+        let a = c + vec2(-30., i as f32 * 5.) * s;
+        p.line_segment([a, a + vec2(60., -29.) * s], Stroke::new(3. * s, ink));
+    }
+    p.text(
+        c + vec2(-30., 43.) * s,
+        Align2::LEFT_BOTTOM,
+        "90 × 54",
+        FontId::monospace(10. * s),
+        ink,
+    );
+    let line = Stroke::new(1., paper);
+    for h in [-54., 54.] {
+        p.line_segment([c + vec2(-58., h) * s, c + vec2(-48., h) * s], line);
+    }
+    p.line_segment([c + vec2(-53., -54.) * s, c + vec2(-53., 54.) * s], line);
+}
+
+fn quick_actions(app: &mut App, ui: &mut Ui) {
+    use crate::quick_start::{clear, save, ProductKind as Kind};
+    use crate::ui::btn_icons::Ib;
+    use crate::ui::dialogs::Dialog;
+    let compact = ui.available_width() < 700. || ui.available_height() < 590.;
+    studio_banner(ui, compact);
+    ui.add_space(10.);
+    ui.horizontal_wrapped(|ui| {
+        for (i, k) in [
+            "welcome.brief",
+            "welcome.sheet",
+            "welcome.existing",
+            "welcome.resume",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if ui
+                .add(Ib::new(k).selected(i == 0).min_size(egui::vec2(116., 34.)))
+                .clicked()
+            {
+                match i {
+                    0 => app.quick.editing = true,
+                    1 => {
+                        app.dialog =
+                            Dialog::TableShapes(Box::new(crate::table_shapes::TableShapes {
+                                from_welcome: true,
+                                gap_mm: 5.,
+                                ..Default::default()
+                            }))
+                    }
+                    2 => app.open_dialog(),
+                    _ => app.quick.resume(),
+                }
+            }
+        }
+    });
+    ui.add_space(14.);
+    if !app.quick.editing {
+        return;
+    }
+    let mut open = true;
+    let mut create = false;
+    let q = &mut app.quick;
+    egui::Window::new(tr("welcome.brief"))
+        .id(egui::Id::new("quick_order"))
+        .open(&mut open)
+        .collapsible(false)
+        .default_width(420.)
+        .vscroll(true)
+        .show(ui.ctx(), |ui| {
+            ui.label(tr("welcome.local_note"));
+            ui.add(
+                egui::TextEdit::multiline(&mut q.note)
+                    .desired_rows(2)
+                    .desired_width(f32::INFINITY)
+                    .char_limit(2048),
+            );
+            let before = q.draft.clone();
+            ui.horizontal_wrapped(|ui| {
+                for (kind, key) in [
+                    (Kind::Poster, "welcome.poster"),
+                    (Kind::Card, "welcome.tpl_business_card"),
+                    (Kind::Label, "welcome.label"),
+                    (Kind::Other, "assistant.kind_other"),
+                ] {
+                    ui.selectable_value(&mut q.draft.kind, kind, tr(key));
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label(tr("fxp.width"));
+                ui.add(
+                    egui::DragValue::new(&mut q.draft.width_mm)
+                        .range(0..=100000)
+                        .suffix(" mm"),
+                );
+                ui.label(tr("fxp.height"));
+                ui.add(
+                    egui::DragValue::new(&mut q.draft.height_mm)
+                        .range(0..=100000)
+                        .suffix(" mm"),
+                );
+                ui.label(tr("print.copies"));
+                ui.add(egui::DragValue::new(&mut q.draft.quantity).range(0..=1000000));
+            });
+            if q.draft != before {
+                q.saved = false;
+            }
+            ui.separator();
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add(Ib::with_text("print.sheet_save", tr("dialog.save")))
+                    .clicked()
+                {
+                    q.failed = save(&q.draft).is_err();
+                    q.saved = !q.failed;
+                }
+                if ui
+                    .add(Ib::with_text("shelf.delete_folder", tr("docker.clear")))
+                    .clicked()
+                {
+                    if clear().is_ok() {
+                        *q = Default::default();
+                        q.editing = true;
+                    } else {
+                        q.failed = true;
+                    }
+                }
+                create = ui
+                    .add_enabled(
+                        q.draft.width_mm > 0 && q.draft.height_mm > 0,
+                        Ib::new("welcome.create_order"),
+                    )
+                    .clicked();
+            });
+            if q.failed {
+                ui.colored_label(ui.visuals().error_fg_color, tr("welcome.draft_error"));
+            } else if q.saved {
+                ui.label(tr("paper.group_saved"));
+            }
+        });
+    q.editing = open && !create;
+    if create {
+        let order = app.quick.draft.clone();
+        let mut st = crate::new_document::NewDocState::from_settings(
+            &app.settings.new_document,
+            app.peek_untitled_name(),
+        );
+        st.settings.preset = crate::new_document::CUSTOM.into();
+        let v = &mut st.settings.values;
+        v.width_mm = order.width_mm.into();
+        v.height_mm = order.height_mm.into();
+        v.units = "mm".into();
+        v.page_size = crate::new_document::CUSTOM.into();
+        app.dialog = Dialog::NewDocument(st);
+    }
+}
+
 fn get_started(app: &mut App, ui: &mut Ui) {
-    // On a phone the recent documents go under the buttons and the page
+    // On small screens the recent documents go under the buttons and the page
     // scrolls: side by side they need some 700 points (#1301, #1691).
-    if crate::ui::phone::phone() {
+    if crate::ui::phone::phone() || ui.available_width() < 740.0 || ui.available_height() < 490.0 {
         egui::ScrollArea::vertical()
             .id_salt("welcome_get_started")
             .auto_shrink([false, false])
@@ -219,6 +430,7 @@ fn get_started(app: &mut App, ui: &mut Ui) {
                     ui.add_space(12.0);
                     ui.vertical(|ui| {
                         ui.set_max_width(ui.available_width() - 12.0);
+                        quick_actions(app, ui);
                         start_buttons(app, ui);
                         // A browser keeps no recent documents.
                         if !crate::files::WEB {
@@ -230,6 +442,7 @@ fn get_started(app: &mut App, ui: &mut Ui) {
             });
         return;
     }
+    quick_actions(app, ui);
     ui.horizontal_top(|ui| {
         ui.add_space(WELCOME_SIDE_MARGIN);
         ui.vertical(|ui| {
