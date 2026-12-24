@@ -2472,6 +2472,8 @@ pub struct App {
     pub assistant_preview: Option<crate::assistant::preview::PreviewState>,
     /// Plan ids that already succeeded, so a plan commits only once (A10).
     pub assistant_plans: crate::assistant::batch::PlanLedger,
+    /// Pending model requests and their cancellation (B07).
+    pub assistant_requests: crate::assistant::request::RequestTracker,
     /// AI agents editing the open drawing (MCP), while allowed.
     #[cfg(not(target_arch = "wasm32"))]
     pub mcp_link: Option<crate::mcp_link::Link>,
@@ -4428,6 +4430,7 @@ impl App {
             assistant_move: Default::default(),
             assistant_preview: None,
             assistant_plans: Default::default(),
+            assistant_requests: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             mcp_link: None,
             find_state: Default::default(),

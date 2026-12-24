@@ -347,6 +347,7 @@ impl App {
             .set_max_history(self.settings.undo_levels.max(1));
         self.engine.set_max_history_bytes(crate::app::undo_memory());
         self.selection.clear();
+        self.assistant_requests.cancel_all();
         self.file = file;
         self.opened_from = None;
         self.cdr_lossy_source = None;
@@ -485,6 +486,7 @@ impl App {
         self.park_active();
         self.unpark(i);
         self.active_doc = i;
+        self.assistant_requests.cancel_all();
         // The status bar's message was about the other drawing (#1128).
         self.status.clear();
     }
@@ -595,6 +597,7 @@ impl App {
             return;
         }
         self.end_transient_editing();
+        self.assistant_requests.cancel_all();
         let i = self.active_doc.min(self.docs.len() - 1);
         if let Some(j) = self.twin(i) {
             // The drawing stays, with its other window.

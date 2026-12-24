@@ -22,7 +22,11 @@
 //! gate and a log line without keys or values. `sequence` is the
 //! multi-step instruction preview (B06): a sentence parsed into several
 //! intents, simulated in order on an isolated copy with each step's
-//! difference, then applied as one batch plan.
+//! difference, then applied as one batch plan. `request` is the request and
+//! cancellation tracker (B07): a request is bound to the drawing instance,
+//! session, page and revision it was sent for; stop or a document switch
+//! cancels it, and a late answer that no longer matches is refused without
+//! touching the canvas.
 
 pub mod batch;
 pub mod guard;
@@ -32,6 +36,7 @@ pub mod outbound;
 pub mod preview;
 pub mod protocol;
 pub mod provider;
+pub mod request;
 pub mod sequence;
 pub mod snapshot;
 pub mod style;
