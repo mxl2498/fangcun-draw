@@ -2180,6 +2180,38 @@ mod tests {
         app
     }
 
+    #[test]
+    fn interface_levels_keep_the_selection_zoom_and_last_edit() {
+        let mut app = App::headless();
+        let ctx = Context::default();
+        let id = app
+            .new_shape(ShapeKind::Rect {
+                rect: Rect::new(10.0, 10.0, 60.0, 40.0),
+                radius: 0.0,
+                corners: None,
+            })
+            .expect("rect");
+        app.select(vec![id]);
+        app.view.zoom = 2.5;
+        let edit = app.engine.undo_label().expect("creation").to_owned();
+        for (key, bars) in [
+            ("menu.view.beginner", (false, false)),
+            ("menu.view.standard", (true, false)),
+            ("menu.view.professional", (true, true)),
+            ("menu.view.beginner", (false, false)),
+        ] {
+            let mut ran = false;
+            run_frame(&ctx, |ui| ran = run_command(&mut app, ui.ctx(), key));
+            assert!(ran, "{key}");
+            assert_eq!((app.show_property_bar, app.show_rulers), bars);
+            assert_eq!(app.selection, vec![id]);
+            assert_eq!(app.view.zoom, 2.5);
+            assert_eq!(app.engine.undo_label(), Some(edit.as_str()));
+        }
+        let _ = app.engine.undo();
+        assert!(app.doc().all_layers().all(|l| l.shapes.is_empty()));
+    }
+
     fn menus() -> Vec<(&'static str, fn(&mut App, &mut Ui))> {
         all_menus().to_vec()
     }
@@ -4377,6 +4409,19 @@ fn view_menu(app: &mut App, ui: &mut Ui) {
         }
         if check(ui, "menu.view.baseline_grid", "", app.show_baseline_grid) {
             app.show_baseline_grid = !app.show_baseline_grid;
+        }
+    });
+    sub(ui, "menu.view.interface_level", |ui| {
+        for (key, properties, rulers) in [
+            ("menu.view.beginner", false, false),
+            ("menu.view.standard", true, false),
+            ("menu.view.professional", true, true),
+        ] {
+            let active = app.show_property_bar == properties && app.show_rulers == rulers;
+            if radio(ui, key, "", active) {
+                app.show_property_bar = properties;
+                app.show_rulers = rulers;
+            }
         }
     });
     if check(ui, "menu.view.rulers", "Alt+Shift+R", app.show_rulers) {
