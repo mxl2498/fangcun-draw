@@ -42,6 +42,8 @@
 
 ## 如何参与
 
+**第一次来？请看[新朋友加入指南](docs/fangcun/JOIN.md)。** 不会写代码也能参加。复制指南里的指令，让 AI 帮你选任务、反馈问题或提交改动。
+
 ```sh
 git clone https://github.com/mxl2498/fangcun-draw.git
 cd fangcun-draw
