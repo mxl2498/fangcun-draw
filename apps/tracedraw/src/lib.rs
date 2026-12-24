@@ -100,6 +100,7 @@ mod envelope_shapes;
 mod export;
 mod export_assets;
 mod icc_embed;
+mod quick_start;
 mod quick_export;
 mod extrude_tool;
 mod eyedropper;

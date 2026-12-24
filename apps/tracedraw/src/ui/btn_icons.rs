@@ -167,6 +167,10 @@ pub fn source(key: &str) -> Option<Src> {
 
 fn exact(key: &str) -> Option<Src> {
     Some(match key {
+        "welcome.brief" | "welcome.create_order" => Src::Action(Action::New),
+        "welcome.sheet" => Src::Action(Action::Import),
+        "welcome.existing" => Src::Action(Action::Open),
+        "welcome.resume" => Src::Action(Action::Undo),
         "sprayer.replace" => Src::B(B::Swap),
         "menu.tools.replace_color" => Src::B(B::Swap),
         "menu.tools.convert_colors" => Src::B(B::Palette),
