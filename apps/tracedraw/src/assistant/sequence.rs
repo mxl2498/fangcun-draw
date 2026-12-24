@@ -209,6 +209,7 @@ pub fn build(app: &App, intents: &[Intent]) -> Result<SequencePreview, SequenceE
         if let Err(error) = batch::validate_steps(std::slice::from_ref(step)) {
             return Err(match error {
                 BatchError::TooManySteps => SequenceError::TooManySteps,
+                BatchError::TooManyTargets => SequenceError::TooManyTargets,
                 _ => SequenceError::StepFailed(index),
             });
         }
