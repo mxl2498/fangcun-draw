@@ -84,13 +84,21 @@ fn instruction_section(app: &mut App, ui: &mut Ui) {
     );
     let box_id = egui::Id::new("assistant_instruction_box");
 
-    let composing = ui.input(|input| app.assistant_panel.ime.observe(&input.events));
+    let has_focus_now = ui.memory(|memory| memory.has_focus(box_id));
+    let composing = if has_focus_now {
+        ui.input(|input| app.assistant_panel.ime.observe(&input.events))
+    } else {
+        app.assistant_panel.ime.reset();
+        false
+    };
     let overlay_open = app
         .assistant_panel
         .clarification
         .as_ref()
         .is_some_and(|clarification| clarification.overlay_open);
-    let request_pending = !app.assistant_requests.pending().is_empty();
+    // Bind both stop controls to the same id before handling this frame.
+    let current_request = panel_input::current_request(app);
+    let request_pending = current_request.is_some();
     let preview_open = app.assistant_sequence.is_some() || app.assistant_preview.is_some();
     let context = BoxContext {
         composing,
@@ -100,7 +108,6 @@ fn instruction_section(app: &mut App, ui: &mut Ui) {
     };
     // Esc makes egui surrender the focus before the widgets run, so the
     // box remembers that it had the keyboard in the previous frame.
-    let has_focus_now = ui.memory(|memory| memory.has_focus(box_id));
     let action = if has_focus_now || app.assistant_panel.was_focused {
         panel_input::take_box_action(ui, context, has_focus_now)
     } else {
@@ -121,9 +128,10 @@ fn instruction_section(app: &mut App, ui: &mut Ui) {
     app.assistant_panel.was_focused = has_focus;
     let anchor = egui::pos2(response.rect.left(), response.rect.bottom() + 4.0);
 
+    let mut stop_clicked = false;
     let mut submit_clicked = false;
     let mut cancel_clicked = false;
-    let can_submit = !app.assistant_panel.input.trim().is_empty();
+    let can_submit = !composing && !app.assistant_panel.input.trim().is_empty();
     let submit_key = "assistant.input_submit";
     let cancel_key = "assistant.preview_cancel";
     ui.horizontal_wrapped(|ui| {
@@ -135,6 +143,11 @@ fn instruction_section(app: &mut App, ui: &mut Ui) {
             .clicked()
         {
             submit_clicked = true;
+        }
+        if request_pending {
+            stop_clicked = ui
+                .add(crate::ui::btn_icons::Ib::new("docker.stop"))
+                .clicked();
         }
         if preview_open || app.assistant_panel.clarification.is_some() {
             if ui
@@ -172,6 +185,13 @@ fn instruction_section(app: &mut App, ui: &mut Ui) {
         }
     }
 
+    if stop_clicked || action == BoxAction::CancelRequest {
+        if current_request.is_some_and(|id| app.assistant_requests.cancel(id)) {
+            app.assistant_panel.notice = Some(panel_input::Notice::Cancelled);
+            panel_input::restore_canvas_focus(ui.ctx(), box_id);
+        }
+        return;
+    }
     match action {
         BoxAction::CloseOverlay => {
             if let Some(clarification) = app.assistant_panel.clarification.as_mut() {
@@ -181,11 +201,6 @@ fn instruction_section(app: &mut App, ui: &mut Ui) {
             // the next Esc can cancel the pending request.
             ui.memory_mut(|memory| memory.request_focus(box_id));
             app.assistant_panel.was_focused = true;
-        }
-        BoxAction::CancelRequest => {
-            app.assistant_requests.cancel_all();
-            app.assistant_panel.notice = Some(panel_input::Notice::Cancelled);
-            panel_input::restore_canvas_focus(ui.ctx(), box_id);
         }
         BoxAction::CancelPreview => {
             panel_input::cancel_pending(app);
@@ -1342,7 +1357,7 @@ mod render_tests {
         assert!(app.assistant_sequence.is_none());
         assert!(app.assistant_panel.notice.is_none());
 
-        // The candidate is committed, then Enter submits.
+        // A candidate and its Enter in one frame only commit the text.
         let _ctx = panel_frame(
             &mut app,
             320.0,
@@ -1350,6 +1365,13 @@ mod render_tests {
                 egui::Event::Ime(egui::ImeEvent::Commit("上移 3 毫米".into())),
                 key_event(egui::Key::Enter, egui::Modifiers::NONE),
             ],
+        );
+        assert!(app.assistant_sequence.is_none());
+        assert_eq!(app.assistant_panel.input, "上移 3 毫米");
+        let _ctx = panel_frame(
+            &mut app,
+            320.0,
+            vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)],
         );
         assert!(app.assistant_sequence.is_some(), "Enter submitted");
         assert_eq!(app.assistant_panel.input, "");
@@ -1377,7 +1399,9 @@ mod render_tests {
         );
         let plan = PlanContext::take(&app, "s8");
         let instance = app.engine.instance();
+        let earlier = app.assistant_requests.begin(&plan, instance);
         let request = app.assistant_requests.begin(&plan, instance);
+        assert!(texts(&mut app, 320.0).contains(&tr("docker.stop")));
         assert!(app.assistant_requests.is_pending(request));
 
         // First Esc: the overlay closes, the clarification and the
@@ -1403,6 +1427,11 @@ mod render_tests {
             vec![key_event(egui::Key::Escape, egui::Modifiers::NONE)],
         );
         assert!(!app.assistant_requests.is_pending(request));
+        assert!(app.assistant_requests.is_pending(earlier));
+        assert_eq!(
+            app.assistant_requests.accept(request, &plan, instance),
+            Err(crate::assistant::request::RejectReason::Cancelled)
+        );
         assert!(!ctx.egui_wants_keyboard_input(), "back to the drawing");
     }
 }

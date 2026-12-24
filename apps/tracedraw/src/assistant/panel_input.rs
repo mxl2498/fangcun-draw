@@ -92,48 +92,46 @@ pub fn box_action(key: Key, modifiers: Modifiers, ctx: BoxContext) -> BoxAction 
 /// the text field does not also insert it. `None` leaves the events for
 /// the field: typing, Shift+Enter newlines and IME candidate keys.
 pub fn take_box_action(ui: &mut egui::Ui, ctx: BoxContext, has_focus: bool) -> BoxAction {
-    let mut action = BoxAction::None;
     ui.input_mut(|input| {
-        let mut found = None;
-        for (index, event) in input.events.iter().enumerate() {
-            if let Event::Key {
+        // Some backends deliver the candidate commit before Enter, others
+        // after it. Keep IME events for TextEdit but never submit that frame.
+        #[allow(deprecated)]
+        let ime_frame = ctx.composing
+            || input.events.iter().any(|event| {
+                matches!(
+                    event,
+                    Event::Ime(ImeEvent::Commit(_) | ImeEvent::Preedit { .. } | ImeEvent::Disabled)
+                )
+            });
+        let mut action = BoxAction::None;
+        input.events.retain(|event| {
+            let Event::Key {
                 key,
                 pressed: true,
+                repeat,
                 modifiers,
                 ..
             } = event
-            {
-                let candidate = box_action(*key, *modifiers, ctx);
-                // A composing Enter belongs to the input method: swallow
-                // it so the text field does not add a newline, but do
-                // not submit either.
-                if ctx.composing && *key == Key::Enter {
-                    found = Some((index, BoxAction::None));
-                    break;
-                }
-                // Shift+Enter (Newline) stays with the text field.
-                let consumes = matches!(
-                    candidate,
-                    BoxAction::Submit
-                        | BoxAction::CloseOverlay
-                        | BoxAction::CancelRequest
-                        | BoxAction::CancelPreview
-                );
-                // Esc makes egui drop the focus before the widgets run, so
-                // Esc actions may run on the previous frame's focus; Enter
-                // only submits while the box really has the keyboard.
-                if consumes && (has_focus || candidate != BoxAction::Submit) {
-                    found = Some((index, candidate));
-                    break;
-                }
+            else {
+                return true;
+            };
+            if !has_focus && (*key == Key::Enter || ime_frame) {
+                return true;
             }
-        }
-        if let Some((index, candidate)) = found {
-            input.events.remove(index);
-            action = candidate;
-        }
-    });
-    action
+            if ime_frame && matches!(key, Key::Enter | Key::Escape) {
+                return false;
+            }
+            let candidate = box_action(*key, *modifiers, ctx);
+            if matches!(candidate, BoxAction::None | BoxAction::Newline) {
+                return true;
+            }
+            if !repeat && action == BoxAction::None {
+                action = candidate;
+            }
+            false
+        });
+        action
+    })
 }
 
 /// Tracks whether an input method is composing in the instruction box.
@@ -165,7 +163,8 @@ impl ImeTracker {
                         self.composing = !text.is_empty();
                         self.preedit = text.clone();
                     }
-                    ImeEvent::Commit(_) => {
+                    #[allow(deprecated)]
+                    ImeEvent::Commit(_) | ImeEvent::Disabled => {
                         self.composing = false;
                         self.preedit.clear();
                     }
@@ -306,6 +305,8 @@ pub fn choose(app: &mut App, choice: ClarifyChoice) -> ClarifyOutcome {
                     app.assistant_sequence = Some(preview);
                     app.assistant_panel.last_batch = Some(LastBatch {
                         instance: app.engine.instance(),
+                        revision: app.engine.revision(),
+                        page: app.page,
                         ids,
                         intents: vec![intent],
                         applied: false,
@@ -332,6 +333,9 @@ pub fn choose(app: &mut App, choice: ClarifyChoice) -> ClarifyOutcome {
 pub struct LastBatch {
     /// The drawing instance the batch was built for.
     pub instance: u64,
+    /// Revision at preview time or immediately after the last successful apply.
+    pub revision: u64,
+    pub page: tracedraw_core::PageId,
     /// The objects the batch acts on.
     pub ids: Vec<ShapeId>,
     /// The intents of the batch, merged when a pending preview continues.
@@ -346,7 +350,10 @@ impl LastBatch {
     /// document has another instance, so it never inherits the old
     /// document's object references.
     pub fn still_valid(&self, app: &App) -> bool {
-        if app.engine.instance() != self.instance {
+        if app.engine.instance() != self.instance
+            || app.engine.revision() != self.revision
+            || app.page != self.page
+        {
             return false;
         }
         if self.ids.is_empty() {
@@ -459,13 +466,24 @@ pub enum PanelStatus {
     Failed,
 }
 
+/// The last pending request in the active drawing. Both the status and
+/// the stop controls must refer to the same job.
+pub fn current_request(app: &App) -> Option<crate::assistant::request::RequestId> {
+    app.assistant_requests
+        .pending()
+        .iter()
+        .rev()
+        .find(|r| r.instance == app.engine.instance())
+        .map(|r| r.id)
+}
+
 /// The panel's status, derived from the current state.
 pub fn status(app: &App) -> PanelStatus {
     let panel = &app.assistant_panel;
     if panel.clarification.is_some() {
         return PanelStatus::NeedsClarification;
     }
-    if !app.assistant_requests.pending().is_empty() {
+    if current_request(app).is_some() {
         return PanelStatus::Parsing {
             count: app.selection.len(),
         };
@@ -674,6 +692,8 @@ pub fn submit(app: &mut App) -> SubmitOutcome {
                 app.assistant_sequence = Some(preview);
                 app.assistant_panel.last_batch = Some(LastBatch {
                     instance: app.engine.instance(),
+                    revision: app.engine.revision(),
+                    page: app.page,
                     ids,
                     intents: combined,
                     applied: false,
@@ -697,6 +717,8 @@ pub fn submit(app: &mut App) -> SubmitOutcome {
             app.assistant_sequence = Some(preview);
             app.assistant_panel.last_batch = Some(LastBatch {
                 instance: app.engine.instance(),
+                revision: app.engine.revision(),
+                page: app.page,
                 ids,
                 intents,
                 applied: false,
@@ -762,6 +784,7 @@ pub fn apply_current(app: &mut App) -> ApplyOutcome {
 fn mark_applied(app: &mut App, count: usize) {
     if let Some(last) = app.assistant_panel.last_batch.as_mut() {
         last.applied = true;
+        last.revision = app.engine.revision();
     }
     app.assistant_panel.notice = Some(Notice::Applied { count });
 }
@@ -796,6 +819,8 @@ pub fn remember_move_preview(app: &mut App) {
     app.assistant_panel.notice = None;
     app.assistant_panel.last_batch = Some(LastBatch {
         instance: app.engine.instance(),
+        revision: app.engine.revision(),
+        page: app.page,
         ids,
         intents: vec![intent],
         applied: false,
@@ -814,6 +839,8 @@ pub fn remember_move_applied(
     app.assistant_sequence = None;
     app.assistant_panel.last_batch = Some(LastBatch {
         instance: app.engine.instance(),
+        revision: app.engine.revision(),
+        page: app.page,
         ids,
         intents: vec![Intent::Move {
             direction,
@@ -1013,6 +1040,57 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)]
+    fn candidate_confirmation_and_held_keys_do_not_submit_twice() {
+        let ctx = egui::Context::default();
+        let mut ime = ImeTracker::default();
+        let mut dispatch = |events: Vec<Event>, focused: bool| {
+            let mut action = BoxAction::None;
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                ui.input_mut(|i| i.events = events.clone());
+                let composing = ime.observe(&events);
+                action = take_box_action(
+                    ui,
+                    BoxContext {
+                        composing,
+                        request_pending: true,
+                        ..Default::default()
+                    },
+                    focused,
+                );
+            });
+            out.textures_delta.clear();
+            action
+        };
+        let key = |key, repeat, modifiers| Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat,
+            modifiers,
+        };
+        let enter = key(Key::Enter, false, Modifiers::NONE);
+        let commit = Event::Ime(ImeEvent::Commit("字".into()));
+        let preedit = Event::Ime(ImeEvent::Preedit {
+            text: "zi".into(),
+            active_range_chars: None,
+        });
+        for events in [
+            vec![commit.clone(), enter.clone()],
+            vec![enter.clone(), commit],
+            vec![key(Key::Enter, true, Modifiers::NONE)],
+            vec![key(Key::Enter, false, Modifiers::CTRL)],
+            vec![key(Key::Escape, true, Modifiers::NONE)],
+            vec![preedit, enter.clone()],
+            vec![Event::Ime(ImeEvent::Disabled)],
+        ] {
+            assert_eq!(dispatch(events, true), BoxAction::None);
+        }
+        assert_eq!(dispatch(vec![enter.clone()], true), BoxAction::Submit);
+        assert_eq!(dispatch(vec![enter], false), BoxAction::None);
+    }
+
+    #[test]
     fn clarify_asks_font_or_object_size_and_keeps_the_original_until_chosen() {
         let mut app = App::headless();
         let id = text(&mut app, 24.0);
@@ -1152,6 +1230,8 @@ mod tests {
         assert!((bounds(&app, id).y0 - 3.0).abs() < 0.01);
         app.undo();
         assert!((bounds(&app, id).y0 - 5.0).abs() < 0.01);
+        app.assistant_panel.input = "再往上 2 毫米".to_string();
+        assert_eq!(submit(&mut app), SubmitOutcome::FollowUpInvalid);
     }
 
     #[test]
