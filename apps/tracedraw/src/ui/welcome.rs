@@ -104,6 +104,29 @@ pub(crate) fn news_row_id(version: &str) -> egui::Id {
     egui::Id::new(("welcome_news", version))
 }
 
+fn remember_entry(app: &mut App, tab: WelcomeTab) {
+    app.welcome_tab = tab;
+    if app.settings.welcome_entry != Some(tab) {
+        app.settings.welcome_entry = Some(tab);
+        app.settings.save();
+    }
+}
+
+#[test]
+fn welcome_entry_survives_restart_and_old_settings_still_show_the_guide() {
+    let mut settings = crate::settings::Settings::default();
+    let mut saved = serde_json::to_value(&settings).expect("settings");
+    saved.as_object_mut().expect("object").remove("welcome_entry");
+    settings = serde_json::from_value(saved).expect("legacy settings");
+    assert_eq!(settings.welcome_entry, None);
+    for tab in [WelcomeTab::GetStarted, WelcomeTab::Templates] {
+        settings.welcome_entry = Some(tab);
+        let json = serde_json::to_string(&settings).expect("save");
+        settings = serde_json::from_str(&json).expect("restore");
+        assert_eq!(settings.welcome_entry, Some(tab));
+    }
+}
+
 pub fn welcome_screen(app: &mut App, ui: &mut Ui) {
     // A start page, not a document: its title, captions and headings
     // are not text to select, and a drag over them selects nothing
@@ -129,11 +152,28 @@ pub fn welcome_screen(app: &mut App, ui: &mut Ui) {
                 )
                 .clicked()
             {
-                app.welcome_tab = tab;
+                remember_entry(app, tab);
             }
         }
     });
     ui.separator();
+    if app.settings.welcome_entry.is_none() && app.welcome_tab == WelcomeTab::GetStarted {
+        use crate::ui::btn_icons::Ib;
+        ui.horizontal_wrapped(|ui| {
+            ui.strong(tr("welcome.learn_1_title"));
+            ui.label(tr("welcome.learn_1_body"));
+            if ui.add(Ib::new("dialog.skip")).clicked() {
+                remember_entry(app, WelcomeTab::GetStarted);
+            }
+            if ui
+                .add(Ib::with_text("dialog.open_entry", tr("welcome.open_document")))
+                .clicked()
+            {
+                remember_entry(app, WelcomeTab::GetStarted);
+                app.open_dialog();
+            }
+        });
+    }
     // Get Started keeps its buttons in place: only its list of recent
     // documents scrolls, in the window's remaining height (#1383).
     if app.welcome_tab == WelcomeTab::GetStarted {
