@@ -570,6 +570,7 @@ fn parse_chat_reply(value: &Value) -> Result<ProviderReply, ProviderError> {
             let Some(name) = function
                 .and_then(|f| f.get("name"))
                 .and_then(Value::as_str)
+                .filter(|name| !name.trim().is_empty())
             else {
                 continue;
             };
@@ -589,6 +590,9 @@ fn parse_chat_reply(value: &Value) -> Result<ProviderReply, ProviderError> {
                 arguments,
             });
         }
+    }
+    if text.trim().is_empty() && tool_calls.is_empty() {
+        return Err(ProviderError::BadResponse);
     }
     Ok(ProviderReply {
         text,
@@ -1258,6 +1262,10 @@ mod tests {
             r#"{"choices":[]}"#,
             r#"{"choices":[{}]}"#,
             r#"{"choices":[{"message":{}}]}"#,
+            r#"{"choices":[{"message":{"content":null,"tool_calls":[]}}]}"#,
+            r#"{"choices":[{"message":{"content":"   "}}]}"#,
+            r#"{"choices":[{"message":{"tool_calls":[{}]}}]}"#,
+            r#"{"choices":[{"message":{"tool_calls":[{"function":{"name":" "}}]}}]}"#,
         ] {
             assert_eq!(
                 parse_reply(ProviderProtocol::ChatCompletions, bad),
