@@ -247,7 +247,7 @@ impl Panel {
                         ui.label(format!("Δx {:.2} mm   Δy {:.2} mm", step.dx, step.dy))
                     }
                     Intent::ScaleFont { .. } => ui.label(format!(
-                        "{:.2} → {:.2} pt",
+                        "{:.2} -> {:.2} pt",
                         step.font_before.unwrap_or_default(),
                         step.font_after.unwrap_or_default()
                     )),
