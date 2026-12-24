@@ -11,7 +11,7 @@ H01 已定宿主：**eframe/egui**（无新位图宿主）。H02 在其上建立
 |---|---|
 | 宿主 | eframe/egui，`apps/tracedraw/src/main.rs` 为薄入口，`Shell` 在 `lib.rs` 管理窗口生命周期 |
 | 主题 | `apps/tracedraw/src/theme.rs`：`Theme` 枚举（Light/MediumDark/Dark/HighContrast）、`Palette`、`Tokens`（`title_bar`、`panel`、`text`、`text_dim`、`window_border`、`field`、`border`、`tab_strip`、`tool_button` 等）、`link_color()` |
-| 品牌色 | `apps/tracedraw/src/ui/brand.rs`：TOP_LEFT `#261CE5` / TOP_RIGHT `#0D09AD` / BOTTOM `#00026A`（深蓝渐变）、CURVE `#B4C0FF`、NAME_ACCENT `#FD8601`（橙）、TAGLINE `#DCxE0FF` |
+| 品牌色 | `apps/tracedraw/src/ui/brand.rs`：TOP_LEFT `#261CE5` / TOP_RIGHT `#0D09AD` / BOTTOM `#00026A`（深蓝渐变）、CURVE `#B4C0FF`、NAME_ACCENT `#FD8601`（橙）、TAGLINE `#DCE0FF` |
 | 对话框 | `ui/chrome.rs`：31px 白色标题栏、5px 白框、浅灰 body、居中型窗口；控件高度 FIELD_H=28、行距 ROW_PITCH=33、标题 13px |
 | 工具栏 | `ui/bars.rs`：`Tokens::panel()`、`Tokens::tool_button()`、`Tokens::tab_strip()`、`Tokens::text_dim()`；工具图标 `ui/btn_icons.rs` |
 | AI 面板 | `ui/assistant_docker.rs`（助手侧边栏）、`ui/ai_bar.rs`、`ui/ai_docker.rs`、`ui/ai_generate_docker.rs` |
@@ -27,9 +27,9 @@ Palette 字段（`theme.rs`）：`panel / menu_bar / panel_dark / border / icon_
 |---|---|---|
 | 主背景（面板） | `Tokens::panel()` | egui 默认浅灰，一致 |
 | 文字 | `Tokens::text()` / `text_dim()` | 以当前主题为准（Light/Dark/HighContrast） |
-| 强调 | `Tokens::ACCENT`（品牌橙 `#FD8601`） | 仅用于选中/悬停/主按钮 |
-| 链接 | `link_color()`（高对比暗色模式 `#8C8AF8`） | 统一 |
-| 危险 | `Color32::from_rgb(0xD0, 0x2B, 0x2B)`（已有 `ROWS_ALERT_RED`） | 已统一 |
+| 强调 | `Tokens::ACCENT`（靛蓝 `#261CE5`，全主题一致） | 仅用于选中/悬停/主按钮；品牌橙 `#FD8601` 仅作 `brand::NAME_ACCENT` 用于品牌区 |
+| 链接 | `link_color()`：浅色 `Tokens::ACCENT`，暗色 `#8C8AF8`，高对比用 `hot_light` | 统一走该函数 |
+| 危险 | `#D02B2B`（`ui/bars.rs` 私有常量 `ROWS_ALERT_RED`） | 后续可上移到 `theme.rs` 统一管理 |
 | 品牌渐变 | `brand.rs` 三色 | 仅用于启动页/About 等品牌区 |
 
 **禁止**：在面板中直接使用未注册的 `Color32::from_rgb` 硬编码值；新增颜色先落到 `Tokens` 或 `theme.rs` 的 Palette。具体 RGB 取值在 H02 细化时以 Theme 实测值为准，本表不预设。
@@ -58,7 +58,7 @@ Palette 字段（`theme.rs`）：`panel / menu_bar / panel_dark / border / icon_
 
 - 界面文本统一走 `i18n` 语言包；
 - 标题 13px（`TITLE_FONT`），正文 13px，数字/代码 12px；
-- 中文字体用 `Selawik`（思源替代）、`Noto Sans CJK`（如需）；已内置于 `assets/fonts/`。
+- 界面字体为 `Selawik`（已内置于 `apps/tracedraw/assets/fonts/`）；当前仓库**未内置**中文字体（无 `Noto Sans CJK`），中文回退依赖系统字体，后续如需跨端一致再随包内置。
 
 ### 5. AI 面板统一（H03 前置）
 
