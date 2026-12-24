@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>方寸设计套件 · 开发进度报告（第 8 轮）</title>
+<style>
+  :root{--indigo:#261CE5;--indigo2:#0D09AD;--indigo3:#00026A;--orange:#FD8601;
+    --bg:#F4F5FB;--card:#fff;--text:#1B1E3C;--muted:#6B7093;--line:#E3E5F3;
+    --ok:#0E9F6E;--warn:#D97706;--todo:#9AA0C3;--purple:#7B2CBF;}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif;line-height:1.6}
+  header{background:linear-gradient(135deg,var(--indigo),var(--indigo2) 55%,var(--indigo3));color:#fff;padding:28px 32px}
+  header .row{display:flex;align-items:center;gap:18px}
+  header img{width:64px;height:64px;border-radius:14px;background:#fff;padding:6px}
+  header h1{margin:0;font-size:26px} header p{margin:4px 0 0;opacity:.9}
+  .tag{display:inline-block;background:var(--orange);color:#fff;border-radius:999px;padding:2px 12px;font-size:13px;margin-left:10px;vertical-align:middle}
+  main{max-width:1120px;margin:0 auto;padding:24px 20px 60px}
+  section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin-bottom:18px}
+  h2{margin:0 0 12px;font-size:19px;display:flex;align-items:center;gap:8px}
+  h2::before{content:"";width:6px;height:20px;border-radius:3px;background:var(--orange)}
+  h3{margin:16px 0 8px;font-size:15px;color:var(--indigo2)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+  .grid4{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+  @media(max-width:760px){.grid4{grid-template-columns:1fr}}
+  .kpi{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:#FAFBFF}
+  .kpi .n{font-size:26px;font-weight:700;color:var(--indigo)} .kpi .l{color:var(--muted);font-size:13px}
+  .bar{height:12px;border-radius:999px;background:#ECEEFA;overflow:hidden;margin:8px 0 4px}
+  .bar>i{display:block;height:100%;background:linear-gradient(90deg,var(--indigo),var(--orange))}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:600;background:#FAFBFF}
+  code{background:#F1F2FB;border-radius:5px;padding:1px 6px;font-family:Consolas,monospace;font-size:13px}
+  .st{display:inline-block;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:600}
+  .st.done{background:#E6F6EF;color:var(--ok)} .st.doing{background:#FEF3C7;color:var(--warn)}
+  .st.todo{background:#EEF0FA;color:var(--todo)} .st.merge{background:#F1E8FF;color:var(--purple)}
+  figure{margin:12px 0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
+  figure img{width:100%;display:block}
+  figure figcaption{padding:10px 14px;font-size:13px;color:var(--muted);background:#FAFBFF}
+  .note{border-left:4px solid var(--orange);background:#FFF8EF;padding:10px 14px;border-radius:8px;font-size:14px}
+  .note.ok{border-left-color:var(--ok);background:#F1FBF6}
+  ul{margin:6px 0 0 20px;padding:0} li{margin:4px 0}
+  .pill-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .pill{border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--muted)}
+  .pill.on{border-color:var(--indigo);color:var(--indigo);background:#F1F0FE}
+  .flow{background:#FAFBFF;border:1px solid var(--line);border-radius:10px;padding:14px;font-size:13px;
+    font-family:Consolas,monospace;color:var(--indigo2);line-height:2;overflow-x:auto}
+  footer{text-align:center;color:var(--muted);font-size:12px;margin-top:24px}
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <img src="img/app-icon-256.png" alt="方寸图标" />
+    <div>
+      <h1>方寸设计套件 · 开发进度报告<span class="tag">第 8 轮</span></h1>
+      <p>方寸之间，创意无限。｜本轮：B03 计划校验器（PR #21）与修订号测试修复（PR #23）｜2026-12-24</p>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section>
+    <h2>一、总体进度</h2>
+    <div class="grid">
+      <div class="kpi"><div class="n">13 / 130</div><div class="l">已 DONE（A01–A10、B01–B03）</div></div>
+      <div class="kpi"><div class="n">+1 项</div><div class="l">本轮完成 B03 计划校验器</div></div>
+      <div class="kpi"><div class="n">2 个 PR</div><div class="l">本轮合并（#21 B03、#23 测试修复）</div></div>
+      <div class="kpi"><div class="n">12 项</div><div class="l">B03 新增测试（protocol 9 + batch 3）</div></div>
+    </div>
+    <div class="bar"><i style="width:10%"></i></div>
+    <div style="color:var(--muted);font-size:13px">任务表 DONE 13/130（10.0%），REVIEW 0，TODO 117｜下一项：<b>B04 模型适配器</b></div>
+    <div class="pill-row">
+      <span class="pill on">A 接入与回退 10/10 DONE</span>
+      <span class="pill on">B 指令到校样 3/10 DONE（B01–B03）</span>
+      <span class="pill">Q 0/10</span>
+      <span class="pill">U 0/10</span>
+      <span class="pill">R 0/10</span>
+      <span class="pill">P 0/10</span>
+      <span class="pill">C/D/V 0/30</span>
+      <span class="pill">E/F 0/20</span>
+      <span class="pill">G 0/10</span>
+      <span class="pill">H 0/10</span>
+    </div>
+  </section>
+
+  <section>
+    <h2>二、本轮合并</h2>
+    <table>
+      <thead><tr><th style="width:74px">PR</th><th style="width:170px">任务 / 主题</th><th style="width:110px">合并提交</th><th>内容</th></tr></thead>
+      <tbody>
+        <tr><td>#21</td><td>B03 计划校验器</td><td><code>d63b45a</code></td><td><code>assistant/protocol.rs</code>：计划 JSON 严格校验、别名绑定与范围校验、转为可执行 <code>batch::PlanStep</code>；<code>batch.rs</code> 新增 <code>ScaleFont</code> 步骤；12 项测试</td></tr>
+        <tr><td>#23</td><td>B03 修订号测试修复</td><td><code>a60d13f</code></td><td>云端 CI 发现的 1 项测试断言：文档变更后改用新的 <code>PlanContext</code> 校验旧计划，得到 <code>StaleRevision</code>；产品代码未改</td></tr>
+      </tbody>
+    </table>
+    <div class="grid4" style="margin-top:12px">
+      <figure><img src="img/pr21-merged.png" alt="PR 21 已合并" /><figcaption>PR #21：B03 计划校验器实现（已合并）。</figcaption></figure>
+      <figure><img src="img/pr23-merged.png" alt="PR 23 已合并" /><figcaption>PR #23：按云端 CI 反馈修复 B03 修订号失效测试。</figcaption></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>三、B03 计划校验器实现</h2>
+    <p style="margin-top:0">规格：正确样例通过，未知操作、附加字段和越权目标被拒；模型只提交动作和候选目标别名，宿主绑定真实标识。实现位于 <code>apps/tracedraw/src/assistant/protocol.rs</code>（已在 <code>assistant/mod.rs</code> 注册），并扩展 <code>assistant/batch.rs</code>。</p>
+    <h3>校验流程</h3>
+    <div class="flow">
+parse(json)：serde_json 读取 → 顶层字段白名单（schema/plan/session/page/revision/selection/scope/steps）<br>
+&nbsp;&nbsp;schema 必须为 1；未知字段 / 缺失字段 / 未知 op / 错误类型 / 非有限数 → 拒绝<br>
+&nbsp;&nbsp;步骤字段按 op 白名单：move（op/ids/dx_mm/dy_mm）、scale_font（op/ids/factor）<br>
+&nbsp;&nbsp;move：有限、非零、|d| ≤ 100000 mm；scale_font：有限且 0 &lt; factor ≤ 11（同 B02）<br>
+&nbsp;&nbsp;最多 20 步、200 个不同目标：超限返回 TooManySteps / TooManyTargets，不截断<br>
+PlanContext::take(app, session)：会话 token、页 token（pg1）、当前修订号、别名表、当前选区别名<br>
+&nbsp;&nbsp;AliasTable::take：当前页形状（含组、剪裁框子对象）+ 选区对象 → t/r/e/p/c/g/f/b/s + 序号（t1、r1…）<br>
+PlanSpec::bind(&amp;ctx)：会话 / 页 / 修订 / 选区一致；目标别名在表内且在范围内（selection 限选区、page 限页面）<br>
+&nbsp;&nbsp;scale_font 仅限文本对象；绑定真实 ShapeId → batch::PlanStep（Move / ScaleFont）<br>
+BoundPlan::into_plan(id, snapshot) → batch::Plan → batch::execute：原子批处理、一步撤销、防重、过期拒绝
+    </div>
+    <h3>规格样例（已作为测试）</h3>
+    <div class="flow">
+{"schema":1,"plan":"p17","session":"d2","page":"pg1","revision":42,"selection":["t1"],"scope":"selection",<br>
+&nbsp;"steps":[{"op":"move","ids":["t1"],"dx_mm":0,"dy_mm":-3},{"op":"scale_font","ids":["t1"],"factor":1.2}]}<br>
+→ 绑定为 [Move{t1→ShapeId(1), dy −3}, ScaleFont{t1→ShapeId(1), ×1.2}]；App 集成测试中执行后字号 24 → 28.8 pt，一步撤销恢复、一步重做。
+    </div>
+    <h3>batch.rs：ScaleFont 步骤</h3>
+    <ul>
+      <li><code>PlanStep</code> 新增 <code>ScaleFont { ids, factor }</code>；<code>validate_steps</code> 校验倍率与目标数，<code>targets_of</code> 计入不同目标。</li>
+      <li><code>execute</code> 在既有 <code>begin_preview</code> + <code>begin_group</code> 内逐对象 <code>Command::SetShapeKind</code> 缩放 <code>span.size_pt</code>；目标不是文本或任一步失败 → 整批回滚（文档、选区、脏标记、撤销/重做栈恢复）；成功仍是一步撤销、一步重做。</li>
+    </ul>
+    <h3>测试覆盖（新增 12 项）</h3>
+    <ul>
+      <li><b>protocol 纯逻辑 7 项</b>：规格样例通过并绑定真实 id；未知 op、未知字段、缺失字段；<code>schema≠1</code>；越权别名 / 不在选区 / 不在页面 / 非文本字号 / 选区不一致 / 会话、页、修订不一致；20 步与 200 目标边界及 21 步、201 目标拒绝；非有限数（<code>1e999</code> 与代码构造 NaN/Inf）、零位移、非法倍率；畸形 JSON 与类型/取值错误。</li>
+      <li><b>protocol App 集成 2 项</b>：真实文档上样例计划（移动 + 字号）绑定并执行、一步撤销恢复位置与 24 pt、一步重做；真实画布上越权目标、选区变化与修订变化被拒。</li>
+      <li><b>batch 3 项</b>：字号倍率校验；移动 + 字号一步撤销/重做；非文本字号步骤整批回滚。</li>
+      <li>未新增界面文本，未改动 24 个语言包。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>四、验证与如实记录</h2>
+    <div class="note ok">
+      <b>云端 CI 全绿：</b>提交 <code>a60d13f</code>（run 51543031642，2026-12-24）的 <code>test</code>、<code>app-test</code>、4 个 <code>app-test-shard</code> 全部 success。
+    </div>
+    <div class="note" style="margin-top:10px">
+      <b>首轮反馈已处理：</b>PR #21 合并后的提交 <code>d63b45a</code> 编译通过，分片 2 运行 1395 项通过、仅本模块 1 项测试失败——测试在 <code>SetTitle</code> 后仍用旧 <code>PlanContext</code> 校验计划，而校验器只把计划与传入的宿主上下文比对。按「发现 CI 红立即 fix-forward」，PR #23 改为在文档变化后重新 <code>PlanContext::take</code> 得到新修订号，再校验按旧修订号生成的计划，得到 <code>StaleRevision</code>；产品代码未改。
+    </div>
+    <div class="note" style="margin-top:10px">
+      <b>状态收尾：</b>提交 <code>53e1259</code> 的云端 CI 全绿，A07–A10、B01、B02 已由 <code>REVIEW</code> 改为 <code>DONE</code>；B03 随本次 CI 全绿改为 <code>DONE</code>。任务表现状：DONE 13、REVIEW 0、TODO 117。
+    </div>
+    <div class="note" style="margin-top:10px">
+      <b>本地检查（未在本机编译，按用户规则）：</b><code>rustfmt --edition 2021 --emit stdout</code> 对 <code>protocol.rs</code>、<code>batch.rs</code>、<code>mod.rs</code> 纯语法解析通过；<code>python scripts/ci/check_merged_work.py --base origin/main --head HEAD</code> 通过（无测试消失）。
+    </div>
+  </section>
+
+  <section>
+    <h2>五、任务明细（A 阶段 + B01–B03）</h2>
+    <table>
+      <thead><tr><th style="width:80px">编号</th><th style="width:150px">任务</th><th style="width:88px">状态</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>A01–A06</td><td>接入与回退基础</td><td><span class="st done">DONE</span></td><td>基线、诊断、命令映射、面板开关、选区快照、目标守卫</td></tr>
+        <tr><td>A07–A10</td><td>精确移动 / 隔离预览 / 原子批处理 / 历史防重</td><td><span class="st done">DONE</span></td><td>已实现合入（PR #14–#16、#18），云端 CI（<code>53e1259</code>）全绿</td></tr>
+        <tr><td>B01</td><td>中文指令与单位</td><td><span class="st done">DONE</span></td><td>纯解析器（PR #17），云端 CI 全绿</td></tr>
+        <tr><td>B02</td><td>字号与颜色</td><td><span class="st done">DONE</span></td><td>字号倍率缩放 24→28.8 pt、纯色填充保留透明度（PR #19、#20），云端 CI 全绿</td></tr>
+        <tr><td>B03</td><td>计划校验器</td><td><span class="st done">DONE</span></td><td>计划 JSON 严格校验、别名绑定与越权拒绝、ScaleFont 批处理步骤（PR #21、#23），云端 CI 全绿</td></tr>
+        <tr><td>B04</td><td>模型适配器</td><td><span class="st todo">下一项</span></td><td>一个兼容接口完成连接测试，模拟响应可离线回放（依赖 B03）</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>六、下一步</h2>
+    <ul>
+      <li><b>B04 模型适配器</b>：连接配置（名称、Base URL、协议、模型 ID、密钥引用、超时、并发、费用上限、能力标记）；Chat Completions <code>/chat/completions</code> 与 Responses <code>/responses</code>；一个兼容接口完成连接测试；模拟响应可离线回放；默认 HTTPS（本机开发可显式回环 HTTP）；不跨域转发鉴权头；401/404/429 分类提示；日志与界面查不到密钥。模型输出统一走 B03 的 <code>protocol::validate</code>。</li>
+      <li><b>随后</b>：B05 数据发送控制（默认不发整稿、可查看出站字段、日志无密钥）→ B06 多步指令 → B07 请求与取消 → B08 面板体验 → B09 另存校样 → B10 编辑链路验证。</li>
+      <li>可选：在 Actions 手动触发 <code>fangcun-preview.yml</code>（版本如 <code>0.1.0-preview.2</code>）打包含 A06–B03 的云端 Windows 预览包。</li>
+    </ul>
+  </section>
+
+  <footer>方寸设计套件 · 第 8 轮进度报告 · 2026-12-24</footer>
+</main>
+</body>
+</html>

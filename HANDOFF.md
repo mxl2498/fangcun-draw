@@ -5,23 +5,23 @@
 - 规格：`docs/fangcun/DesignSuite-v1.1.md`
 - 任务表：`docs/fangcun/DesignTasks-v1.1.csv`（130 项，状态列维护）
 - 长期路线图：`docs/fangcun/ROADMAP.md`（13 阶段全量计划、依赖、阻塞项）
-- 进度报告：`docs/fangcun/reports/progress-01.html`、`progress-02.html`、`progress-03.html`、`progress-04.html`、`progress-05.html`、`progress-06.html`、`progress-07.html`
+- 进度报告：`docs/fangcun/reports/progress-01.html`、`progress-02.html`、`progress-03.html`、`progress-04.html`、`progress-05.html`、`progress-06.html`、`progress-07.html`、`progress-08.html`
 - Agent 交接文档：`docs/fangcun/AGENT-HANDOFF.md`（供其他 Agent 接手续做）
 - 上游：https://github.com/tracedraw/tracedraw
 - 基线提交：`9795a6812705190a909c7eddc38ef402b6cb8165`（v0.62.0）
 - 开发分支：`fangcun-dev`（本地提交，未推送）
 - 公开仓库：https://github.com/mxl2498/fangcun-draw （公开分支 `main`，协作者 `liaoyouyue` 已受邀）
 - 工具链：rustc 1.99.1 / cargo 1.99.1 / Windows 10.0.26300 x64
-- 已完成：A01–A10、B01、B02（DONE，云端 CI 在提交 `53e1259` 全绿）；品牌替换完成；**UI 设计系统层完成**；**上游 0.63 同步、发版品牌方寸化、云端 Windows 预览构建**
-- 当前任务：**B03 计划校验器**（正确样例通过，未知操作、附加字段和越权目标被拒；依赖 B02；已实现合入，REVIEW 待云端 CI 确认）
-- 下一任务：B04 模型适配器（依赖 B03）
+- 已完成：A01–A10、B01–B03（DONE，云端 CI 在提交 `a60d13f` 全绿）；品牌替换完成；**UI 设计系统层完成**；**上游 0.63 同步、发版品牌方寸化、云端 Windows 预览构建**
+- 当前任务：**B04 模型适配器**（一个兼容接口完成连接测试，模拟响应可离线回放；依赖 B03）
+- 下一任务：B05 数据发送控制（依赖 B04）
 
 ## 全阶段进度（13 阶段 / 130 项）
 
 | 阶段 | 里程碑 | 任务数 | 已完成 | 剩余 |
 |---|---|---|---|---|
 | A 原生接入与可回退编辑 | 0.1 | 10 | 10 | 0 |
-| B 从指令到可交付校样 | 0.1 | 10 | 1 | 9 |
+| B 从指令到可交付校样 | 0.1 | 10 | 2 | 8 |
 | Q 快速开始、AI 控制与生图 | 0.1 | 10 | 0 | 10 |
 | U 新手与专业共用画布 | 0.1 | 10 | 0 | 10 |
 | R 高清放大与开放服务中心 | 0.1 | 10 | 0 | 10 |
@@ -33,7 +33,7 @@
 | F 批量制作与节省材料 | 0.3 | 10 | 0 | 10 |
 | G 多方案与自动复查 | 0.4 | 10 | 0 | 10 |
 | H 双端深度集成 | 0.5 | 10 | 0 | 10 |
-| **合计** | | **130** | **11** | **119** |
+| **合计** | | **130** | **12** | **118** |
 
 ## 本轮完成（A04 面板开关 + UI 设计系统层）
 
@@ -96,6 +96,20 @@
   - 4 项测试：+20% → 28.8 pt 一步撤销/重做、缩减 0.75 保留 span 其余属性、纯色填充保留透明度与撤销恢复、非法倍率与锁定拒绝。
 - PR #20（合并提交 `854d06d`）修复云端 CI 暴露的 `style.rs` 三处编译错误（B01 模块名误写为 `intention`、两处测试从 `&Shape` 移动 `Vec<TextSpan>`）；按规则未本地编译，由云端 CI 定位后修正合并，`main` 编译恢复。
 - 说明：PR #15–#17 早先的分片失败来自其提交基线包含 #18 修复之前的旧 A07 测试断言；修复合并后主线新一轮 CI 会自动包含修正。
+
+## B03 计划校验器（DONE，2026-12-24 合入并云端 CI 全绿）
+
+- 云端 CI 收尾：提交 `53e1259` 的 `test`、`app-test`、4 个 `app-test-shard` 全部 success（2026-12-23），A07–A10、B01、B02 由 `REVIEW` 改为 `DONE`。
+- PR #21（合并提交 `d63b45a`，功能提交 `0290982`）**B03 计划校验器**：新增 `apps/tracedraw/src/assistant/protocol.rs`（已在 `assistant/mod.rs` 注册 `pub mod protocol;`）：
+  - `parse`：严格读取计划 JSON（`schema`=1，顶层与步骤字段白名单），拒绝未知/缺失字段、未知 `op`、错误类型、非有限数、零位移、负/零/超范围字号倍率、空计划；支持 `move` 与 `scale_font` 两种步骤；最多 20 步、200 个不同目标，超限拒绝、不截断。
+  - `AliasTable::take` / `PlanContext::take`：宿主为当前页形状（含组、剪裁框子对象）与选区对象生成短别名（`t/r/e/p/c/g/f/b/s` + 序号，如 `t1`、`r1`），绑定会话 token、页 token（`pg1`）、当前修订号、别名表与当前选区别名。
+  - `PlanSpec::bind` / `validate`：校验会话、页、修订、选区与宿主一致；目标别名必须在别名表内且在范围内（`selection` 限当前选区，`page` 限页面形状）；`scale_font` 仅限文本对象；绑定真实 `ShapeId` 产出 `batch::PlanStep`；`BoundPlan::into_plan(id, snapshot)` 转成可执行 `batch::Plan`（A09/A10 的原子、防重、过期规则继续生效）。
+  - `assistant/batch.rs`：`PlanStep` 新增 `ScaleFont { ids, factor }`，`validate_steps` / `targets_of` / `execute` 支持，在既有 preview + group 内逐对象 `Command::SetShapeKind` 缩放 `span.size_pt`，非文本或失败整批回滚，成功仍是一步撤销/重做。
+  - 测试 12 项：protocol 纯逻辑 7 项（规格样例通过；未知 op/字段/缺失字段；`schema≠1`；越权别名/不在选区/不在页面/非文本字号/选区不一致/会话、页、修订不一致；20 步与 200 目标边界及 21 步/201 目标拒绝；非有限数、零位移、非法倍率；畸形 JSON 与类型/取值错误）+ App 集成 2 项（真实文档上样例计划绑定并一步撤销/重做；真实画布越权、选区与修订失效）+ batch 3 项（倍率校验、移动+字号一步撤销/重做、非文本字号整批回滚）。
+  - 未新增界面文本，未改语言包。
+- PR #23（合并提交 `a60d13f`）修复云端 CI 暴露的 1 项测试断言：`aliases_outside_the_selection_or_page_are_refused_on_a_real_drawing` 在 `SetTitle` 后仍用旧 `ctx2` 校验计划；改为重新 `PlanContext::take` 得到新修订号的 `ctx3`，断言修订号变化并得到 `StaleRevision`。产品代码未改。
+- 云端 CI（run 51543031642，提交 `a60d13f`）：`test`、`app-test`、4 个 `app-test-shard` 全部 success；任务表 B03 由 `REVIEW` 改为 `DONE`（DONE 13/130）。
+- 本轮未本地编译：`rustfmt` 纯语法解析、`check_merged_work.py` 门禁通过。
 
 ## 剩余风险 / 备注
 
