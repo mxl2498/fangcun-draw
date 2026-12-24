@@ -189,3 +189,10 @@ reviewers and maintainers work is in [`MAINTAINING.md`](MAINTAINING.md).
 
 Contributions are licensed under MIT OR Apache-2.0, like the rest of the
 project.
+
+## 方寸 Draw：任务认领与集成回归
+
+1. 先查开放 PR、任务评论和 Assignees。在带「开发任务」标签的开放 Issue 下回复 `认领 + 预计时间 + 涉及模块` 或 `/claim`。以 Assignees 显示自己的账号为认领成功；已有负责人时不覆盖。未分配时请维护者核实，避免同时开工。旧认领评论不会自动补录，启用前由维护者核对并补录负责人。
+2. 退出时单独回复 `释放认领` 或 `/unclaim`，仅移除自己的分配。转交或异常由维护者在 Assignees 手动处理。多人同时操作时以最终显示为准。
+3. 一项一个 PR，先协调共享入口。按 PR 模板附 UI 对照、状态与命令边界、测试证据和回退方法。评审人核对依赖、实际 diff 和当前提交 CI，未通过不得合并。
+4. 每周一北京时间 03:23 在默认分支执行 Weekly integration regression，也可在 Actions 手动触发。运行工作区测试及与日常 CI 一致的非编辑器 Clippy，不发布安装包。失败时由维护者记录运行链接、提交和首个失败用例，复现后修复并重跑。涉及 UI 的更新另做平台实机回归。
