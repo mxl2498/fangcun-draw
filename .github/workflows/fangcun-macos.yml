@@ -1,0 +1,141 @@
+name: fangcun-macos
+
+# Follow the Windows preview without changing its jobs or release metadata.
+# Manual runs can backfill an existing preview, including older tags.
+on:
+  workflow_run:
+    workflows: [fangcun-preview]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing preview tag (e.g. preview-v0.1.0-preview.1)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'workflow_dispatch' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.select.outputs.tag }}
+      sha: ${{ steps.select.outputs.sha }}
+      id: ${{ steps.select.outputs.id }}
+    steps:
+      - id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          START: ${{ github.event.workflow_run.run_started_at }}
+          END: ${{ github.event.workflow_run.updated_at }}
+        shell: bash
+        run: |
+          api="repos/$GITHUB_REPOSITORY"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+            # Multiple previews may point at one commit. Never guess the tag.
+            TAG=$(gh api "$api/releases?per_page=100" | jq -er '
+              [.[] | select(.prerelease and (.draft | not) and
+                .target_commitish == env.SHA and (.tag_name | startswith("preview-v")) and
+                .created_at >= env.START and .created_at <= env.END)] |
+              if length == 1 then .[0].tag_name else error("Run manually with the exact preview tag") end')
+          fi
+          [[ "$TAG" =~ ^preview-v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]] || exit 1
+          release=$(gh api "$api/releases/tags/$TAG")
+          id=$(jq -er 'select(.prerelease and (.draft | not) and .tag_name == env.TAG) | .id' <<< "$release")
+          sha=$(gh api "$api/commits/$TAG" --jq .sha)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ && ( -z "$SHA" || "$sha" == "$SHA" ) ]] || exit 1
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: preview
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            target: aarch64-apple-darwin
+          - arch: x86_64
+            target: x86_64-apple-darwin
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.preview.outputs.sha }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Build and verify disk image
+        env:
+          TAG: ${{ needs.preview.outputs.tag }}
+          TARGET: ${{ matrix.target }}
+          ARCH: ${{ matrix.arch }}
+        shell: bash
+        run: |
+          version=${TAG#preview-v}
+          cargo build --locked --release --target "$TARGET" -p tracedraw -p tracedraw-cli
+          packaging/macos/build-dmg.sh "$version" "target/$TARGET/release" "$ARCH"
+          codesign --verify --deep --strict dist/TraceDraw.app
+          for bin in tracedraw tracedraw-cli; do
+            lipo "dist/TraceDraw.app/Contents/MacOS/$bin" -verify_arch "$ARCH"
+          done
+          hdiutil verify "dist/tracedraw-$version-macos-$ARCH.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-${{ needs.preview.outputs.id }}-${{ matrix.arch }}
+          overwrite: true
+          path: dist/tracedraw-*-macos-${{ matrix.arch }}.dmg
+          if-no-files-found: error
+
+  attach:
+    concurrency:
+      group: fangcun-mac-attach-${{ needs.preview.outputs.id }}
+      cancel-in-progress: false
+    needs: [preview, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mac-${{ needs.preview.outputs.id }}-*
+          merge-multiple: true
+          path: images
+      - name: Append missing Mac images to the same release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.preview.outputs.tag }}
+          SHA: ${{ needs.preview.outputs.sha }}
+          ID: ${{ needs.preview.outputs.id }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY"
+          version=${TAG#preview-v}
+          for arch in arm64 x86_64; do
+            file="tracedraw-$version-macos-$arch.dmg"
+            [[ -s "images/$file" && ! -L "images/$file" ]] || exit 1
+            release=$(gh api "$api/releases/tags/$TAG")
+            jq -e '.prerelease and (.draft | not) and (.id | tostring) == env.ID' <<< "$release" >/dev/null
+            [[ "$(gh api "$api/commits/$TAG" --jq .sha)" == "$SHA" ]] || exit 1
+            if jq -e --arg file "$file" 'any(.assets[]; .name == $file)' <<< "$release" >/dev/null; then
+              echo "Keeping existing $file"
+              continue
+            fi
+            # Use the immutable release ID. No replacement if a new release races us.
+            curl --fail-with-body --silent --show-error --output /dev/null \
+              -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" \
+              --data-binary "@images/$file" \
+              "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$ID/assets?name=$file"
+          done
