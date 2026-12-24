@@ -45,3 +45,182 @@ pub mod request;
 pub mod sequence;
 pub mod snapshot;
 pub mod style;
+
+#[cfg(test)]
+mod tests {
+    use crate::app::{App, DockerTab};
+    use tracedraw_core::geometry::{Rect, Vec2};
+    use tracedraw_core::{ShapeId, ShapeKind};
+
+    fn rect_bounds(app: &App, id: ShapeId) -> Rect {
+        app.doc().find_shape(id).expect("the rectangle").bounds()
+    }
+
+    fn text_size(app: &App, id: ShapeId) -> f64 {
+        let shape = app.doc().find_shape(id).expect("the title");
+        let ShapeKind::Text { spans, .. } = &shape.kind else {
+            panic!("text expected");
+        };
+        spans.iter().map(|s| s.size_pt).fold(f64::MIN, f64::max)
+    }
+
+    fn text_anchor(app: &App, id: ShapeId) -> tracedraw_core::Point {
+        let shape = app.doc().shape_on_page(id).expect("the title");
+        let ShapeKind::Text { origin, .. } = &shape.kind else {
+            panic!("text expected");
+        };
+        shape.transform * *origin
+    }
+
+    fn title(app: &mut App) -> ShapeId {
+        app.new_shape(ShapeKind::Text {
+            spans: vec![tracedraw_core::TextSpan::new("标题", "Arial", 24.0)],
+            origin: tracedraw_core::Point::new(30.0, 40.0),
+            frame: None,
+            align: Default::default(),
+            para: Default::default(),
+            on_path: None,
+        })
+        .expect("a title")
+    }
+
+    fn close(a: f64, b: f64) -> bool {
+        (a - b).abs() < 0.01
+    }
+
+    fn app_with_panel_and_mcp_off() -> App {
+        let mut app = App::headless();
+        let mut settings = app.settings.clone();
+        settings.assistant_panel = false;
+        settings.mcp_window = false;
+        app.apply_settings(settings);
+        assert!(!app.settings.assistant_panel);
+        assert!(!app.settings.mcp_window);
+        assert!(
+            !app.docker_open(DockerTab::Assistant),
+            "the assistant panel stays out of the layout"
+        );
+        app
+    }
+
+    /// T10: with the assistant panel and the MCP window switched off, an
+    /// old drawing still opens, edits, saves, reopens and undoes.
+    #[test]
+    fn an_old_drawing_still_edits_saves_and_undoes_with_the_panel_and_mcp_off() {
+        let dir = std::env::temp_dir().join(format!("tracedraw-b10-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // A drawing made before the assistant existed: one rectangle.
+        let mut old = App::headless();
+        let id = old
+            .new_shape(ShapeKind::Rect {
+                rect: Rect::new(10.0, 10.0, 40.0, 30.0),
+                radius: 0.0,
+                corners: None,
+            })
+            .expect("a rectangle");
+        let path = dir.join("old-drawing.tdraw");
+        old.save_to(path.clone());
+        assert!(path.exists(), "the old drawing was written");
+
+        let mut app = app_with_panel_and_mcp_off();
+        app.open_path(path.clone());
+        app.select(vec![id]);
+        let before = rect_bounds(&app, id);
+
+        // Baseline edit: move the rectangle 3 mm up.
+        app.nudge(Vec2::new(0.0, -3.0));
+        let moved = rect_bounds(&app, id);
+        assert!(
+            close(moved.y0, before.y0 - 3.0) && close(moved.y1, before.y1 - 3.0),
+            "{before:?} -> {moved:?}"
+        );
+
+        // Undo restores it; redo moves it again.
+        app.undo();
+        assert!(close(rect_bounds(&app, id).y0, before.y0), "undo restores");
+        app.redo();
+        assert!(
+            close(rect_bounds(&app, id).y0, before.y0 - 3.0),
+            "redo moves again"
+        );
+
+        // Save and reopen with the same settings off: the move persisted
+        // and the reopened drawing can still be edited and undone.
+        app.save_to(path.clone());
+        let mut back = app_with_panel_and_mcp_off();
+        back.open_path(path.clone());
+        assert!(
+            close(rect_bounds(&back, id).y0, before.y0 - 3.0),
+            "the saved move came back"
+        );
+        back.select(vec![id]);
+        back.nudge(Vec2::new(0.0, -2.0));
+        assert!(close(rect_bounds(&back, id).y0, before.y0 - 5.0));
+        back.undo();
+        assert!(close(rect_bounds(&back, id).y0, before.y0 - 3.0));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// T01: the 24 pt title moves 3 mm up and grows 20% (28.8 pt), its
+    /// anchor goes from (30, 40) to (30, 37), and the same-named title on
+    /// page two is left alone.
+    #[test]
+    fn the_spec_title_edit_lands_on_its_anchor_and_leaves_page_two_alone() {
+        use crate::assistant::batch::{execute, Plan, PlanStep};
+        use crate::assistant::snapshot::SelectionSnapshot;
+        use tracedraw_core::Point;
+
+        let mut app = App::headless();
+        let first = title(&mut app);
+        app.add_page();
+        let second = title(&mut app);
+        app.goto_page(0);
+        assert_eq!(app.page_index(), 0);
+        app.select(vec![first]);
+
+        let plan = Plan::new(
+            21,
+            SelectionSnapshot::take(&app),
+            vec![
+                PlanStep::Move {
+                    ids: vec![first],
+                    dx_mm: 0.0,
+                    dy_mm: -3.0,
+                },
+                PlanStep::ScaleFont {
+                    ids: vec![first],
+                    factor: 1.2,
+                },
+            ],
+        )
+        .expect("a valid plan");
+        assert_eq!(execute(&mut app, &plan), Ok(1));
+
+        let anchor = text_anchor(&app, first);
+        assert!(
+            close(anchor.x, 30.0) && close(anchor.y, 37.0),
+            "the anchor should be (30, 37), not {anchor:?}"
+        );
+        assert!(
+            close(text_size(&app, first), 28.8),
+            "the title should be 28.8 pt, not {}",
+            text_size(&app, first)
+        );
+
+        // Page two still holds its title at 24 pt and its own anchor.
+        app.goto_page(1);
+        let anchor = text_anchor(&app, second);
+        assert!(
+            close(anchor.x, 30.0) && close(anchor.y, 40.0),
+            "page two moved: {anchor:?}"
+        );
+        assert!(
+            close(text_size(&app, second), 24.0),
+            "page two changed size: {}",
+            text_size(&app, second)
+        );
+    }
+}
