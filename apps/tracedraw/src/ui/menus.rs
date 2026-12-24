@@ -2181,6 +2181,43 @@ mod tests {
     }
 
     #[test]
+    fn workspace_routes_keep_the_drawing_and_count_only_requested_visits() {
+        let mut app = App::headless();
+        let ctx = Context::default();
+        app.show_welcome = false;
+        app.settings.assistant_panel = true;
+        let id = app
+            .new_shape(ShapeKind::Rect {
+                rect: Rect::new(5.0, 5.0, 30.0, 20.0),
+                radius: 0.0,
+                corners: None,
+            })
+            .expect("rect");
+        app.select(vec![id]);
+        app.view.zoom = 2.5;
+        let edit = app.engine.undo_label().expect("creation").to_owned();
+        let visits = |key: &str| {
+            ctx.data(|data| data.get_temp::<u32>(egui::Id::new(("workspace_visits", key))))
+        };
+        for (key, tab, count) in [
+            ("flow.pictures", DockerTab::BitmapMask, 1),
+            ("tracecut.group_nesting", DockerTab::Pages, 1),
+            ("ai.bar_label", DockerTab::Assistant, 1),
+            ("flow.pictures", DockerTab::BitmapMask, 2),
+            ("mockup.design", DockerTab::Objects, 1),
+        ] {
+            run_frame(&ctx, |ui| assert!(run_command(&mut app, ui.ctx(), key)));
+            assert!(app.docker_shown(tab));
+            assert_eq!(visits(key), Some(count));
+            assert_eq!(visits("dialog.prepress"), None);
+            assert_eq!(visits("tracecut.group_make"), None);
+            assert_eq!(app.selection, vec![id]);
+            assert_eq!(app.view.zoom, 2.5);
+            assert_eq!(app.engine.undo_label(), Some(edit.as_str()));
+        }
+    }
+
+    #[test]
     fn interface_levels_keep_the_selection_zoom_and_last_edit() {
         let mut app = App::headless();
         let ctx = Context::default();
@@ -4243,6 +4280,14 @@ fn edit_menu(app: &mut App, ui: &mut Ui) {
     }
 }
 
+fn record_workspace_visit(ui: &Ui, key: &str) {
+    let id = egui::Id::new(("workspace_visits", key));
+    ui.data_mut(|data| {
+        let count = data.get_temp::<u32>(id).unwrap_or_default();
+        data.insert_temp(id, count.saturating_add(1));
+    });
+}
+
 fn view_menu(app: &mut App, ui: &mut Ui) {
     // How the drawing is shown, in one submenu (#4565).
     sub(ui, "menu.view.quality", |ui| {
@@ -4409,6 +4454,30 @@ fn view_menu(app: &mut App, ui: &mut Ui) {
         }
         if check(ui, "menu.view.baseline_grid", "", app.show_baseline_grid) {
             app.show_baseline_grid = !app.show_baseline_grid;
+        }
+    });
+    sub(ui, "welcome.workspace", |ui| {
+        let available = app.has_document() && !app.show_welcome;
+        for (key, tab) in [
+            ("mockup.design", DockerTab::Objects),
+            ("ai.bar_label", DockerTab::Assistant),
+            ("flow.pictures", DockerTab::BitmapMask),
+            ("tracecut.group_nesting", DockerTab::Pages),
+        ] {
+            let enabled = available
+                && (tab != DockerTab::Assistant || crate::ui::assistant_docker::listed(app));
+            if item(ui, key, "", enabled) {
+                app.open_docker(tab);
+                record_workspace_visit(ui, key);
+            }
+        }
+        if item(ui, "dialog.prepress", "", available) {
+            app.dialog = Dialog::Preflight(Default::default());
+            record_workspace_visit(ui, "dialog.prepress");
+        }
+        if item(ui, "tracecut.group_make", "", available) {
+            app.print_preview(None);
+            record_workspace_visit(ui, "tracecut.group_make");
         }
     });
     sub(ui, "menu.view.interface_level", |ui| {
