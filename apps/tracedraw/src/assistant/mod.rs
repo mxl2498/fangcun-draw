@@ -37,6 +37,7 @@ pub mod intent;
 pub mod movement;
 pub mod outbound;
 pub mod panel;
+pub mod panel_input;
 pub mod preview;
 pub mod proof;
 pub mod protocol;

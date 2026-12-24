@@ -349,6 +349,8 @@ impl App {
         self.selection.clear();
         self.assistant_requests.cancel_all();
         self.assistant_panel_state = Default::default();
+        self.assistant_panel.forget_targets();
+        self.assistant_sequence = None;
         self.file = file;
         self.opened_from = None;
         self.cdr_lossy_source = None;
@@ -489,6 +491,8 @@ impl App {
         self.active_doc = i;
         self.assistant_requests.cancel_all();
         self.assistant_panel_state = Default::default();
+        self.assistant_panel.forget_targets();
+        self.assistant_sequence = None;
         // The status bar's message was about the other drawing (#1128).
         self.status.clear();
     }
@@ -601,6 +605,8 @@ impl App {
         self.end_transient_editing();
         self.assistant_requests.cancel_all();
         self.assistant_panel_state = Default::default();
+        self.assistant_panel.forget_targets();
+        self.assistant_sequence = None;
         let i = self.active_doc.min(self.docs.len() - 1);
         if let Some(j) = self.twin(i) {
             // The drawing stays, with its other window.

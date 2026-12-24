@@ -4,7 +4,7 @@ fn request_controls(
     requests: &mut crate::assistant::request::RequestTracker,
     ui: &mut Ui,
 ) {
-    if let Some(id) = current.or_else(|| requests.pending().last().map(|request| request.id)) {
+    if let Some(id) = current {
         if ui.add(Ib::new("docker.stop")).clicked() {
             requests.cancel(id);
         }
@@ -45,7 +45,10 @@ pub struct Panel {
 
 pub fn show(app: &mut App, ui: &mut Ui) {
     let mut panel = std::mem::take(&mut app.assistant_panel_state);
-    panel.draw(app, ui);
+    let response = ui.collapsing(tr("assistant.local_hint"), |ui| panel.draw(app, ui));
+    if response.body_returned.is_none() {
+        panel.poll(app);
+    }
     app.assistant_panel_state = panel;
 }
 
