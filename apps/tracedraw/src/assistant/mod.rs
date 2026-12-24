@@ -19,7 +19,10 @@
 //! classification, secret redaction and offline replay of recorded
 //! answers. `outbound` is the outbound data control (B05): what may leave
 //! the machine, the preview of every sent and omitted field, the send
-//! gate and a log line without keys or values.
+//! gate and a log line without keys or values. `sequence` is the
+//! multi-step instruction preview (B06): a sentence parsed into several
+//! intents, simulated in order on an isolated copy with each step's
+//! difference, then applied as one batch plan.
 
 pub mod batch;
 pub mod guard;
@@ -29,5 +32,6 @@ pub mod outbound;
 pub mod preview;
 pub mod protocol;
 pub mod provider;
+pub mod sequence;
 pub mod snapshot;
 pub mod style;
