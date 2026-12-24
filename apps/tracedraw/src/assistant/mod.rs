@@ -26,13 +26,18 @@
 //! cancellation tracker (B07): a request is bound to the drawing instance,
 //! session, page and revision it was sent for; stop or a document switch
 //! cancels it, and a late answer that no longer matches is refused without
-//! touching the canvas.
+//! touching the canvas. `panel_input` is the panel experience (B08): the
+//! instruction box's Enter/Shift+Enter/Esc and input-method rules, the
+//! visible status states, the font-size/object-size clarification and
+//! follow-up instructions that continue the previous batch while its
+//! targets are still valid.
 
 pub mod batch;
 pub mod guard;
 pub mod intent;
 pub mod movement;
 pub mod outbound;
+pub mod panel_input;
 pub mod preview;
 pub mod protocol;
 pub mod provider;

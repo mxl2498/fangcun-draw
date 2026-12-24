@@ -25,6 +25,10 @@ pub fn assistant(app: &mut App, ui: &mut Ui) {
     // still lists the tab: the panel closes itself in that case.
     if !enabled(app) {
         close(app);
+        crate::assistant::panel_input::restore_canvas_focus(
+            ui.ctx(),
+            egui::Id::new("assistant_instruction_box"),
+        );
         return;
     }
     ui.add_space(4.0);
@@ -48,6 +52,10 @@ pub fn assistant(app: &mut App, ui: &mut Ui) {
     ui.add_space(8.0);
     ui.separator();
     ui.add_space(6.0);
+    instruction_section(app, ui);
+    ui.add_space(8.0);
+    ui.separator();
+    ui.add_space(6.0);
     selection_list(app, ui);
     ui.add_space(8.0);
     guard_section(app, ui);
@@ -58,7 +66,371 @@ pub fn assistant(app: &mut App, ui: &mut Ui) {
     ui.add_space(8.0);
     ui.separator();
     ui.add_space(6.0);
+    sequence_section(app, ui);
     preview_section(app, ui);
+}
+
+/// The instruction box (B08): Enter submits, Shift+Enter adds a line, an
+/// input method's Enter only confirms its candidate, Esc closes an open
+/// overlay first and only then cancels the pending request, and losing
+/// the panel's focus gives the canvas its shortcuts back.
+fn instruction_section(app: &mut App, ui: &mut Ui) {
+    use crate::assistant::panel_input::{self, BoxAction, BoxContext, PanelStatus};
+
+    ui.label(
+        egui::RichText::new(tr("assistant.input_section"))
+            .color(Tokens::text_dim())
+            .size(11.0),
+    );
+    let box_id = egui::Id::new("assistant_instruction_box");
+
+    let composing = ui.input(|input| app.assistant_panel.ime.observe(&input.events));
+    let overlay_open = app
+        .assistant_panel
+        .clarification
+        .as_ref()
+        .is_some_and(|clarification| clarification.overlay_open);
+    let request_pending = !app.assistant_requests.pending().is_empty();
+    let preview_open = app.assistant_sequence.is_some() || app.assistant_preview.is_some();
+    let context = BoxContext {
+        composing,
+        overlay_open,
+        request_pending,
+        preview_open,
+    };
+    // Esc makes egui surrender the focus before the widgets run, so the
+    // box remembers that it had the keyboard in the previous frame.
+    let has_focus_now = ui.memory(|memory| memory.has_focus(box_id));
+    let action = if has_focus_now || app.assistant_panel.was_focused {
+        panel_input::take_box_action(ui, context, has_focus_now)
+    } else {
+        BoxAction::None
+    };
+
+    let edit = egui::TextEdit::multiline(&mut app.assistant_panel.input)
+        .id(box_id)
+        .desired_width(f32::INFINITY)
+        .desired_rows(2)
+        .char_limit(2000)
+        .hint_text(tr("assistant.input_hint"));
+    let response = ui.add(edit);
+    let has_focus = response.has_focus();
+    if app.assistant_panel.was_focused && !has_focus {
+        panel_input::restore_canvas_focus(ui.ctx(), box_id);
+    }
+    app.assistant_panel.was_focused = has_focus;
+    let anchor = egui::pos2(response.rect.left(), response.rect.bottom() + 4.0);
+
+    let mut submit_clicked = false;
+    let mut cancel_clicked = false;
+    let can_submit = !app.assistant_panel.input.trim().is_empty();
+    let submit_key = "assistant.input_submit";
+    let cancel_key = "assistant.preview_cancel";
+    ui.horizontal_wrapped(|ui| {
+        if ui
+            .add_enabled(
+                can_submit,
+                crate::ui::btn_icons::Ib::with_text(submit_key, tr(submit_key)),
+            )
+            .clicked()
+        {
+            submit_clicked = true;
+        }
+        if preview_open || app.assistant_panel.clarification.is_some() {
+            if ui
+                .add_enabled(
+                    true,
+                    crate::ui::btn_icons::Ib::with_text(cancel_key, tr(cancel_key)),
+                )
+                .clicked()
+            {
+                cancel_clicked = true;
+            }
+        }
+    });
+
+    let status = panel_input::status(app);
+    let color = match status {
+        PanelStatus::NeedsClarification | PanelStatus::PreviewStale | PanelStatus::Failed => {
+            Tokens::text()
+        }
+        PanelStatus::WaitingForApply { .. } | PanelStatus::Applied { .. } => Tokens::ACCENT,
+        _ => Tokens::text_dim(),
+    };
+    ui.label(
+        egui::RichText::new(panel_input::status_text(app))
+            .color(color)
+            .size(12.0),
+    );
+    if let Some(notice) = app.assistant_panel.notice {
+        if let Some(text) = panel_input::notice_text(notice) {
+            ui.label(
+                egui::RichText::new(text)
+                    .color(Tokens::text_dim())
+                    .size(11.0),
+            );
+        }
+    }
+
+    match action {
+        BoxAction::CloseOverlay => {
+            if let Some(clarification) = app.assistant_panel.clarification.as_mut() {
+                clarification.overlay_open = false;
+            }
+            // egui surrendered the focus on Esc; keep typing in the box so
+            // the next Esc can cancel the pending request.
+            ui.memory_mut(|memory| memory.request_focus(box_id));
+            app.assistant_panel.was_focused = true;
+        }
+        BoxAction::CancelRequest => {
+            app.assistant_requests.cancel_all();
+            app.assistant_panel.notice = Some(panel_input::Notice::Cancelled);
+            panel_input::restore_canvas_focus(ui.ctx(), box_id);
+        }
+        BoxAction::CancelPreview => {
+            panel_input::cancel_pending(app);
+            panel_input::restore_canvas_focus(ui.ctx(), box_id);
+        }
+        _ => {}
+    }
+    if cancel_clicked {
+        app.assistant_panel.clarification = None;
+        panel_input::cancel_pending(app);
+    }
+    if submit_clicked || action == BoxAction::Submit {
+        let _ = panel_input::submit(app);
+    }
+
+    clarification_ui(app, ui, anchor);
+}
+
+/// The clarification overlay (B08): "放大"/"缩小" asks whether the font
+/// size or the object size is meant and keeps the original untouched
+/// until a choice is made. Esc closes the overlay first; the question
+/// stays with a button to reopen the options.
+fn clarification_ui(app: &mut App, ui: &mut Ui, anchor: egui::Pos2) {
+    use crate::assistant::panel_input::{self, ClarifyChoice};
+
+    let Some(clarification) = app.assistant_panel.clarification.clone() else {
+        return;
+    };
+    let question = crate::i18n::trf(
+        "assistant.clarify_scale_question",
+        &[("text", &clarification.text)],
+    );
+    let box_id = egui::Id::new("assistant_instruction_box");
+    let mut chosen: Option<ClarifyChoice> = None;
+    let mut reopen = false;
+    let mut cancel = false;
+    if clarification.overlay_open {
+        egui::Area::new(egui::Id::new("assistant_clarify_overlay"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(anchor)
+            .show(ui.ctx(), |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.set_max_width(300.0);
+                    ui.label(egui::RichText::new(question.clone()).size(12.0));
+                    ui.horizontal_wrapped(|ui| {
+                        for choice in ClarifyChoice::ALL {
+                            let label = match choice {
+                                ClarifyChoice::FontSize => {
+                                    tr(clarification.direction.font_choice_key())
+                                }
+                                ClarifyChoice::ObjectSize => tr("assistant.clarify_object_size"),
+                            };
+                            if ui.button(label).clicked() {
+                                chosen = Some(choice);
+                            }
+                        }
+                        if ui.button(tr("assistant.clarify_cancel")).clicked() {
+                            cancel = true;
+                        }
+                    });
+                });
+            });
+    } else {
+        ui.label(
+            egui::RichText::new(question)
+                .color(Tokens::text_dim())
+                .size(11.0),
+        );
+        ui.horizontal(|ui| {
+            if ui.button(tr("assistant.clarify_reopen")).clicked() {
+                reopen = true;
+            }
+            if ui.button(tr("assistant.clarify_cancel")).clicked() {
+                cancel = true;
+            }
+        });
+    }
+    if reopen {
+        if let Some(clarification) = app.assistant_panel.clarification.as_mut() {
+            clarification.overlay_open = true;
+        }
+    }
+    if cancel {
+        app.assistant_panel.clarification = None;
+        app.assistant_panel.input.clear();
+        panel_input::restore_canvas_focus(ui.ctx(), box_id);
+    }
+    if let Some(choice) = chosen {
+        let _ = panel_input::choose(app, choice);
+        panel_input::restore_canvas_focus(ui.ctx(), box_id);
+    }
+}
+
+/// The instruction preview (B06/B08): each step's difference, the
+/// before/after boxes and Apply / Cancel. The original stays untouched
+/// until Apply; a stale preview disables Apply and keeps the input.
+fn sequence_section(app: &mut App, ui: &mut Ui) {
+    use crate::assistant::intent::Intent;
+    use crate::assistant::panel_input::{self, ApplyOutcome};
+
+    let Some(preview) = app.assistant_sequence.clone() else {
+        return;
+    };
+    ui.label(
+        egui::RichText::new(tr("assistant.sequence_section"))
+            .color(Tokens::text_dim())
+            .size(11.0),
+    );
+    let steps = preview.len().to_string();
+    let objects = preview.snapshot.len().to_string();
+    ui.label(
+        egui::RichText::new(crate::i18n::trf(
+            "assistant.sequence_summary",
+            &[("steps", &steps), ("n", &objects)],
+        ))
+        .size(12.0),
+    );
+    for (index, step) in preview.steps.iter().enumerate() {
+        let i = (index + 1).to_string();
+        let n = step.ids.len().to_string();
+        let text = match step.intent {
+            Intent::Move {
+                direction,
+                distance_mm,
+            } => {
+                let dir = tr(direction.name_key());
+                let mm = format!("{:.2}", distance_mm);
+                crate::i18n::trf(
+                    "assistant.sequence_step_move",
+                    &[("i", &i), ("dir", &dir), ("mm", &mm), ("n", &n)],
+                )
+            }
+            Intent::ScaleFont { factor } => {
+                let factor = format!("{:.2}", factor);
+                crate::i18n::trf(
+                    "assistant.sequence_step_font",
+                    &[("i", &i), ("factor", &factor), ("n", &n)],
+                )
+            }
+        };
+        ui.label(egui::RichText::new(text).size(12.0));
+    }
+    if let Some(reason) = preview.stale_reason(app) {
+        ui.label(
+            egui::RichText::new(tr(reason))
+                .color(Tokens::text())
+                .size(12.0),
+        );
+        let cancel_key = "assistant.preview_cancel";
+        if ui
+            .add_enabled(
+                true,
+                crate::ui::btn_icons::Ib::with_text(cancel_key, tr(cancel_key)),
+            )
+            .clicked()
+        {
+            panel_input::cancel_pending(app);
+        }
+        return;
+    }
+    let mut set_before: Option<bool> = None;
+    if ui
+        .selectable_label(preview.show_before, tr("assistant.preview_before"))
+        .clicked()
+    {
+        set_before = Some(true);
+    }
+    if ui
+        .selectable_label(!preview.show_before, tr("assistant.preview_after"))
+        .clicked()
+    {
+        set_before = Some(false);
+    }
+    if let Some(flag) = set_before {
+        if let Some(state) = app.assistant_sequence.as_mut() {
+            state.show_before = flag;
+        }
+    }
+    let show_before = app
+        .assistant_sequence
+        .as_ref()
+        .map(|state| state.show_before)
+        .unwrap_or(preview.show_before);
+    let bounds = if show_before {
+        preview.before
+    } else {
+        preview.after
+    };
+    let side = tr(if show_before {
+        "assistant.preview_before"
+    } else {
+        "assistant.preview_after"
+    });
+    let x = format!("{:.2}", bounds.x0);
+    let y = format!("{:.2}", bounds.y0);
+    let w = format!("{:.2}", bounds.x1 - bounds.x0);
+    let h = format!("{:.2}", bounds.y1 - bounds.y0);
+    ui.label(
+        egui::RichText::new(crate::i18n::trf(
+            "assistant.preview_box",
+            &[("side", &side), ("x", &x), ("y", &y), ("w", &w), ("h", &h)],
+        ))
+        .size(12.0),
+    );
+    let mut do_apply = false;
+    let mut do_cancel = false;
+    ui.horizontal(|ui| {
+        let apply_key = "assistant.preview_apply";
+        let apply_text = crate::i18n::trf(apply_key, &[("n", &objects)]);
+        if ui
+            .add_enabled(
+                true,
+                crate::ui::btn_icons::Ib::with_text(apply_key, apply_text),
+            )
+            .clicked()
+        {
+            do_apply = true;
+        }
+        let cancel_key = "assistant.preview_cancel";
+        if ui
+            .add_enabled(
+                true,
+                crate::ui::btn_icons::Ib::with_text(cancel_key, tr(cancel_key)),
+            )
+            .clicked()
+        {
+            do_cancel = true;
+        }
+    });
+    if do_cancel {
+        panel_input::cancel_pending(app);
+        return;
+    }
+    if do_apply {
+        let box_id = egui::Id::new("assistant_instruction_box");
+        if let ApplyOutcome::Applied { steps, count } = panel_input::apply_current(app) {
+            let steps_text = steps.to_string();
+            let count_text = count.to_string();
+            app.status = crate::i18n::trf(
+                "assistant.sequence_applied",
+                &[("steps", &steps_text), ("n", &count_text)],
+            );
+            panel_input::restore_canvas_focus(ui.ctx(), box_id);
+        }
+    }
 }
 
 /// The context bar: the drawing's name, the page, how many objects are
@@ -266,6 +638,9 @@ fn move_form(app: &mut App, ui: &mut Ui) {
                         &[("dir", &dir), ("mm", &mm), ("n", &n)],
                     );
                     crate::assistant::preview::cancel(app);
+                    crate::assistant::panel_input::remember_move_applied(
+                        app, direction, distance, moved,
+                    );
                 }
             }
         }
@@ -283,6 +658,7 @@ fn move_form(app: &mut App, ui: &mut Ui) {
         if let Ok(distance) = parsed {
             let built = crate::assistant::preview::build(app, direction, distance);
             app.assistant_preview = built.ok();
+            crate::assistant::panel_input::remember_move_preview(app);
         }
     }
 }
@@ -415,6 +791,7 @@ fn preview_section(app: &mut App, ui: &mut Ui) {
                 "assistant.preview_applied",
                 &[("dir", &dir), ("mm", &mm), ("n", &applied)],
             );
+            crate::assistant::panel_input::remember_move_applied(app, direction, distance, moved);
         }
     }
 }
@@ -468,6 +845,9 @@ pub fn option(app: &mut App, ui: &mut Ui) {
         app.settings.assistant_panel = on;
         if !on {
             close(app);
+        } else if app.docker_place(DockerTab::Assistant).is_none() {
+            // Switched back on: the panel comes back into sight at once.
+            app.open_docker(DockerTab::Assistant);
         }
     }
 }
@@ -759,5 +1139,270 @@ mod render_tests {
             (b.y0 - 10.0).abs() < 0.01 && (b.y1 - 30.0).abs() < 0.01,
             "{b:?}"
         );
+    }
+
+    fn key_event(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }
+    }
+
+    /// Run the panel for three frames on one context (a warm-up frame, a
+    /// frame that focuses the instruction box and one frame with `events`),
+    /// returning the context so focus can be checked afterwards.
+    fn panel_frame(app: &mut App, width: f32, events: Vec<egui::Event>) -> egui::Context {
+        let ctx = crate::theme::ui_context();
+        let raw = |events: Vec<egui::Event>| egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(width, 2000.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(raw(Vec::new()), |ui| assistant(app, ui));
+        out.textures_delta.clear();
+        ctx.memory_mut(|memory| {
+            memory.request_focus(egui::Id::new("assistant_instruction_box"));
+        });
+        let mut out = ctx.run_ui(raw(Vec::new()), |ui| assistant(app, ui));
+        out.textures_delta.clear();
+        let mut out = ctx.run_ui(raw(events), |ui| assistant(app, ui));
+        out.textures_delta.clear();
+        ctx
+    }
+
+    /// The instruction box draws its section, submit button and the
+    /// waiting-for-selection status when nothing is chosen (B08).
+    #[test]
+    fn the_instruction_box_shows_its_section_submit_and_status() {
+        let mut app = App::headless();
+        let drawn = texts(&mut app, 320.0);
+        assert!(
+            drawn.iter().any(|t| *t == tr("assistant.input_section")),
+            "{drawn:?}"
+        );
+        assert!(
+            drawn.iter().any(|t| *t == tr("assistant.input_submit")),
+            "{drawn:?}"
+        );
+        assert!(
+            drawn
+                .iter()
+                .any(|t| *t == tr("assistant.status_waiting_selection")),
+            "{drawn:?}"
+        );
+    }
+
+    /// A sequence preview lists each step with its difference and offers
+    /// Apply and Cancel; the original stays untouched (B06/B08).
+    #[test]
+    fn the_sequence_preview_lists_steps_and_offers_apply_and_cancel() {
+        let mut app = App::headless();
+        let id = app
+            .new_shape(ShapeKind::Rect {
+                rect: Rect::new(10.0, 10.0, 40.0, 30.0),
+                radius: 0.0,
+                corners: None,
+            })
+            .expect("a shape");
+        app.select(vec![id]);
+        app.assistant_panel.input = "上移 3 毫米".to_string();
+        assert!(matches!(
+            crate::assistant::panel_input::submit(&mut app),
+            crate::assistant::panel_input::SubmitOutcome::Previewed { .. }
+        ));
+        let revision = app.engine.revision();
+        let drawn = texts(&mut app, 320.0);
+        assert!(
+            drawn.iter().any(|t| *t == tr("assistant.sequence_section")),
+            "{drawn:?}"
+        );
+        let step = crate::i18n::trf(
+            "assistant.sequence_step_move",
+            &[
+                ("i", "1"),
+                ("dir", &tr("assistant.move_up")),
+                ("mm", "3.00"),
+                ("n", "1"),
+            ],
+        );
+        assert!(
+            drawn.iter().any(|t| *t == step),
+            "missing {step} in {drawn:?}"
+        );
+        let apply_text = crate::i18n::trf("assistant.preview_apply", &[("n", "1")]);
+        assert!(drawn.iter().any(|t| *t == apply_text), "{drawn:?}");
+        assert!(
+            drawn.iter().any(|t| *t == tr("assistant.preview_cancel")),
+            "{drawn:?}"
+        );
+        assert_eq!(app.engine.revision(), revision);
+    }
+
+    /// "放大" asks whether the font size or the object size is meant and
+    /// leaves the original alone (B08).
+    #[test]
+    fn the_clarification_overlay_asks_font_or_object_size() {
+        let mut app = App::headless();
+        let id = app
+            .new_shape(ShapeKind::Text {
+                spans: vec![tracedraw_core::TextSpan::new("标题", "Arial", 24.0)],
+                origin: tracedraw_core::Point::new(30.0, 40.0),
+                frame: None,
+                align: Default::default(),
+                para: Default::default(),
+                on_path: None,
+            })
+            .expect("text");
+        app.select(vec![id]);
+        let revision = app.engine.revision();
+        app.assistant_panel.input = "放大".to_string();
+        assert_eq!(
+            crate::assistant::panel_input::submit(&mut app),
+            crate::assistant::panel_input::SubmitOutcome::NeedsClarification
+        );
+        let drawn = texts(&mut app, 320.0);
+        let question = crate::i18n::trf("assistant.clarify_scale_question", &[("text", "放大")]);
+        assert!(
+            drawn.iter().any(|t| *t == question),
+            "missing {question} in {drawn:?}"
+        );
+        assert!(
+            drawn
+                .iter()
+                .any(|t| *t == tr("assistant.clarify_font_grow")),
+            "{drawn:?}"
+        );
+        assert!(
+            drawn
+                .iter()
+                .any(|t| *t == tr("assistant.clarify_object_size")),
+            "{drawn:?}"
+        );
+        assert!(
+            drawn
+                .iter()
+                .any(|t| *t == tr("assistant.status_needs_clarification")),
+            "{drawn:?}"
+        );
+        assert_eq!(app.engine.revision(), revision);
+        assert!(app.assistant_sequence.is_none());
+    }
+
+    /// Enter submits, Shift+Enter only adds a line, and a composing input
+    /// method's Enter neither submits nor adds a newline; committing the
+    /// candidate and pressing Enter then submits (B08/T08).
+    #[test]
+    fn enter_submits_shift_enter_adds_a_line_and_ime_enter_does_not_submit() {
+        let mut app = App::headless();
+        let id = app
+            .new_shape(ShapeKind::Rect {
+                rect: Rect::new(10.0, 10.0, 40.0, 30.0),
+                radius: 0.0,
+                corners: None,
+            })
+            .expect("a shape");
+        app.select(vec![id]);
+        app.assistant_panel.input = "上移 3 毫米".to_string();
+        let _ctx = panel_frame(
+            &mut app,
+            320.0,
+            vec![key_event(egui::Key::Enter, egui::Modifiers::SHIFT)],
+        );
+        assert_eq!(app.assistant_panel.input, "上移 3 毫米\n");
+        assert!(app.assistant_sequence.is_none());
+
+        // A composing Enter: no submit and no newline.
+        let mut app = App::headless();
+        let id = app
+            .new_shape(ShapeKind::Rect {
+                rect: Rect::new(10.0, 10.0, 40.0, 30.0),
+                radius: 0.0,
+                corners: None,
+            })
+            .expect("a shape");
+        app.select(vec![id]);
+        let _ctx = panel_frame(
+            &mut app,
+            320.0,
+            vec![
+                egui::Event::Ime(egui::ImeEvent::Preedit {
+                    text: "上移 3 毫米".into(),
+                    active_range_chars: None,
+                }),
+                key_event(egui::Key::Enter, egui::Modifiers::NONE),
+            ],
+        );
+        assert_eq!(app.assistant_panel.input, "");
+        assert!(app.assistant_sequence.is_none());
+        assert!(app.assistant_panel.notice.is_none());
+
+        // The candidate is committed, then Enter submits.
+        let _ctx = panel_frame(
+            &mut app,
+            320.0,
+            vec![
+                egui::Event::Ime(egui::ImeEvent::Commit("上移 3 毫米".into())),
+                key_event(egui::Key::Enter, egui::Modifiers::NONE),
+            ],
+        );
+        assert!(app.assistant_sequence.is_some(), "Enter submitted");
+        assert_eq!(app.assistant_panel.input, "");
+    }
+
+    /// Esc closes the clarification overlay first, then cancels the
+    /// pending request, and gives the keyboard back to the canvas (B08/T08).
+    #[test]
+    fn escape_closes_the_overlay_then_cancels_the_request_and_restores_focus() {
+        use crate::assistant::protocol::PlanContext;
+
+        let mut app = App::headless();
+        let id = app
+            .new_shape(ShapeKind::Rect {
+                rect: Rect::new(10.0, 10.0, 40.0, 30.0),
+                radius: 0.0,
+                corners: None,
+            })
+            .expect("a shape");
+        app.select(vec![id]);
+        app.assistant_panel.input = "放大".to_string();
+        assert_eq!(
+            crate::assistant::panel_input::submit(&mut app),
+            crate::assistant::panel_input::SubmitOutcome::NeedsClarification
+        );
+        let plan = PlanContext::take(&app, "s8");
+        let instance = app.engine.instance();
+        let request = app.assistant_requests.begin(&plan, instance);
+        assert!(app.assistant_requests.is_pending(request));
+
+        // First Esc: the overlay closes, the clarification and the
+        // request stay, and the box keeps the keyboard.
+        let _ctx = panel_frame(
+            &mut app,
+            320.0,
+            vec![key_event(egui::Key::Escape, egui::Modifiers::NONE)],
+        );
+        let clarification = app
+            .assistant_panel
+            .clarification
+            .as_ref()
+            .expect("clarification stays");
+        assert!(!clarification.overlay_open);
+        assert!(app.assistant_requests.is_pending(request));
+
+        // Second Esc: the pending request is cancelled and the canvas gets
+        // its shortcuts back.
+        let ctx = panel_frame(
+            &mut app,
+            320.0,
+            vec![key_event(egui::Key::Escape, egui::Modifiers::NONE)],
+        );
+        assert!(!app.assistant_requests.is_pending(request));
+        assert!(!ctx.egui_wants_keyboard_input(), "back to the drawing");
     }
 }

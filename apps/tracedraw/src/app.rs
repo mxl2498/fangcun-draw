@@ -2474,6 +2474,11 @@ pub struct App {
     pub assistant_plans: crate::assistant::batch::PlanLedger,
     /// Pending model requests and their cancellation (B07).
     pub assistant_requests: crate::assistant::request::RequestTracker,
+    /// The Fangcun Assistant's instruction box, status, clarification
+    /// and follow-up state (B08).
+    pub assistant_panel: crate::assistant::panel_input::PanelState,
+    /// The Fangcun Assistant's multi-step instruction preview (B06/B08).
+    pub assistant_sequence: Option<crate::assistant::sequence::SequencePreview>,
     /// AI agents editing the open drawing (MCP), while allowed.
     #[cfg(not(target_arch = "wasm32"))]
     pub mcp_link: Option<crate::mcp_link::Link>,
@@ -4431,6 +4436,8 @@ impl App {
             assistant_preview: None,
             assistant_plans: Default::default(),
             assistant_requests: Default::default(),
+            assistant_panel: Default::default(),
+            assistant_sequence: None,
             #[cfg(not(target_arch = "wasm32"))]
             mcp_link: None,
             find_state: Default::default(),
@@ -5065,6 +5072,9 @@ impl App {
             self.set_shown_bars(shown);
         }
         // The dockers as they were left: a docker closed stays closed.
+        // The assistant panel's setting decides whether a saved layout
+        // may keep it, so it is known before the layout is put back.
+        self.settings.assistant_panel = s.assistant_panel;
         if let Some(setup) = &s.dockers {
             self.set_docker_setup(setup);
         }
