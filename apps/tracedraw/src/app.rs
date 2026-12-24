@@ -2033,7 +2033,7 @@ pub struct App {
     // ----- added with the full menu structure -----
     pub settings: crate::settings::Settings,
     pub welcome_tab: WelcomeTab,
-    pub(crate) quick: crate::quick_start::Start,
+    pub(crate) quick: Box<crate::quick_start::Start>,
     pub fullscreen_preview: bool,
     pub preview_session: Option<crate::ui::preview::PreviewSession>,
     /// File > Print Preview, while it is open.
@@ -3019,13 +3019,14 @@ pub struct App {
     pub hints: crate::ui::hints::HintsState,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum WelcomeTab {
-    GetStarted,
     Workspace,
     News,
     Learn,
     Templates,
+    #[serde(other)]
+    GetStarted,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -3847,6 +3848,7 @@ impl App {
     /// the Welcome Screen, a new drawing, the last drawing edited, or
     /// nothing at all (#5514).
     pub(crate) fn open_on_start(&mut self) {
+        self.welcome_tab = self.settings.welcome_entry.unwrap_or(WelcomeTab::GetStarted);
         match self.settings.startup {
             crate::settings::Startup::WelcomeScreen => self.show_welcome = true,
             crate::settings::Startup::NewDocument => self.new_document(),
