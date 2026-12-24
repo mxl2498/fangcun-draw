@@ -5831,6 +5831,49 @@ mod tests {
         app.save_as_dialog();
         assert!(matches!(app.dialog, crate::ui::dialogs::Dialog::SaveAs(_)));
     }
+
+    /// Preferences saved before the Fangcun Assistant panel came get it
+    /// in the docker strip, in front, once; closed after, it stays
+    /// closed, and the setting off keeps it out.
+    #[test]
+    fn the_assistant_panel_joins_an_old_docker_strip_once() {
+        let old = migrated(
+            r#"{"upgrades": 16, "dockers": {"open": ["docker.properties"], "front": "docker.properties"}}"#,
+        );
+        let d = old.dockers.expect("dockers");
+        assert_eq!(d.front, "docker.assistant");
+        assert_eq!(d.open.first().map(String::as_str), Some("docker.assistant"));
+        assert!(d.open.contains(&"docker.properties".to_string()));
+        // Already in the strip: left as it was.
+        let there = migrated(
+            r#"{"upgrades": 16, "dockers": {"open": ["docker.assistant"], "front": "docker.assistant"}}"#,
+        );
+        assert_eq!(
+            there.dockers.expect("dockers").open,
+            vec!["docker.assistant".to_string()]
+        );
+        // No saved strip: the default one plus the assistant in front.
+        let none = migrated(r#"{"upgrades": 16}"#);
+        let d = none.dockers.expect("dockers");
+        assert_eq!(d.front, "docker.assistant");
+        assert_eq!(d.open.len(), 4);
+        // Setting off: nothing added.
+        let off = migrated(
+            r#"{"upgrades": 16, "assistant_panel": false, "dockers": {"open": ["docker.properties"], "front": "docker.properties"}}"#,
+        );
+        assert_eq!(
+            off.dockers.expect("dockers").open,
+            vec!["docker.properties".to_string()]
+        );
+        // Closed after the upgrade: stays closed on the next start.
+        let closed = migrated(
+            r#"{"upgrades": 17, "dockers": {"open": ["docker.properties"], "front": "docker.properties"}}"#,
+        );
+        assert_eq!(
+            closed.dockers.expect("dockers").open,
+            vec!["docker.properties".to_string()]
+        );
+    }
 }
 
 #[cfg(test)]
@@ -6017,48 +6060,6 @@ mod context_menu_preference_tests {
         assert_eq!(serde_json::to_string(&prefs).expect("preferences"), "{}");
     }
 
-    /// Preferences saved before the Fangcun Assistant panel came get it
-    /// in the docker strip, in front, once; closed after, it stays
-    /// closed, and the setting off keeps it out.
-    #[test]
-    fn the_assistant_panel_joins_an_old_docker_strip_once() {
-        let old = migrated(
-            r#"{"upgrades": 16, "dockers": {"open": ["docker.properties"], "front": "docker.properties"}}"#,
-        );
-        let d = old.dockers.expect("dockers");
-        assert_eq!(d.front, "docker.assistant");
-        assert_eq!(d.open.first().map(String::as_str), Some("docker.assistant"));
-        assert!(d.open.contains(&"docker.properties".to_string()));
-        // Already in the strip: left as it was.
-        let there = migrated(
-            r#"{"upgrades": 16, "dockers": {"open": ["docker.assistant"], "front": "docker.assistant"}}"#,
-        );
-        assert_eq!(
-            there.dockers.expect("dockers").open,
-            vec!["docker.assistant".to_string()]
-        );
-        // No saved strip: the default one plus the assistant in front.
-        let none = migrated(r#"{"upgrades": 16}"#);
-        let d = none.dockers.expect("dockers");
-        assert_eq!(d.front, "docker.assistant");
-        assert_eq!(d.open.len(), 4);
-        // Setting off: nothing added.
-        let off = migrated(
-            r#"{"upgrades": 16, "assistant_panel": false, "dockers": {"open": ["docker.properties"], "front": "docker.properties"}}"#,
-        );
-        assert_eq!(
-            off.dockers.expect("dockers").open,
-            vec!["docker.properties".to_string()]
-        );
-        // Closed after the upgrade: stays closed on the next start.
-        let closed = migrated(
-            r#"{"upgrades": 17, "dockers": {"open": ["docker.properties"], "front": "docker.properties"}}"#,
-        );
-        assert_eq!(
-            closed.dockers.expect("dockers").open,
-            vec!["docker.properties".to_string()]
-        );
-    }
 }
 
 /// Image > Resample's settings kept for its next opening (#4184): the
