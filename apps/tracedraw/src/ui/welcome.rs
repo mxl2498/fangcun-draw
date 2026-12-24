@@ -288,7 +288,7 @@ fn candidates<T: Copy>(ui: &mut Ui, values: &mut Vec<T>, label: impl Fn(T) -> St
     let chosen = values
         .iter()
         .copied()
-        .find(|&value| ui.button(label(value)).clicked());
+        .find(|&value| ui.selectable_label(false, label(value)).clicked());
     if let Some(value) = chosen {
         values.clear();
         values.push(value);
@@ -300,10 +300,11 @@ fn brief_card(ui: &mut Ui, q: &mut crate::quick_start::Start) -> bool {
         brief::{Brief, Source},
         ProductKind,
     };
+    use crate::ui::btn_icons::Ib;
     if ui
         .add_enabled(
             !q.note.trim().is_empty(),
-            egui::Button::new(tr("welcome.detect")),
+            Ib::with_text("dialog.find", tr("welcome.detect")),
         )
         .clicked()
     {
@@ -350,7 +351,7 @@ fn brief_card(ui: &mut Ui, q: &mut crate::quick_start::Start) -> bool {
             });
         }
         if ui
-            .add_enabled(!brief.conflicts(), egui::Button::new(tr("docker.apply")))
+            .add_enabled(!brief.conflicts(), Ib::new("docker.apply"))
             .clicked()
         {
             brief.apply(&mut q.draft);
