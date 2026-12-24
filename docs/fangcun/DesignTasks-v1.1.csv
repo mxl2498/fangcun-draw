@@ -120,7 +120,7 @@ G08,0.4,操作配方,G07,保存去标识化步骤，在新文档重新映射目�
 G09,0.4,多尺寸延展,G08,同稿生成灯箱和展架副本，列出裁剪及超界风险,TODO,,,,
 G10,0.4,模型评测,G09,同样本同工具权限比较完成率、干预次数、耗时和费用,TODO,,,,
 H01,0.5,宿主调研,A01,记录候选仓库、许可证、构建、插件入口与图层支持,DOING,"('H01 宿主调研（仅依赖 A01）：仓库 GUI 宿主为 eframe/egui（apps/tracedraw/Cargo.toml:eframe/egui；main.rs 为薄入口），渲染后端 tracedraw-render 使用 tiny-skia；位图编解码用 image crate（png/jpeg/bmp/gif/ico/webp/tiff），CDR 位图（shadow/spot）已由 crates/cdr 现有模块覆盖；JS 用 boa_engine。方案对比结论：位图宿主不引入 Qt/QML 新宿主——双宿主并存架构复杂度高、跨端一致性差、与现有 Rust 核心零耦合。建议保持 eframe/egui，位图生成/预览全部由 Rust 核心 + tiny-skia 完成。调研结论已写入 docs/fangcun/h01-host-investigation.md（证据路径）。', '')",,完成宿主调研；下一步 H02 统一界面规范（依赖 H01 + G10，可先起草界面规范，不阻塞于 G10 完成）,
-H02,0.5,统一界面规范,H01 G10,对齐面板状态、图标、快捷键和错误文案,TODO,,,,
+H02,0.5,统一界面规范,H01 G10,对齐面板状态、图标、快捷键和错误文案,DOING,"('H02 统一界面规范（依赖 H01 + G10，可先起草规范，不阻塞于 G10 完成）：基于 eframe/egui，统一对话框（31px 白标题栏、5px 白框、28px 字段高、33px 行距）、工具栏（28–48px 工具行、24px 图标格）、颜色（Tokens：panel/text/text_dim/ACCENT/#FD8601、危险 #D02B2B、链接 #8C8AF8）、字体（13px 正文、中文 Selawik/Noto Sans CJK、i18n 语言包）、AI 面板（assistant_docker / ai_bar / ai_generate_docker）三块统一外观。规范草案已写入 docs/fangcun/h02-ui-spec.md（证据路径）。', '')",,完成界面规范草案；下一步 H03 能力协商（依赖 H02 + G10），可待 G10 完成后再细化颜色取值,
 H03,0.5,能力协商,H02,宿主声明支持的动作，不支持的按钮给出原因,TODO,,,,
 H04,0.5,交换清单,H03,传递任务号、尺寸、透明度、色彩信息与校验值,TODO,,,,
 H05,0.5,模拟往返,H04,通过临时 PNG 和清单返回，旧任务结果被拒,TODO,,,,
