@@ -1,0 +1,41 @@
+name: Task ownership
+on:
+  issue_comment:
+    types: [created]
+permissions:
+  issues: write
+jobs:
+  claim:
+    if: >-
+      !github.event.issue.pull_request && github.event.issue.state == 'open' &&
+      contains(github.event.issue.labels.*.name, '开发任务') &&
+      github.event.comment.user.type == 'User'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    concurrency:
+      group: task-owner-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const {issue, comment} = context.payload
+            const key = {...context.repo, issue_number: issue.number}
+            const api = github.rest.issues
+            const cmd = comment.body.trim()
+            const actor = comment.user.login
+            const release = /^(释放认领|\/unclaim)$/.test(cmd)
+            if (!release && !/^(认领|\/claim)(?:$|[\s+＋:：])/.test(cmd)) return
+            const {data: current} = await api.get(key)
+            if (current.state !== 'open' || !current.labels.some(l => l.name === '开发任务')) return
+            const owners = current.assignees.map(a => a.login)
+            if (release) {
+              if (owners.includes(actor)) await api.removeAssignees({...key, assignees: [actor]})
+              return
+            }
+            if (owners.length) {
+              core.notice(`Already assigned: ${owners.join(', ')}`)
+              return
+            }
+            const {data: result} = await api.addAssignees({...key, assignees: [actor]})
+            if (!result.assignees.some(a => a.login === actor)) core.setFailed('Assignment unavailable; maintainer review needed')
