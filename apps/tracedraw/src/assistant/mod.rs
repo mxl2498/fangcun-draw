@@ -11,13 +11,15 @@
 //! document, history or save state. `batch` is the atomic plan executor
 //! (A09) and its one-success-only, stale-refusing ledger (A10). `intent`
 //! parses Chinese instructions and units (B01). `style` is the font-size
-//! and solid-fill operations (B02). The plan protocol comes with its own
-//! steps (B03).
+//! and solid-fill operations (B02). `protocol` is the plan protocol
+//! validator (B03): strict JSON parsing, alias binding, scope checks and
+//! conversion into executable batch steps.
 
 pub mod batch;
 pub mod guard;
 pub mod intent;
 pub mod movement;
 pub mod preview;
+pub mod protocol;
 pub mod snapshot;
 pub mod style;

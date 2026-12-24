@@ -3,7 +3,8 @@
 //! A plan is a short list of steps bound to the selection snapshot (A05)
 //! it was built from. Executing it:
 //! - validates the steps up front (at most 20 steps and 200 distinct
-//!   targets; finite, non-zero, in-range displacements);
+//!   targets; finite, non-zero, in-range displacements; finite font
+//!   factors above zero and within the B02 range);
 //! - refuses stale plans (the drawing, page or selection changed) and
 //!   targets the A06 guard blocks;
 //! - runs every step inside an engine preview and one history group: if
@@ -18,7 +19,9 @@ use crate::app::App;
 use crate::assistant::guard::{check_app, GuardPolicy};
 use crate::assistant::movement::MAX_DISTANCE_MM;
 use crate::assistant::snapshot::SelectionSnapshot;
+use crate::assistant::style::MAX_FONT_FACTOR;
 use std::collections::BTreeSet;
+use tracedraw_core::document::ShapeKind;
 use tracedraw_core::{Affine, Command, ShapeId};
 
 /// Most steps one plan may carry (spec: 首版一次最多 20 步).
@@ -30,12 +33,18 @@ pub const REMEMBERED_PLANS: usize = 64;
 
 /// One step of a plan. Moves are in page millimetres (right and down
 /// positive), acting on the explicit target ids bound by the host.
+/// Font scales multiply the size of each target text's spans by `factor`
+/// (+20% is 1.2), the same rule as `style::scale_fonts` (B02).
 #[derive(Debug, Clone, PartialEq)]
 pub enum PlanStep {
     Move {
         ids: Vec<ShapeId>,
         dx_mm: f64,
         dy_mm: f64,
+    },
+    ScaleFont {
+        ids: Vec<ShapeId>,
+        factor: f64,
     },
 }
 
@@ -50,7 +59,8 @@ pub enum BatchError {
     TooManyTargets,
     /// A step targets no object.
     EmptyTargets,
-    /// A step has a non-finite, zero or out-of-range displacement.
+    /// A step has a non-finite, zero or out-of-range displacement, or a
+    /// font factor that is non-finite, zero, negative or too large.
     BadStep,
     /// The selection was empty or the A06 guard blocks it.
     Blocked,
@@ -95,6 +105,17 @@ pub fn validate_steps(steps: &[PlanStep]) -> Result<(), BatchError> {
                     return Err(BatchError::BadStep);
                 }
             }
+            PlanStep::ScaleFont { ids, factor } => {
+                if ids.is_empty() {
+                    return Err(BatchError::EmptyTargets);
+                }
+                targets.extend(ids.iter().copied());
+                let finite = factor.is_finite();
+                let in_range = *factor > 0.0 && *factor <= MAX_FONT_FACTOR;
+                if !finite || !in_range {
+                    return Err(BatchError::BadStep);
+                }
+            }
         }
     }
     if targets.len() > MAX_TARGETS {
@@ -109,6 +130,7 @@ pub fn targets_of(steps: &[PlanStep]) -> BTreeSet<ShapeId> {
     for step in steps {
         match step {
             PlanStep::Move { ids, .. } => targets.extend(ids.iter().copied()),
+            PlanStep::ScaleFont { ids, .. } => targets.extend(ids.iter().copied()),
         }
     }
     targets
@@ -203,6 +225,55 @@ pub fn execute(app: &mut App, plan: &Plan) -> Result<usize, BatchError> {
                     transform: Affine::translate((*dx_mm, *dy_mm)),
                 };
                 if app.engine.run(&command).is_err() {
+                    failed = Some(index);
+                    break;
+                }
+            }
+            PlanStep::ScaleFont { ids, factor } => {
+                let mut failed_step = false;
+                for id in ids.iter().copied() {
+                    let Some(shape) = app.doc().find_shape(id) else {
+                        failed_step = true;
+                        break;
+                    };
+                    let ShapeKind::Text {
+                        spans,
+                        origin,
+                        frame,
+                        align,
+                        para,
+                        on_path,
+                    } = shape.kind.clone()
+                    else {
+                        // Only text objects have a font size (B02).
+                        failed_step = true;
+                        break;
+                    };
+                    let spans: Vec<tracedraw_core::TextSpan> = spans
+                        .iter()
+                        .map(|s| {
+                            let mut span = s.clone();
+                            span.size_pt = span.size_pt * *factor;
+                            span
+                        })
+                        .collect();
+                    let command = Command::SetShapeKind {
+                        shape: id,
+                        kind: ShapeKind::Text {
+                            spans,
+                            origin,
+                            frame,
+                            align,
+                            para,
+                            on_path,
+                        },
+                    };
+                    if app.engine.run(&command).is_err() {
+                        failed_step = true;
+                        break;
+                    }
+                }
+                if failed_step {
                     failed = Some(index);
                     break;
                 }
@@ -306,6 +377,35 @@ mod tests {
         assert!(ledger.was_applied(REMEMBERED_PLANS as u64 + 4));
         ledger.mark_applied(10);
         assert_eq!(ledger.len(), REMEMBERED_PLANS);
+    }
+
+    #[test]
+    fn font_scale_steps_are_validated() {
+        let targets = ids(1..2);
+        for factor in [0.0, -1.0, f64::NAN, f64::INFINITY, MAX_FONT_FACTOR + 1.0] {
+            assert_eq!(
+                validate_steps(&[PlanStep::ScaleFont {
+                    ids: targets.clone(),
+                    factor
+                }]),
+                Err(BatchError::BadStep),
+                "{factor}"
+            );
+        }
+        assert_eq!(
+            validate_steps(&[PlanStep::ScaleFont {
+                ids: vec![],
+                factor: 1.2
+            }]),
+            Err(BatchError::EmptyTargets)
+        );
+        assert_eq!(
+            validate_steps(&[PlanStep::ScaleFont {
+                ids: targets,
+                factor: 1.2
+            }]),
+            Ok(())
+        );
     }
 }
 
@@ -517,5 +617,92 @@ mod app_tests {
         perms.set_readonly(false);
         std::fs::set_permissions(&path, perms).expect("writable");
         let _ = std::fs::remove_file(&path);
+    }
+
+    fn text_with_size(app: &mut App, size: f64) -> ShapeId {
+        app.new_shape(ShapeKind::Text {
+            spans: vec![tracedraw_core::TextSpan::new("标题", "Arial", size)],
+            origin: tracedraw_core::Point::new(30.0, 40.0),
+            frame: None,
+            align: Default::default(),
+            para: Default::default(),
+            on_path: None,
+        })
+        .expect("a text")
+    }
+
+    fn font_size(app: &App, id: ShapeId) -> f64 {
+        let shape = app.doc().find_shape(id).expect("text");
+        let ShapeKind::Text { spans, .. } = &shape.kind else {
+            panic!("text expected");
+        };
+        spans.iter().map(|s| s.size_pt).fold(f64::MIN, f64::max)
+    }
+
+    /// A plan that moves one object and scales a text is one undo step
+    /// and one redo step (A09, A10, B02, B03).
+    #[test]
+    fn a_move_and_font_scale_plan_is_one_undo_and_one_redo_step() {
+        let (mut app, rect) = app_with_rect();
+        let text = text_with_size(&mut app, 24.0);
+        app.select(vec![rect, text]);
+        let plan = plan_of(
+            &app,
+            10,
+            vec![
+                move_step(vec![rect], 1.0, -3.0),
+                PlanStep::ScaleFont {
+                    ids: vec![text],
+                    factor: 1.2,
+                },
+            ],
+        );
+        let undo_before = app.engine.undo_len();
+        assert_eq!(execute(&mut app, &plan), Ok(2));
+        assert_eq!(app.engine.undo_len(), undo_before + 1);
+        assert!(same_rect(
+            bounds(&app, rect),
+            Rect::new(11.0, 7.0, 41.0, 27.0)
+        ));
+        assert!(close(font_size(&app, text), 28.8));
+
+        app.undo();
+        assert!(same_rect(
+            bounds(&app, rect),
+            Rect::new(10.0, 10.0, 40.0, 30.0)
+        ));
+        assert!(close(font_size(&app, text), 24.0));
+        app.redo();
+        assert!(same_rect(
+            bounds(&app, rect),
+            Rect::new(11.0, 7.0, 41.0, 27.0)
+        ));
+        assert!(close(font_size(&app, text), 28.8));
+    }
+
+    /// A scale_font step on a non-text object fails the batch and rolls
+    /// the earlier move back (A09, B03).
+    #[test]
+    fn a_scale_font_step_on_a_non_text_fails_and_rolls_back() {
+        let (mut app, rect) = app_with_rect();
+        let text = text_with_size(&mut app, 24.0);
+        app.select(vec![rect, text]);
+        let rect_before = bounds(&app, rect);
+        let plan = plan_of(
+            &app,
+            11,
+            vec![
+                move_step(vec![rect, text], 1.0, 0.0),
+                PlanStep::ScaleFont {
+                    ids: vec![rect],
+                    factor: 1.2,
+                },
+            ],
+        );
+        assert_eq!(execute(&mut app, &plan), Err(BatchError::StepFailed(1)));
+        assert!(same_rect(bounds(&app, rect), rect_before));
+        assert!(close(font_size(&app, text), 24.0));
+        assert_eq!(app.selection, vec![rect, text]);
+        assert!(!app.assistant_plans.was_applied(11));
     }
 }
