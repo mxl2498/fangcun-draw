@@ -1436,20 +1436,23 @@ mod app_tests {
         );
         assert!(validate(&json, &ctx2).is_ok());
 
-        // The drawing changed after the plan was made: stale revision.
+        // The drawing changed after the plan was made: the host binds the
+        // new revision, so the old plan is stale.
         app.run(tracedraw_core::Command::SetTitle {
             title: "changed".to_string(),
         });
+        let ctx3 = PlanContext::take(&app, "d2");
+        assert_ne!(ctx3.revision, ctx2.revision);
         let json = plan_json(
             "d2",
-            &ctx2.page,
+            &ctx3.page,
             ctx2.revision,
             r#"["t1","r1"]"#,
             "selection",
             &move_steps(r#"["t1"]"#),
         );
         assert_eq!(
-            validate(&json, &ctx2).unwrap_err(),
+            validate(&json, &ctx3).unwrap_err(),
             PlanError::StaleRevision
         );
     }
