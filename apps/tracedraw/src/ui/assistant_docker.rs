@@ -35,6 +35,7 @@ pub fn assistant(app: &mut App, ui: &mut Ui) {
     );
     ui.add_space(6.0);
     context_bar(app, ui);
+    crate::assistant::panel::show(app, ui);
     let locate_key = "assistant.locate_selection";
     if ui
         .add_enabled(
@@ -561,6 +562,18 @@ mod render_tests {
             out.shapes.iter().for_each(|c| walk(&c.shape, &mut found));
         }
         found
+    }
+
+    #[test]
+    fn stop_is_visible_only_for_a_pending_request() {
+        let mut app = App::headless();
+        let stop = tr("docker.stop");
+        assert!(!texts(&mut app, 320.0).contains(&stop));
+        let ctx = crate::assistant::protocol::PlanContext::take(&app, "panel");
+        let id = app.assistant_requests.begin(&ctx, app.engine.instance());
+        assert!(texts(&mut app, 320.0).contains(&stop));
+        assert!(app.assistant_requests.cancel(id));
+        assert!(!texts(&mut app, 320.0).contains(&stop));
     }
 
     /// With nothing chosen the panel says so (A05).

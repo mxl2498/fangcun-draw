@@ -29,10 +29,13 @@
 //! touching the canvas.
 
 pub mod batch;
+pub mod follow_up;
 pub mod guard;
+pub mod input;
 pub mod intent;
 pub mod movement;
 pub mod outbound;
+pub mod panel;
 pub mod preview;
 pub mod protocol;
 pub mod provider;

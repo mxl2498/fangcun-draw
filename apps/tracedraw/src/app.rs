@@ -2472,6 +2472,7 @@ pub struct App {
     pub assistant_preview: Option<crate::assistant::preview::PreviewState>,
     /// Plan ids that already succeeded, so a plan commits only once (A10).
     pub assistant_plans: crate::assistant::batch::PlanLedger,
+    pub assistant_panel_state: crate::assistant::panel::Panel,
     /// Pending model requests and their cancellation (B07).
     pub assistant_requests: crate::assistant::request::RequestTracker,
     /// AI agents editing the open drawing (MCP), while allowed.
@@ -4430,6 +4431,7 @@ impl App {
             assistant_move: Default::default(),
             assistant_preview: None,
             assistant_plans: Default::default(),
+            assistant_panel_state: Default::default(),
             assistant_requests: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             mcp_link: None,
@@ -6552,6 +6554,9 @@ impl App {
     /// next one comes to the front (with none left the column closes), or
     /// its window closes.
     pub fn close_docker(&mut self, tab: DockerTab) {
+        if tab == DockerTab::Assistant {
+            self.assistant_panel_state.cancel(&mut self.assistant_requests);
+        }
         // A panel in a window of its own is opened there again (#3950).
         self.closed_own_windows.retain(|f| f.tab != tab);
         if let Some(f) = self
