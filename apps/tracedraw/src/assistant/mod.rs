@@ -13,7 +13,11 @@
 //! parses Chinese instructions and units (B01). `style` is the font-size
 //! and solid-fill operations (B02). `protocol` is the plan protocol
 //! validator (B03): strict JSON parsing, alias binding, scope checks and
-//! conversion into executable batch steps.
+//! conversion into executable batch steps. `provider` is the model
+//! provider adapter (B04): connection settings, base URL rules, request
+//! building for Chat Completions and Responses, reply parsing, status
+//! classification, secret redaction and offline replay of recorded
+//! answers.
 
 pub mod batch;
 pub mod guard;
@@ -21,5 +25,6 @@ pub mod intent;
 pub mod movement;
 pub mod preview;
 pub mod protocol;
+pub mod provider;
 pub mod snapshot;
 pub mod style;
