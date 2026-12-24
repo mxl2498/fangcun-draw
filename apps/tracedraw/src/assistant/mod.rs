@@ -17,15 +17,12 @@
 //! provider adapter (B04): connection settings, base URL rules, request
 //! building for Chat Completions and Responses, reply parsing, status
 //! classification, secret redaction and offline replay of recorded
-//! answers. `outbound` is the outbound data control (B05): what may leave
-//! the machine, the preview of every sent and omitted field, the send
-//! gate and a log line without keys or values.
+//! answers.
 
 pub mod batch;
 pub mod guard;
 pub mod intent;
 pub mod movement;
-pub mod outbound;
 pub mod preview;
 pub mod protocol;
 pub mod provider;
