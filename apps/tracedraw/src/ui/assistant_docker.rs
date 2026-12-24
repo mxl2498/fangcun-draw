@@ -469,6 +469,9 @@ pub fn option(app: &mut App, ui: &mut Ui) {
         app.settings.assistant_panel = on;
         if !on {
             close(app);
+        } else if app.docker_place(DockerTab::Assistant).is_none() {
+            // Switched back on: the panel comes back into sight at once.
+            app.open_docker(DockerTab::Assistant);
         }
     }
 }

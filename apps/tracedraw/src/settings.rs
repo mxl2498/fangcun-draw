@@ -2116,7 +2116,7 @@ fn default_desktop() -> [u8; 3] {
 }
 
 /// How many one-time upgrades `Settings::upgrade` knows.
-const UPGRADES: u32 = 16;
+const UPGRADES: u32 = 17;
 
 fn default_outline_units() -> String {
     "pt".into()
@@ -4262,7 +4262,8 @@ impl Settings {
     ///    into focus, Smooth zoom, pictures imported as links, the Color
     ///    panel's Apply while choosing, Undo selecting what changed,
     ///    automatic custom hyphenation, dialogs held in the middle and
-    ///    the AI features (unless a service was set up) start off.
+    ///    the AI features (unless a service was set up) start off; 17.
+    ///    the Fangcun Assistant panel joins the docker strip.
     pub fn upgrade(mut self) -> Settings {
         self.autocorrect.upgrade();
         self.quick_export_folders
@@ -4406,6 +4407,45 @@ impl Settings {
         if self.upgrades < 16 {
             self.treat_all_filled = true;
         }
+        // The Fangcun Assistant panel came after these preferences were
+        // saved: it joins the docker strip once, in front, so whoever had
+        // the program before the panel came sees it. Closed after, it
+        // stays closed.
+        if self.upgrades < 17 && self.assistant_panel {
+            let in_strip = |keys: &[String]| keys.iter().any(|k| k == "docker.assistant");
+            match &mut self.dockers {
+                Some(setup) => {
+                    let listed = in_strip(&setup.open)
+                        || in_strip(&setup.left)
+                        || in_strip(&setup.inner)
+                        || in_strip(&setup.left_inner)
+                        || setup.floating.iter().any(|f| f.tab == "docker.assistant")
+                        || setup
+                            .stacks
+                            .iter()
+                            .any(|s| s.tab == "docker.assistant" || in_strip(&s.group));
+                    if !listed {
+                        setup.open.insert(0, "docker.assistant".to_string());
+                        setup.front = "docker.assistant".to_string();
+                    }
+                }
+                None => {
+                    self.dockers = Some(crate::settings::DockerSetup {
+                        open: [
+                            "docker.assistant",
+                            "docker.hints",
+                            "docker.properties",
+                            "docker.objects",
+                        ]
+                        .iter()
+                        .map(|k| k.to_string())
+                        .collect(),
+                        front: "docker.assistant".to_string(),
+                        ..Default::default()
+                    });
+                }
+            }
+        }
         self.upgrades = self.upgrades.max(UPGRADES);
         self.migrate_ai();
         migrate_command_keys(&mut self.shortcuts);
@@ -4480,6 +4520,21 @@ impl Settings {
         let mut settings = Settings {
             theme: crate::theme::Theme::Dark.id().to_string(),
             colored_icons: true,
+            // A first start shows the Fangcun Assistant panel in front,
+            // with the dockers the default strip holds.
+            dockers: Some(DockerSetup {
+                open: [
+                    "docker.assistant",
+                    "docker.hints",
+                    "docker.properties",
+                    "docker.objects",
+                ]
+                .iter()
+                .map(|k| k.to_string())
+                .collect(),
+                front: "docker.assistant".to_string(),
+                ..Default::default()
+            }),
             ..Settings::default()
         };
         if crate::shortcuts::mac_keys() {
@@ -5776,6 +5831,49 @@ mod tests {
         app.save_as_dialog();
         assert!(matches!(app.dialog, crate::ui::dialogs::Dialog::SaveAs(_)));
     }
+
+    /// Preferences saved before the Fangcun Assistant panel came get it
+    /// in the docker strip, in front, once; closed after, it stays
+    /// closed, and the setting off keeps it out.
+    #[test]
+    fn the_assistant_panel_joins_an_old_docker_strip_once() {
+        let old = migrated(
+            r#"{"upgrades": 16, "dockers": {"open": ["docker.properties"], "front": "docker.properties"}}"#,
+        );
+        let d = old.dockers.expect("dockers");
+        assert_eq!(d.front, "docker.assistant");
+        assert_eq!(d.open.first().map(String::as_str), Some("docker.assistant"));
+        assert!(d.open.contains(&"docker.properties".to_string()));
+        // Already in the strip: left as it was.
+        let there = migrated(
+            r#"{"upgrades": 16, "dockers": {"open": ["docker.assistant"], "front": "docker.assistant"}}"#,
+        );
+        assert_eq!(
+            there.dockers.expect("dockers").open,
+            vec!["docker.assistant".to_string()]
+        );
+        // No saved strip: the default one plus the assistant in front.
+        let none = migrated(r#"{"upgrades": 16}"#);
+        let d = none.dockers.expect("dockers");
+        assert_eq!(d.front, "docker.assistant");
+        assert_eq!(d.open.len(), 4);
+        // Setting off: nothing added.
+        let off = migrated(
+            r#"{"upgrades": 16, "assistant_panel": false, "dockers": {"open": ["docker.properties"], "front": "docker.properties"}}"#,
+        );
+        assert_eq!(
+            off.dockers.expect("dockers").open,
+            vec!["docker.properties".to_string()]
+        );
+        // Closed after the upgrade: stays closed on the next start.
+        let closed = migrated(
+            r#"{"upgrades": 17, "dockers": {"open": ["docker.properties"], "front": "docker.properties"}}"#,
+        );
+        assert_eq!(
+            closed.dockers.expect("dockers").open,
+            vec!["docker.properties".to_string()]
+        );
+    }
 }
 
 #[cfg(test)]
@@ -5961,6 +6059,7 @@ mod context_menu_preference_tests {
         assert!(prefs.is_default());
         assert_eq!(serde_json::to_string(&prefs).expect("preferences"), "{}");
     }
+
 }
 
 /// Image > Resample's settings kept for its next opening (#4184): the
