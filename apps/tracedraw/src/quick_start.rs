@@ -155,8 +155,11 @@ fn web_storage() -> Result<web_sys::Storage, DraftError> {
         .ok_or(DraftError("local draft storage is unavailable"))
 }
 
+pub(crate) mod brief;
+
 #[derive(Default)]
 pub(crate) struct Start {
+    pub detected: Option<brief::Brief>,
     pub draft: OrderDraft,
     pub note: String,
     pub editing: bool,
@@ -174,6 +177,7 @@ impl Start {
             Ok(Some(draft)) => {
                 self.draft = draft;
                 self.note.clear();
+                self.detected = None;
                 self.saved = true;
                 self.failed = false;
             }

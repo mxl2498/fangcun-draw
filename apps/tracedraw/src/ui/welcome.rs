@@ -1,10 +1,10 @@
 //! Welcome Screen: Get Started (new, open, recent documents), Workspace,
 //! What's New, Learn, Templates.
 
-use crate::ui::btn_icons::IconUi;
 use crate::app::{App, WelcomeTab};
 use crate::i18n::{tr, trf};
 use crate::theme::Tokens;
+use crate::ui::btn_icons::IconUi;
 use crate::ui::icons;
 use crate::ui::tips::RichTip;
 use egui::Ui;
@@ -280,6 +280,86 @@ fn studio_banner(ui: &mut Ui, compact: bool) {
     p.line_segment([c + vec2(-53., -54.) * s, c + vec2(-53., 54.) * s], line);
 }
 
+fn candidates<T: Copy>(ui: &mut Ui, values: &mut Vec<T>, label: impl Fn(T) -> String) {
+    if let [value] = values.as_slice() {
+        ui.strong(label(*value));
+        return;
+    }
+    let chosen = values
+        .iter()
+        .copied()
+        .find(|&value| ui.selectable_label(false, label(value)).clicked());
+    if let Some(value) = chosen {
+        values.clear();
+        values.push(value);
+    }
+}
+
+fn brief_card(ui: &mut Ui, q: &mut crate::quick_start::Start) -> bool {
+    use crate::quick_start::{
+        brief::{Brief, Source},
+        ProductKind,
+    };
+    use crate::ui::btn_icons::Ib;
+    if ui
+        .add_enabled(
+            !q.note.trim().is_empty(),
+            Ib::with_text("dialog.find", tr("welcome.detect")),
+        )
+        .clicked()
+    {
+        q.detected = Some(Brief::parse(&q.note));
+    }
+    let Some(brief) = &mut q.detected else {
+        return false;
+    };
+    if brief.empty() {
+        ui.label(tr("welcome.no_fields"));
+        return false;
+    }
+    ui.group(|ui| {
+        if brief.conflicts() {
+            ui.colored_label(ui.visuals().warn_fg_color, tr("welcome.resolve"));
+        }
+        ui.horizontal_wrapped(|ui| {
+            candidates(ui, &mut brief.kinds, |kind| {
+                tr(match kind {
+                    ProductKind::Poster => "welcome.poster",
+                    ProductKind::Card => "welcome.tpl_business_card",
+                    ProductKind::Label => "welcome.label",
+                    ProductKind::Other => "assistant.kind_other",
+                })
+                .to_string()
+            });
+            candidates(ui, &mut brief.sizes, |(w, h)| format!("{w} × {h} mm"));
+            if !brief.quantities.is_empty() {
+                ui.label(tr("print.copies"));
+                candidates(ui, &mut brief.quantities, |n| n.to_string());
+            }
+        });
+        if !brief.sources.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(tr("tpl.source"));
+                candidates(ui, &mut brief.sources, |source| {
+                    tr(match source {
+                        Source::Table => "tool.table",
+                        Source::Manual => "welcome.manual_source",
+                        Source::Image => "aigen.source",
+                    })
+                    .to_string()
+                });
+            });
+        }
+        if ui
+            .add_enabled(!brief.conflicts(), Ib::new("docker.apply"))
+            .clicked()
+        {
+            brief.apply(&mut q.draft);
+        }
+    });
+    brief.conflicts()
+}
+
 fn quick_actions(app: &mut App, ui: &mut Ui) {
     use crate::quick_start::{clear, save, ProductKind as Kind};
     use crate::ui::btn_icons::Ib;
@@ -332,13 +412,19 @@ fn quick_actions(app: &mut App, ui: &mut Ui) {
         .vscroll(true)
         .show(ui.ctx(), |ui| {
             ui.label(tr("welcome.local_note"));
-            ui.add(
-                egui::TextEdit::multiline(&mut q.note)
-                    .desired_rows(2)
-                    .desired_width(f32::INFINITY)
-                    .char_limit(2048),
-            );
+            if ui
+                .add(
+                    egui::TextEdit::multiline(&mut q.note)
+                        .desired_rows(2)
+                        .desired_width(f32::INFINITY)
+                        .char_limit(2048),
+                )
+                .changed()
+            {
+                q.detected = None;
+            }
             let before = q.draft.clone();
+            let unresolved = brief_card(ui, q);
             ui.horizontal_wrapped(|ui| {
                 for (kind, key) in [
                     (Kind::Poster, "welcome.poster"),
@@ -371,7 +457,10 @@ fn quick_actions(app: &mut App, ui: &mut Ui) {
             ui.separator();
             ui.horizontal_wrapped(|ui| {
                 if ui
-                    .add(Ib::with_text("print.sheet_save", tr("dialog.save")))
+                    .add_enabled(
+                        !unresolved,
+                        Ib::with_text("print.sheet_save", tr("dialog.save")),
+                    )
                     .clicked()
                 {
                     q.failed = save(&q.draft).is_err();
@@ -390,7 +479,7 @@ fn quick_actions(app: &mut App, ui: &mut Ui) {
                 }
                 create = ui
                     .add_enabled(
-                        q.draft.width_mm > 0 && q.draft.height_mm > 0,
+                        !unresolved && q.draft.width_mm > 0 && q.draft.height_mm > 0,
                         Ib::new("welcome.create_order"),
                     )
                     .clicked();
@@ -516,7 +605,13 @@ fn recent_documents(app: &mut App, ui: &mut Ui, phone: bool) {
     // As many as Options > General keeps (#4608); a lower number set
     // there leaves out the oldest until the list is next written.
     let kept = app.settings.recent_documents_kept();
-    let recent: Vec<_> = app.settings.recent_files.iter().take(kept).cloned().collect();
+    let recent: Vec<_> = app
+        .settings
+        .recent_files
+        .iter()
+        .take(kept)
+        .cloned()
+        .collect();
     if recent.is_empty() {
         ui.label(egui::RichText::new(tr("welcome.no_recent")).color(Tokens::text_dim()));
     }

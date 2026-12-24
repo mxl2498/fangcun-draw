@@ -4087,36 +4087,39 @@ fn delete_by(
     fresh: impl Fn() -> (egui::Context, App, ShapeId),
 ) -> (egui::Context, App, ShapeId) {
     match route {
-        DeleteRoute::DeleteKey | DeleteRoute::BackspaceKey => {
+        DeleteRoute::NodeMenu => delete_from_node_menu(fresh),
+        DeleteRoute::EditMenu | DeleteRoute::DeleteKey | DeleteRoute::BackspaceKey => {
             let (ctx, mut app, id) = fresh();
-            let k = if route == DeleteRoute::DeleteKey {
-                egui::Key::Delete
+            if route == DeleteRoute::EditMenu {
+                assert!(
+                    crate::ui::menus::run_command(&mut app, &ctx, "menu.edit.delete"),
+                    "Edit > Delete is enabled"
+                );
             } else {
-                egui::Key::Backspace
-            };
-            frame(
-                &ctx,
-                &mut app,
-                vec![key(k, Modifiers::NONE)],
-                Modifiers::NONE,
-            );
-            frame(&ctx, &mut app, Vec::new(), Modifiers::NONE);
-            (ctx, app, id)
-        }
-        DeleteRoute::EditMenu => {
-            let (ctx, mut app, id) = fresh();
-            assert!(
-                crate::ui::menus::run_command(&mut app, &ctx, "menu.edit.delete"),
-                "Edit > Delete is enabled"
-            );
-            (ctx, app, id)
-        }
-        DeleteRoute::NodeMenu => {
-            let (ctx, app, id, ran) = click_node_menu_row("context.node_delete", fresh);
-            assert!(ran, "the node menu's Delete is enabled");
+                let k = if route == DeleteRoute::DeleteKey {
+                    egui::Key::Delete
+                } else {
+                    egui::Key::Backspace
+                };
+                frame(
+                    &ctx,
+                    &mut app,
+                    vec![key(k, Modifiers::NONE)],
+                    Modifiers::NONE,
+                );
+                frame(&ctx, &mut app, Vec::new(), Modifiers::NONE);
+            }
             (ctx, app, id)
         }
     }
+}
+
+fn delete_from_node_menu(
+    fresh: impl Fn() -> (egui::Context, App, ShapeId),
+) -> (egui::Context, App, ShapeId) {
+    let (ctx, app, id, ran) = click_node_menu_row("context.node_delete", fresh);
+    assert!(ran, "the node menu's Delete is enabled");
+    (ctx, app, id)
 }
 
 /// With the Shape tool and a node chosen, Delete by `route` takes that
