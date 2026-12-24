@@ -2478,6 +2478,11 @@ pub struct App {
     pub assistant_proof: Option<crate::assistant::proof::ProofOutcome>,
     /// Pending model requests and their cancellation (B07).
     pub assistant_requests: crate::assistant::request::RequestTracker,
+    /// The Fangcun Assistant's instruction box, status, clarification
+    /// and follow-up state (B08).
+    pub assistant_panel: crate::assistant::panel_input::PanelState,
+    /// The Fangcun Assistant's multi-step instruction preview (B06/B08).
+    pub assistant_sequence: Option<crate::assistant::sequence::SequencePreview>,
     /// AI agents editing the open drawing (MCP), while allowed.
     #[cfg(not(target_arch = "wasm32"))]
     pub mcp_link: Option<crate::mcp_link::Link>,
@@ -4438,6 +4443,8 @@ impl App {
             assistant_panel_state: Default::default(),
             assistant_proof: None,
             assistant_requests: Default::default(),
+            assistant_panel: Default::default(),
+            assistant_sequence: None,
             #[cfg(not(target_arch = "wasm32"))]
             mcp_link: None,
             find_state: Default::default(),
