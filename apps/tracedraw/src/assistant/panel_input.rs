@@ -1281,7 +1281,8 @@ mod tests {
             distance_mm: mm,
         };
         assert_eq!(merge_intents(&[up(3.0)], &[up(2.0)]), vec![up(5.0)]);
-        assert_eq!(merge_intents(&[up(3.0)], &[down(2.0)]), vec![down(1.0)]);
+        assert_eq!(merge_intents(&[up(3.0)], &[down(2.0)]), vec![up(1.0)]);
+        assert_eq!(merge_intents(&[up(1.0)], &[down(3.0)]), vec![down(2.0)]);
         assert_eq!(merge_intents(&[up(3.0)], &[up(-3.0)]), Vec::new());
         let right = Intent::Move {
             direction: MoveDirection::Right,

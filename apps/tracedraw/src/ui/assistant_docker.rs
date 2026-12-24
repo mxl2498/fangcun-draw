@@ -1171,7 +1171,18 @@ mod render_tests {
     /// returning the context so focus can be checked afterwards.
     fn panel_frame(app: &mut App, width: f32, events: Vec<egui::Event>) -> egui::Context {
         let ctx = crate::theme::ui_context();
-        let raw = |events: Vec<egui::Event>| egui::RawInput {
+        run_panel_frame(app, &ctx, width, Vec::new());
+        ctx.memory_mut(|memory| {
+            memory.request_focus(egui::Id::new("assistant_instruction_box"));
+        });
+        run_panel_frame(app, &ctx, width, Vec::new());
+        run_panel_frame(app, &ctx, width, events);
+        ctx
+    }
+
+    // Keep TextEdit's composition range and key state between IME frames.
+    fn run_panel_frame(app: &mut App, ctx: &egui::Context, width: f32, events: Vec<egui::Event>) {
+        let raw = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
                 egui::vec2(width, 2000.0),
@@ -1179,16 +1190,8 @@ mod render_tests {
             events,
             ..Default::default()
         };
-        let mut out = ctx.run_ui(raw(Vec::new()), |ui| assistant(app, ui));
+        let mut out = ctx.run_ui(raw, |ui| assistant(app, ui));
         out.textures_delta.clear();
-        ctx.memory_mut(|memory| {
-            memory.request_focus(egui::Id::new("assistant_instruction_box"));
-        });
-        let mut out = ctx.run_ui(raw(Vec::new()), |ui| assistant(app, ui));
-        out.textures_delta.clear();
-        let mut out = ctx.run_ui(raw(events), |ui| assistant(app, ui));
-        out.textures_delta.clear();
-        ctx
     }
 
     /// The instruction box draws its section, submit button and the
@@ -1342,7 +1345,7 @@ mod render_tests {
             })
             .expect("a shape");
         app.select(vec![id]);
-        let _ctx = panel_frame(
+        let ctx = panel_frame(
             &mut app,
             320.0,
             vec![
@@ -1353,28 +1356,46 @@ mod render_tests {
                 key_event(egui::Key::Enter, egui::Modifiers::NONE),
             ],
         );
-        assert_eq!(app.assistant_panel.input, "");
+        assert_eq!(app.assistant_panel.input, "上移 3 毫米");
+        assert!(!app.assistant_panel.input.contains('\n'));
         assert!(app.assistant_sequence.is_none());
         assert!(app.assistant_panel.notice.is_none());
 
-        // A candidate and its Enter in one frame only commit the text.
-        let _ctx = panel_frame(
-            &mut app,
-            320.0,
-            vec![
-                egui::Event::Ime(egui::ImeEvent::Commit("上移 3 毫米".into())),
-                key_event(egui::Key::Enter, egui::Modifiers::NONE),
-            ],
-        );
+        // A new frame must keep the composition range from the first one.
+        let mut release = key_event(egui::Key::Enter, egui::Modifiers::NONE);
+        if let egui::Event::Key { pressed, .. } = &mut release {
+            *pressed = false;
+        }
+        run_panel_frame(&mut app, &ctx, 320.0, vec![release.clone()]);
+        let enter = || key_event(egui::Key::Enter, egui::Modifiers::NONE);
+        let commit = egui::Event::Ime(egui::ImeEvent::Commit("上移 3 毫米".into()));
+        run_panel_frame(&mut app, &ctx, 320.0, vec![commit, enter()]);
         assert!(app.assistant_sequence.is_none());
+        assert!(!app.assistant_panel.ime.is_composing());
         assert_eq!(app.assistant_panel.input, "上移 3 毫米");
-        let _ctx = panel_frame(
-            &mut app,
-            320.0,
-            vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)],
-        );
+        run_panel_frame(&mut app, &ctx, 320.0, vec![release]);
+        run_panel_frame(&mut app, &ctx, 320.0, vec![enter()]);
         assert!(app.assistant_sequence.is_some(), "Enter submitted");
         assert_eq!(app.assistant_panel.input, "");
+    }
+
+    #[test]
+    fn cancelling_preedit_removes_only_the_candidate() {
+        let mut app = App::headless();
+        let preedit = |text: &str| {
+            egui::Event::Ime(egui::ImeEvent::Preedit {
+                text: text.into(),
+                active_range_chars: None,
+            })
+        };
+        let ctx = panel_frame(&mut app, 320.0, vec![preedit("shang")]);
+        assert_eq!(app.assistant_panel.input, "shang");
+        assert!(app.assistant_panel.ime.is_composing());
+        run_panel_frame(&mut app, &ctx, 320.0, vec![preedit("")]);
+        assert_eq!(app.assistant_panel.input, "");
+        assert!(!app.assistant_panel.ime.is_composing());
+        assert!(app.assistant_sequence.is_none());
+        assert!(app.assistant_panel.notice.is_none());
     }
 
     /// Esc closes the clarification overlay first, then cancels the
