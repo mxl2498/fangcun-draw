@@ -30,6 +30,8 @@ pub enum Check {
     RgbColor,
     /// Objects entirely outside the page and its bleed.
     OffPage,
+    Margin,
+    ShortBleed,
     /// Bitmaps below the minimum resolution, as placed.
     LowResBitmap,
     /// Bitmaps above the maximum resolution (they make big files for no
@@ -61,7 +63,9 @@ pub enum Severity {
 }
 
 impl Check {
-    pub const ALL: [Check; 15] = [
+    pub const ALL: [Check; 17] = [
+        Check::Margin,
+        Check::ShortBleed,
         Check::EmptyText,
         Check::TextOverflow,
         Check::MissingFont,
@@ -89,6 +93,8 @@ impl Check {
             Check::RichBlackText => "rich_black_text",
             Check::RgbColor => "rgb_color",
             Check::OffPage => "off_page",
+            Check::Margin => "margin",
+            Check::ShortBleed => "short_bleed",
             Check::LowResBitmap => "low_res_bitmap",
             Check::HighResBitmap => "high_res_bitmap",
             Check::ThinOutline => "thin_outline",
@@ -102,7 +108,19 @@ impl Check {
 
     /// The check's name (i18n key).
     pub fn key(self) -> String {
-        format!("preflight.check.{}", self.id())
+        match self {
+            Check::Margin => "options.page_margins".into(),
+            Check::ShortBleed => "dialog.print_bleed".into(),
+            _ => format!("preflight.check.{}", self.id()),
+        }
+    }
+
+    pub fn hint_key(self) -> String {
+        match self {
+            Check::Margin => "contact_sheet.margin_desc".into(),
+            Check::ShortBleed => "options.bleed_tip".into(),
+            _ => format!("preflight.hint.{}", self.id()),
+        }
     }
 
     pub fn severity(self) -> Severity {
@@ -193,6 +211,8 @@ pub fn run(doc: &Document, missing_fonts: &[String], prefs: &PreflightPrefs) -> 
             page.size.width + bleed,
             page.size.height + bleed,
         );
+        let trim = Rect::new(0.0, 0.0, page.size.width, page.size.height);
+        let margin = doc.margin_box(pi, trim);
         let mut objects = 0usize;
         for layer in &page.layers {
             let hidden = !layer.visible || !layer.printable;
@@ -227,6 +247,28 @@ pub fn run(doc: &Document, missing_fonts: &[String], prefs: &PreflightPrefs) -> 
                         detail: String::new(),
                         inner: Vec::new(),
                     });
+                }
+                if margin.is_some() || bleed > 0.0 {
+                    let b = s.bounds();
+                    if b.x1 > 0.0 && b.y1 > 0.0 && b.x0 < trim.x1 && b.y0 < trim.y1 {
+                        if let Some(m) = margin {
+                            let over = (m.x0 - b.x0)
+                                .max(m.y0 - b.y0)
+                                .max(b.x1 - m.x1)
+                                .max(b.y1 - m.y1);
+                            if over > 1e-6 {
+                                ctx.issue(&mut out, Check::Margin, format!("+{over:.2} mm"));
+                            }
+                        }
+                        if bleed > 0.0 {
+                            let reach = [-b.x0, -b.y0, b.x1 - trim.x1, b.y1 - trim.y1];
+                            if let Some(mm) = reach.into_iter().filter(|v| *v >= 0.0).reduce(f64::min) {
+                                if mm + 1e-6 < bleed {
+                                    ctx.issue(&mut out, Check::ShortBleed, format!("{mm:.2} < {bleed:.2} mm"));
+                                }
+                            }
+                        }
+                    }
                 }
                 visit(&ctx, s, Affine::IDENTITY, &mut out);
             }
@@ -828,7 +870,9 @@ mod tests {
         for c in Check::ALL {
             let name = crate::i18n::tr(&c.key());
             assert!(!name.starts_with("preflight."), "{}", c.id());
-            let hint = crate::i18n::tr(&format!("preflight.hint.{}", c.id()));
+            let hint = crate::i18n::tr(&c.hint_key());
+            assert_ne!(name, c.key());
+            assert_ne!(hint, c.hint_key());
             assert!(!hint.starts_with("preflight."), "{}", c.id());
         }
     }

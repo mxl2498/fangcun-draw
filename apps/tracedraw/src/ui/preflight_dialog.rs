@@ -228,7 +228,7 @@ pub fn dialog(app: &mut App, ctx: &egui::Context, st: &mut PreflightState, close
             None => None,
         };
         let hint = check
-            .map(|c| tr(&format!("preflight.hint.{}", c.id())))
+            .map(|c| tr(&c.hint_key()))
             .unwrap_or_else(|| tr("preflight.pick_hint"));
         ui.allocate_ui_with_layout(
             vec2(COLS.iter().sum::<f32>(), 34.0),
@@ -525,15 +525,18 @@ fn issue_table(app: &mut App, ui: &mut Ui, st: &mut PreflightState) {
 
 /// Go to the issue's page and select its object.
 pub fn show_issue(app: &mut App, issue: &Issue) {
+    if issue.shape.is_some_and(|id| app.doc().find_shape(id).is_none())
+        || issue.page.is_some_and(|p| p >= app.doc().pages.len())
+    {
+        return;
+    }
     if let Some(p) = issue.page {
         if p != app.page_index() {
             app.goto_page(p);
         }
     }
     if let Some(id) = issue.shape {
-        if app.doc().find_shape(id).is_some() {
-            app.select(vec![id]);
-        }
+        app.select(vec![id]);
     }
 }
 
@@ -637,6 +640,49 @@ fn settings(app: &mut App, ui: &mut Ui) {
 mod tests {
     use super::*;
     use tracedraw_core::{document::ShapeKind, geometry::Size, Document};
+
+    #[test]
+    fn trim_warnings_follow_the_page_and_ignore_deleted_targets() {
+        let mut app = App::headless();
+        let mut doc = Document::new("test", Size::new(100.0, 100.0));
+        doc.metadata.margins = Some(tracedraw_core::document::PageMargins::uniform(5.0));
+        doc.metadata.bleed = 3.0;
+        let mut back = doc.pages[0].clone();
+        back.id = doc.ids_mut().page();
+        back.layers[0].id = doc.ids_mut().layer();
+        let id = doc.ids_mut().shape();
+        let mut shape = tracedraw_core::Shape::new(
+            id,
+            ShapeKind::Rect {
+                rect: tracedraw_core::Rect::new(-1.0, 10.0, 20.0, 30.0),
+                radius: 0.0,
+                corners: None,
+            },
+        );
+        shape.stroke = None;
+        back.layers[0].shapes.push(shape);
+        doc.pages.push(back);
+        app.open_document(doc, None);
+        app.canvas_rect = Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0));
+        let mut st = PreflightState::default();
+        assert!(st.rows().is_empty());
+        assert!(st.target(Row::Issue(0)).is_none());
+        st.refresh(&app);
+        for check in [Check::Margin, Check::ShortBleed] {
+            app.goto_page(0);
+            let issue = st.issues.iter().find(|i| i.check == check).expect("warning");
+            assert_eq!(issue.page, Some(1));
+            assert!(locate_issue(&mut app, issue));
+            assert_eq!(app.page_index(), 1);
+            assert_eq!(app.selection, vec![id]);
+        }
+        app.delete_selection();
+        app.goto_page(0);
+        for issue in st.issues.iter().filter(|i| i.shape == Some(id)) {
+            assert!(!locate_issue(&mut app, issue));
+            assert_eq!(app.page_index(), 0);
+        }
+    }
 
     #[test]
     fn picking_an_issue_selects_its_object_and_the_dialog_draws() {
