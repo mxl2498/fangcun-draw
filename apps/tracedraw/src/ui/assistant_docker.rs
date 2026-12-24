@@ -60,6 +60,10 @@ pub fn assistant(app: &mut App, ui: &mut Ui) {
     ui.separator();
     ui.add_space(6.0);
     preview_section(app, ui);
+    ui.add_space(8.0);
+    ui.separator();
+    ui.add_space(6.0);
+    proof_section(app, ui);
 }
 
 /// The context bar: the drawing's name, the page, how many objects are
@@ -420,6 +424,92 @@ fn preview_section(app: &mut App, ui: &mut Ui) {
     }
 }
 
+/// The proof copy section (B09): save the current page as a PDF at a new
+/// path. The drawing's own file is never written to; its SHA-256 is
+/// shown unchanged after the proof is saved.
+fn proof_section(app: &mut App, ui: &mut Ui) {
+    use crate::assistant::proof;
+
+    ui.label(
+        egui::RichText::new(tr("assistant.proof_section"))
+            .color(Tokens::text_dim())
+            .size(11.0),
+    );
+    ui.label(
+        egui::RichText::new(tr("assistant.proof_hint"))
+            .color(Tokens::text_dim())
+            .size(11.0),
+    );
+    let ready = app.drawing_shown() && !app.doc().pages.is_empty();
+    let button_key = "assistant.proof_button";
+    if ui
+        .add_enabled(
+            ready,
+            crate::ui::btn_icons::Ib::with_text(button_key, tr(button_key)),
+        )
+        .clicked()
+    {
+        let dir = app.settings.last_export_dir.clone().or_else(|| {
+            app.file
+                .as_deref()
+                .and_then(|p| p.parent())
+                .map(|p| p.to_path_buf())
+        });
+        let name = proof::suggested_name(app, dir.as_deref());
+        let mut dialog = crate::files::Dialog::new()
+            .set_title(tr("assistant.proof_dialog_title"))
+            .add_filter("PDF", &["pdf"])
+            .set_file_name(name);
+        if let Some(dir) = dir {
+            dialog = dialog.set_directory(dir);
+        }
+        dialog.save_file(app, move |app, path| {
+            let outcome = match proof::save_proof(app, &path) {
+                Ok(saved) => {
+                    app.status = proof::saved_message(&saved);
+                    proof::ProofOutcome::Saved(saved)
+                }
+                Err(error) => {
+                    app.status = error.message();
+                    proof::ProofOutcome::Failed(error)
+                }
+            };
+            app.assistant_proof = Some(outcome);
+        });
+    }
+    let Some(outcome) = app.assistant_proof.as_ref() else {
+        return;
+    };
+    match outcome {
+        proof::ProofOutcome::Saved(saved) => {
+            ui.label(
+                egui::RichText::new(proof::saved_message(saved))
+                    .color(Tokens::ACCENT)
+                    .size(12.0),
+            );
+            let note = match saved.before.as_deref() {
+                Some(hash) => {
+                    let short: String = hash.chars().take(12).collect();
+                    crate::i18n::trf("assistant.proof_original_unchanged", &[("hash", &short)])
+                }
+                None => tr("assistant.proof_no_original"),
+            };
+            ui.label(
+                egui::RichText::new(note)
+                    .color(Tokens::text_dim())
+                    .size(11.0),
+            );
+        }
+        proof::ProofOutcome::Failed(error) => {
+            ui.label(
+                egui::RichText::new(error.message())
+                    .color(Tokens::text())
+                    .size(12.0),
+            );
+        }
+    }
+}
+
 /// A box in mm, as the interface writes it: two decimals.
 fn format_size(bounds: tracedraw_core::geometry::Rect) -> String {
     format!(
@@ -775,5 +865,61 @@ mod render_tests {
             (b.y0 - 10.0).abs() < 0.01 && (b.y1 - 30.0).abs() < 0.01,
             "{b:?}"
         );
+    }
+
+    /// The proof copy section offers saving the current page as a PDF
+    /// (B09), and a saved proof reports the page and the unchanged
+    /// original hash.
+    #[test]
+    fn the_proof_section_offers_a_copy_and_reports_the_unchanged_original() {
+        use crate::assistant::proof::{ProofOutcome, SavedProof};
+        use std::path::PathBuf;
+
+        let mut app = App::headless();
+        let drawn = texts(&mut app, 320.0);
+        assert!(
+            drawn.iter().any(|t| *t == tr("assistant.proof_section")),
+            "{drawn:?}"
+        );
+        assert!(
+            drawn.iter().any(|t| *t == tr("assistant.proof_button")),
+            "{drawn:?}"
+        );
+        assert!(
+            drawn.iter().any(|t| *t == tr("assistant.proof_hint")),
+            "{drawn:?}"
+        );
+
+        let saved = SavedProof {
+            path: PathBuf::from("C:/out/poster-proof.pdf"),
+            page: 2,
+            pages: 3,
+            bytes: 1234,
+            original: Some(PathBuf::from("C:/in/poster.tdraw")),
+            before: Some("0123456789abcdef0123456789abcdef".to_string()),
+            after: Some("0123456789abcdef0123456789abcdef".to_string()),
+        };
+        let message = crate::assistant::proof::saved_message(&saved);
+        app.assistant_proof = Some(ProofOutcome::Saved(saved));
+        let drawn = texts(&mut app, 320.0);
+        assert!(drawn.iter().any(|t| *t == message), "{drawn:?}");
+        let hash = crate::i18n::trf(
+            "assistant.proof_original_unchanged",
+            &[("hash", "0123456789ab")],
+        );
+        assert!(drawn.iter().any(|t| *t == hash), "{drawn:?}");
+    }
+
+    /// A refused proof copy is explained in the panel (B09).
+    #[test]
+    fn the_proof_section_explains_a_refused_copy() {
+        use crate::assistant::proof::{ProofError, ProofOutcome};
+
+        let mut app = App::headless();
+        let error = ProofError::Exists(std::path::PathBuf::from("C:/out/taken.pdf"));
+        let message = error.message();
+        app.assistant_proof = Some(ProofOutcome::Failed(error));
+        let drawn = texts(&mut app, 320.0);
+        assert!(drawn.iter().any(|t| *t == message), "{drawn:?}");
     }
 }

@@ -26,7 +26,8 @@
 //! cancellation tracker (B07): a request is bound to the drawing instance,
 //! session, page and revision it was sent for; stop or a document switch
 //! cancels it, and a late answer that no longer matches is refused without
-//! touching the canvas.
+//! touching the canvas. `proof` is the proof copy (B09): the current page
+//! exported as a new PDF without touching the drawing's own file.
 
 pub mod batch;
 pub mod follow_up;
@@ -37,6 +38,7 @@ pub mod movement;
 pub mod outbound;
 pub mod panel;
 pub mod preview;
+pub mod proof;
 pub mod protocol;
 pub mod provider;
 pub mod request;

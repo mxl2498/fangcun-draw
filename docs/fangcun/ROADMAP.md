@@ -75,7 +75,7 @@ P10 → C01 → C10 → D01 → D10 → V01 → V10 → E01 → E10 → F01 → 
 A01 → H01（可与 0.1 并行）
 ```
 
-- 当前进度：A01–A10、B01–B07 已 DONE（B01–B03 云端 CI 在提交 `a60d13f` 全绿；B04–B07 分别在合并提交 `be4e28b` / `0d39a39` / `86167d5` / `8a8d5d6` 全绿，含 PR #39 空回复修复与 B06 单步超限映射修复）；下一项 B08 面板体验（依赖 B07）。**H01 宿主调研**（仅依赖 A01）已完成，宿主保持 eframe/egui、不引入新位图宿主（见 `docs/fangcun/h01-host-investigation.md`）；**H02 统一界面规范**（依赖 H01 + G10）已完成草案（见 `docs/fangcun/h02-ui-spec.md`）；**H03 能力协商**协议草案已提交（见 `docs/fangcun/h03-capability-negotiation.md`）。
+- 当前进度：A01–A10、B01–B07 已 DONE（B01–B03 云端 CI 在提交 `a60d13f` 全绿；B04–B07 分别在合并提交 `be4e28b` / `0d39a39` / `86167d5` / `8a8d5d6` 全绿，含 PR #39 空回复修复与 B06 单步超限映射修复）；**B08 面板体验**已由 PR #46 合并（`2373985`），PR #48 补齐助手面板默认置前显示（待 CI 全绿合并）；**B09 另存校样**已实现（面板校样区导出当前页 PDF、原文件 SHA-256 不变；本机 debug 构建通过并实机启动截图核对，见 `docs/fangcun/reports/img/b09-proof-copy.png`，待 CI）；下一项 B10 编辑链路验证（依赖 A02、A03、B09）。**H01 宿主调研**（仅依赖 A01）已完成，宿主保持 eframe/egui、不引入新位图宿主（见 `docs/fangcun/h01-host-investigation.md`）；**H02 统一界面规范**（依赖 H01 + G10）已完成草案（见 `docs/fangcun/h02-ui-spec.md`）；**H03 能力协商**协议草案已提交（见 `docs/fangcun/h03-capability-negotiation.md`）。
 - A 阶段全部完成后解锁：**B01**（以及 H01）。
 - 0.1 首版放行节点：**P10**（依赖 U10、R10、S01、T01–T10）。B10 为技术预览节点。
 
