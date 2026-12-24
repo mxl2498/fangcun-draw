@@ -1,6 +1,6 @@
 # 方寸 Draw（TraceDraw Fork）Agent 交接文档
 
-> 更新：2026-12-24 凌晨（第 7 轮结束）。本文件供接手 Agent 直接续做，先读「0. 接手必读规则」和「1. 当前状态」，再按「7. 工作流配方」操作。
+> 更新：2026-12-24（第 8 轮结束）。本文件供接手 Agent 直接续做，先读「0. 接手必读规则」和「1. 当前状态」，再按「7. 工作流配方」操作。
 
 ---
 
@@ -8,7 +8,7 @@
 
 1. **全程中文沟通**；回复简洁直接，先给结论，再给关键结果与待办。
 2. **不在本机编译/测试**：禁止运行 `cargo build` / `cargo test` / `cargo clippy` 等重型编译命令。允许的静态检查：`rustfmt --edition 2021 --emit stdout <file> > /dev/null`（只读语法解析）、`python scripts/ci/check_merged_work.py --base origin/main --head HEAD`、Python 校验语言包键/占位符/CSV 格式等。
-3. **PR 直接审核，没问题就通过合并**：协作者和自家 PR 都按此办理；**不再等待或依赖编译、CI 结果、下载测试**，后续同此。但云端 CI 仍然在后台自动运行——**若发现 CI 红了（编译错误/测试失败），拉日志定位并立即 fix-forward（开修复 PR 直接合并）**，不要因为「不等 CI」而放任代码编译不过（第 6、7 轮都靠云端 CI 抓到过测试/编译错误）。
+3. **PR 直接审核，没问题就通过合并**：协作者和自家 PR 都按此办理；**不再等待或依赖编译、CI 结果、下载测试**，后续同此。但云端 CI 仍然在后台自动运行——**若发现 CI 红了（编译错误/测试失败），拉日志定位并立即 fix-forward（开修复 PR 直接合并）**，不要因为「不等 CI」而放任代码编译不过（第 6、7、8 轮都靠云端 CI 抓到过测试/编译错误）。
 4. **用户不做人工验收**：Issue 按实现 + 代码审查 + 既有测试结果直接关闭（`state_reason: completed`）；任务表状态按规格「演示未验证时保留 REVIEW」，代码合入且云端 CI 变绿后可把 `REVIEW` 改为 `DONE`。用户不希望被要求做验收，直接继续开发后续任务。
 5. **每轮交付必须有可视化进度报告**（HTML + 截图 + 文字）：`docs/fangcun/reports/progress-0N.html`（沿用 05/06/07 风格），图片放 `docs/fangcun/reports/img/`，同时复制到工作区 `方寸进度报告\`（含 `img/`），用 `OpenResultView` 打开，并把报告、CSV/ROADMAP/HANDOFF 更新直接 push 到公开 `main`。
 6. **用户已授权直接推送文档/报告到公开 `main`、直接合并 PR**（连续多轮如此）；若某次用户改口要求先确认，以用户最新消息为准。
@@ -19,12 +19,12 @@
 
 ---
 
-## 1. 当前状态（截至最新 commit `53e1259`）
+## 1. 当前状态（截至最新 commit `a60d13f`）
 
 ### 1.1 仓库与路径
 - 代码仓库根即本仓库；本地工作区另设 `方寸进度报告/` 存放报告副本
 - 远端：`origin` = https://github.com/mxl2498/fangcun-draw.git ；`upstream` = https://github.com/tracedraw/tracedraw
-- 当前分支：`main`（已同步 `origin/main`，工作树干净），HEAD `53e1259`
+- 当前分支：`main`（已同步 `origin/main`，工作树干净），HEAD `a60d13f`
 - 旧本地分支 `fangcun-dev`（0.62 旧系谱，已废弃，不要基于它开发）；已合并的 `feat/*`、`fix/*`、`release/fangcun-branding`、`sync/upstream-0.63` 可不管
 - 推送 git 需要禁用代理参数：
   ```bash
@@ -42,11 +42,11 @@
   ```
 
 ### 1.2 任务进度（`docs/fangcun/DesignTasks-v1.1.csv`，130 项）
-- **DONE 6 项**：A01 锁定上游、A02 诊断旧插件、A03 命令映射表、A04 面板开关、A05 选区快照、A06 目标守卫
-- **REVIEW 6 项（代码已实现并合并，待云端 CI 变绿后改 DONE）**：A07 精确移动、A08 隔离预览、A09 原子批处理、A10 历史与防重、B01 中文指令与单位、B02 字号与颜色
-- **TODO 118 项**：下一项 **B03 计划校验器**（依赖 B02）→ B04 模型适配器 → B05 数据发送控制 → B06 多步指令 → B07 请求与取消 → B08 面板体验 → B09 另存校样 → B10 编辑链路验证 → 其余按 `docs/fangcun/ROADMAP.md`
+- **DONE 13 项**：A01–A10（锁定上游、诊断旧插件、命令映射表、面板开关、选区快照、目标守卫、精确移动、隔离预览、原子批处理、历史与防重）、B01 中文指令与单位、B02 字号与颜色、B03 计划校验器。A07–B02 的 DONE 依据是提交 `53e1259` 的云端 CI 全绿；B03 的依据是提交 `a60d13f`（run 51543031642，2026-12-24）的云端 CI 全绿。
+- **REVIEW 0 项**
+- **TODO 117 项**：下一项 **B04 模型适配器**（依赖 B03）→ B05 数据发送控制 → B06 多步指令 → B07 请求与取消 → B08 面板体验 → B09 另存校样 → B10 编辑链路验证 → 其余按 `docs/fangcun/ROADMAP.md`
 - Issue：全部已关闭（#1–#8 completed）；当前无开启 Issue
-- 已发布预发布包：`preview-v0.1.0-preview.1`（「方寸 Draw 预览版 0.1.0-preview.1」），含 `tracedraw-0.1.0-preview.1-windows-x86_64-setup.exe` 与 `-portable.zip`；该包只含上游 0.63 + 品牌，不含 A06–B02
+- 已发布预发布包：`preview-v0.1.0-preview.1`（「方寸 Draw 预览版 0.1.0-preview.1」），含 `tracedraw-0.1.0-preview.1-windows-x86_64-setup.exe` 与 `-portable.zip`；该包只含上游 0.63 + 品牌，不含 A06–B03
 
 ### 1.3 已合并 PR 一览
 | PR | 主题 | 合并提交 |
@@ -63,10 +63,12 @@
 | #18 | 修复 A07 测试两处断言（云端 CI 发现） | `bd53e3c` |
 | #19 | B02 字号与颜色 | `c581cee` |
 | #20 | 修复 B02 `style.rs` 三处编译错误（云端 CI 发现） | `854d06d` |
-| — | 文档/报告提交（第 6 轮、第 7 轮） | `7ee3530`、`53e1259` |
+| #21 | B03 计划校验器（`protocol.rs` + `batch.rs` `ScaleFont`，12 项测试） | `d63b45a` |
+| #23 | 修复 B03 修订号失效测试（云端 CI 发现，改用新 `PlanContext` 校验旧计划） | `a60d13f` |
+| — | 文档/报告提交（第 6 轮、第 7 轮、交接文档、第 8 轮） | `7ee3530`、`53e1259`、`6d19d09`、本轮文档提交 |
 
 ### 1.4 报告与文档
-- 第 1–7 轮报告：`docs/fangcun/reports/progress-01.html` … `progress-07.html`；工作区副本 `方寸进度报告/`
+- 第 1–8 轮报告：`docs/fangcun/reports/progress-01.html` … `progress-08.html`；工作区副本 `方寸进度报告/`
 - `HANDOFF.md`：项目状态/协作记录（每轮更新）
 - `ROADMAP.md`：13 阶段路线图与当前指针
 - `docs/fangcun/DesignSuite-v1.1.md`：完整规格（**开发前必读对应任务验收标准与相关章节**）
@@ -74,25 +76,24 @@
 - `docs/fangcun/DesignTasks-v1.1.csv`：130 项任务表（列：编号,版本,任务,依赖,最低验收,状态,验证命令与结果,证据路径,阻塞及下一步,回退方法；UTF-8-BOM + CRLF，修改用 Python csv writer 保持格式）
 
 ### 1.5 待收尾（建议接手后先做）
-1. 用 GitHub check-runs API 查看 A07–A10、B01、B02 的最新 CI 结果；如有绿色（尤其主线在 `bd53e3c`、`854d06d` 之后的提交），把 CSV 对应行由 `REVIEW` 改为 `DONE`（附 CI 证据），同步 `ROADMAP.md` / `HANDOFF.md`。若仍红，拉日志修（见第 7 节）。
-2. 可选：在 Actions 手动触发 `fangcun-preview.yml`（版本如 `0.1.0-preview.2`）打包含 A06–B02 的云端 Windows 预览包；用户未要求实机测试时不要下载/运行，除非需要实机截图。
-3. 继续 **B03 计划校验器**（见第 8 节）。
+1. 当前无待收尾的 CI 修复：提交 `a60d13f`（run 51543031642）的 `test`、`app-test`、4 个 `app-test-shard` 全部 success；接手后先 `git fetch origin main` 并确认 `main` 仍绿（若有新红，拉日志修，见第 4.2 节）。
+2. 可选：在 Actions 手动触发 `fangcun-preview.yml`（版本如 `0.1.0-preview.2`）打包含 A06–B03 的云端 Windows 预览包；用户未要求实机测试时不要下载/运行，除非需要实机截图。
+3. 继续 **B04 模型适配器**（见第 2 节）。
 
 ---
 
 ## 2. 下一步任务清单（按规格与依赖）
 
-### B03 计划校验器（下一项，依赖 B02）— 最低验收：正确样例通过，未知操作、附加字段和越权目标被拒
-- 参考规格 `docs/fangcun/DesignSuite-v1.1.md`「计划协议与可靠执行」：
-  - 样例 JSON：`{"schema":1,"plan":"p17","session":"d2","page":"pg1","revision":42,"selection":["t1"],"scope":"selection","steps":[{"op":"move","ids":["t1"],"dx_mm":0,"dy_mm":-3},{"op":"scale_font","ids":["t1"],"factor":1.2}]}`
-  - 规则：拒绝未知字段、非有限数、越界别名、负字号、不支持类型；首版最多 20 步、200 个目标，超限提示缩小范围、不静默截断；未知协议版本（schema≠1）拒绝；越权目标（别名不在当前快照/选区范围、不在 page 的 shapes）拒绝；模型只提交动作和候选目标别名，宿主绑定真实 id。
-  - 可新建 `apps/tracedraw/src/assistant/protocol.rs`（或 `plan.rs`）纯模块：serde 反序列化 + 手动严格字段校验（`#[serde(deny_unknown_fields)]` 注意配合默认字段）或手写 JSON 值校验；`PlanStep` 支持 `move` 与 `scale_font`，与 `assistant/batch.rs` 的 `PlanStep`/`Plan`、`assistant/style.rs::scale_fonts`、`assistant/intent.rs` 对接；先写足纯测试（正确样例通过 + 至少：未知 op、附加字段、越权 ids/别名、超 20 步、超 200 目标、负/零 factor、非有限数、schema 不符）。若加错误提示文本，按第 4 节补 24 语言包。
-  - `tracedraw` crate 依赖里已有 `serde`/`serde_json`（见 `apps/tracedraw/Cargo.toml`）。
-- 完成后按第 7 节流程提交/合并（CSV 先 `REVIEW`），再继续 B04。
+### B03 计划校验器（DONE，2026-12-24 已完成，勿重做）— 最低验收：正确样例通过，未知操作、附加字段和越权目标被拒
+- 代码：`apps/tracedraw/src/assistant/protocol.rs`（已在 `assistant/mod.rs` 注册 `pub mod protocol;`）：`parse(json) -> Result<PlanSpec, PlanError>`、`AliasTable::take(&App)`、`PlanContext::take(&App, session)`、`PlanSpec::check()`、`PlanSpec::bind(&PlanContext) -> Result<BoundPlan, PlanError>`、`validate(json, &PlanContext)`、`BoundPlan::{steps, target_ids, into_steps, into_plan(id, snapshot)}`。
+- 规则：`schema` 必须为 1；顶层字段白名单 `schema/plan/session/page/revision/selection/scope/steps`，步骤按 `op` 白名单（`move`: `op/ids/dx_mm/dy_mm`；`scale_font`: `op/ids/factor`）；拒绝未知/缺失字段、未知 `op`、错误类型、非有限数、零位移、超距离、负/零/超范围字号倍率、空计划；最多 20 步、200 个不同目标（超限返回 `TooManySteps`/`TooManyTargets`，不截断）；别名表由宿主生成（`t/r/e/p/c/g/f/b/s` + 序号，如 `t1`、`r1`）；会话/页/修订/选区不一致拒绝（`WrongSession`/`WrongPage`/`StaleRevision`/`SelectionMismatch`）；目标别名必须在表内（`UnknownTarget`）且在范围内（`scope=selection` 限当前选区、`scope=page` 限页面形状，否则 `TargetOutOfScope`）；`scale_font` 仅限文本对象（`UnsupportedTarget`）。
+- `assistant/batch.rs`：`PlanStep` 新增 `ScaleFont { ids, factor }`，`validate_steps`/`targets_of`/`execute` 支持，在既有 preview + group 内逐对象 `Command::SetShapeKind` 缩放 `span.size_pt`，非文本或失败整批回滚，成功仍是一步撤销/重做。
+- 测试 12 项（`protocol.rs` 纯逻辑 7 + App 集成 2；`batch.rs` 3）；云端 CI 在 `a60d13f` 全绿。
+- 交接：模型输出（B04）与本地多步指令（B06）统一走 `protocol::validate(json, &ctx)` → `BoundPlan::into_plan(id, SelectionSnapshot::take(&app))` → `batch::execute(&mut app, &plan)`。
 
-### B04 模型适配器（依赖 B03）— 最低验收：一个兼容接口完成连接测试，模拟响应可离线回放
+### B04 模型适配器（下一项，依赖 B03）— 最低验收：一个兼容接口完成连接测试，模拟响应可离线回放
 - 规格「第三方 API 与 AI 生图」：连接配置（名称、Base URL、协议、模型 ID、密钥引用、超时、并发、费用上限、能力标记）；Chat Completions `/chat/completions` 或 Responses `/responses`；一个兼容接口完成连接测试；模拟响应可离线回放；默认 HTTPS（本机开发可显式回环 HTTP）；不跨域转发鉴权头；错误 401/404/429 分类提示；**日志/界面查不到密钥**。
-- 注意：写网络代码+离线模拟样例/单元测试（测试用本地 mock 或离线回放夹具，不联网也可测）。
+- 注意：写网络代码+离线模拟样例/单元测试（测试用本地 mock 或离线回放夹具，不联网也可测）。建议先做纯模块 `assistant/provider.rs`（配置与密钥引用类型、Base URL 规范化与 HTTPS/回环校验、请求体构造、响应解析、401/404/429 错误分类、密钥脱敏展示），模型返回的计划 JSON 交给 `protocol::validate`；`tracedraw` 已有 `ureq`（仅非 wasm 目标）与 `serde_json`，注意 wasm/Android 目标的 `cfg` 边界，纯逻辑与传输层分开。
 
 ### B05 数据发送控制（依赖 B04）
 - 默认不发整稿；可查看出站字段预览；日志查不到密钥。
@@ -124,9 +125,11 @@
 - `guard.rs`（A06，653 行）：`GuardReason` 8 类（EmptySelection、ObjectLocked、LayerLocked、Hidden、LayerHidden、ReadOnly、GroupMember、ClipMember）、`GuardPolicy`（组/剪裁默认 Block）、`GuardReport { total, issues, can_apply() }`、`check_app(&App, &GuardPolicy) -> GuardReport`；i18n 键 `assistant.guard_*`。
 - `movement.rs`（A07，423 行）：`MoveDirection::{Up,Down,Left,Right}`（`ALL`、`name_key()`、`unit()` 上=(0,-1) 下=(0,1) 左=(-1,0) 右=(1,0)）；`MAX_DISTANCE_MM = 100_000.0`；`MoveError::{Empty,NotANumber,Zero,OutOfRange}`（`key()`）；`MoveForm { direction, distance_text }`（`Default` 默认 Up + 空；`plan()`）；`parse_distance(text)`（支持小数、`,`/`，`→`.`、全角负号、全角数字由调用方 normalize? 这里接受 `,`/`，`/`−`/`－`；拒绝空/坏数字/0/非有限/超上限）；`displacement(dir, mm)`；`plan(dir, mm)`；`apply(app, dir, mm) -> Option<usize>`（先 `check_app` 放行，再 `app.nudge(Vec2::new(dx,dy))`；一步撤销）。
 - `preview.rs`（A08，345 行）：`PreviewState { snapshot, direction, distance_mm, dx, dy, before: Rect, after: Rect, show_before: bool }`；`build(&App, dir, dist) -> Result<PreviewState, PreviewError>`（`plan` → guard → snapshot → `Engine::new(app.doc().clone())` 跑 `Command::TransformShapes` 得 after 边界）；`is_valid/stale_reason/shown_bounds/toggle/len/is_empty`；`apply(&mut App) -> Option<usize>`（take 预览、校验快照有效、走 `movement::apply`）；`cancel(&mut App)`；`PreviewError::{Distance(MoveError), Blocked, Failed}`。
-- `batch.rs`（A09/A10，521 行）：`MAX_STEPS=20`、`MAX_TARGETS=200`、`REMEMBERED_PLANS=64`；`PlanStep::Move { ids: Vec<ShapeId>, dx_mm, dy_mm }`；`Plan { id: u64, snapshot, steps }`（`Plan::new(id, snapshot, steps) -> Result<Plan, BatchError>`）；`validate_steps(&[PlanStep])`、`targets_of(&[PlanStep]) -> BTreeSet<ShapeId>`；`PlanLedger`（`was_applied(id)`, `mark_applied(id)`, `len`, `is_empty`）；`execute(&mut App, &Plan) -> Result<usize, BatchError>`：校验→拒绝已应用→拒绝过期→guard；`engine.begin_preview()` + `begin_group()` 逐条 `engine.run(&Command::TransformShapes{...})`；任一步失败 → `withdraw_preview()` + `end_group(mark,"Assistant Plan")` + 恢复 `app.selection` → `Err(StepFailed(index))`；成功 → `end_group` + `keep_preview()` + `assistant_plans.mark_applied(id)`，返回不同目标数。`BatchError::{Empty,TooManySteps,TooManyTargets,EmptyTargets,BadStep,Blocked,Stale,AlreadyApplied,StepFailed(usize)}`。
+- `batch.rs`（A09/A10/B03，约 700 行）：`MAX_STEPS=20`、`MAX_TARGETS=200`、`REMEMBERED_PLANS=64`；`PlanStep::Move { ids: Vec<ShapeId>, dx_mm, dy_mm }` 与 `PlanStep::ScaleFont { ids: Vec<ShapeId>, factor }`；`Plan { id: u64, snapshot, steps }`（`Plan::new(id, snapshot, steps) -> Result<Plan, BatchError>`）；`validate_steps(&[PlanStep])`、`targets_of(&[PlanStep]) -> BTreeSet<ShapeId>`；`PlanLedger`（`was_applied(id)`, `mark_applied(id)`, `len`, `is_empty`）；`execute(&mut App, &Plan) -> Result<usize, BatchError>`：校验→拒绝已应用→拒绝过期→guard；`engine.begin_preview()` + `begin_group()` 逐条 `engine.run(&Command::TransformShapes{...})`（`ScaleFont` 逐对象 `Command::SetShapeKind`，非文本或失败即 `StepFailed`）；任一步失败 → `withdraw_preview()` + `end_group(mark,"Assistant Plan")` + 恢复 `app.selection` → `Err(StepFailed(index))`；成功 → `end_group` + `keep_preview()` + `assistant_plans.mark_applied(id)`，返回不同目标数。`BatchError::{Empty,TooManySteps,TooManyTargets,EmptyTargets,BadStep,Blocked,Stale,AlreadyApplied,StepFailed(usize)}`。
 - `intent.rs`（B01，351 行）：`Intent::Move { direction, distance_mm }` / `Intent::ScaleFont { factor }`；`parse(text) -> Result<Intent, ParseError>`（纯本地，无网络）；支持方向词 上移/下移/左移/右移/向上/向下/向左/向右/往上/往下/往左/往右 + 可选填充词 移动/挪动/平移，方向词前可带对象名；字号增减词 增加/增大/加大/提高/上调/加/+ 与 减少/减小/降低/缩小/下调/减/- + `%`/`％`；单位 mm/毫米、cm/厘米/公分（×10 换算一次）；全角数字、`．`、`％`、`－`/`−`、全角空格归一化；负数距离允许；`MAX_FONT_PERCENT=1000.0`；`ParseError::{Empty,Unrecognized,MissingNumber,BadNumber,MissingUnit,UnknownUnit,Zero,OutOfRange,MissingPercent,BadPercent}`。
 - `style.rs`（B02，237 行）：`MAX_FONT_FACTOR = 1.0 + intent::MAX_FONT_PERCENT/100.0`（=11）；`StyleError::{Blocked, InvalidFactor, Failed}`；`scale_fonts(&mut App, factor) -> Result<usize, StyleError>`（校验 factor→guard→遍历 `app.selection` 中 `doc().find_shape(id)` 的 `ShapeKind::Text`，克隆 spans 后 `span.size_pt *= factor`，`Command::SetShapeKind { shape: id, kind: Text{spans,origin,frame,align,para,on_path} }` → `app.engine.run_batch("Text Style", &commands)`；无文本返回 Ok(0)；一步撤销/重做）；`fill_solid(&mut App, color) -> Result<usize, StyleError>`（guard→`app.engine.run(&Command::SetFill { shapes: selection, fill: Fill::Solid(color) })`，**不改 opacity**）。
+- `protocol.rs`（B03，约 1460 行含测试）：`SCHEMA_VERSION=1`、`MAX_TOKEN_LEN=64`、`MAX_ALIAS_LEN=32`；`PlanScope::{Selection, Page}`；`PlanOp::{Move{dx_mm,dy_mm}, ScaleFont{factor}}`；`PlanStepSpec { ids: Vec<String>, op }`；`PlanSpec { schema, plan, session, page, revision, selection, scope, steps }`；`PlanError`（`Json/MissingField/UnknownField/WrongType/InvalidValue/UnsupportedSchema/UnsupportedOp/NonFinite/InvalidFactor/ZeroMove/NoSteps/TooManySteps/TooManyTargets/EmptyTargets/DuplicateTarget/UnknownTarget/TargetOutOfScope/UnsupportedTarget/WrongSession/WrongPage/StaleRevision/SelectionMismatch`）；`AliasEntry { alias, id, kind: ObjectKind, on_page }`；`AliasTable { entries, selection }`（`take(&App)`、`entries()`、`selection()`、`get(alias)`、`id_of(alias)`、`is_selected(alias)`、`len()/is_empty()`）；`PlanContext { session, page, revision, aliases }`（`take(&App, session)`，页 token 为 `pg<page_index+1>`）；`BoundPlan { spec, steps: Vec<batch::PlanStep> }`（`steps()`、`target_ids()`、`into_steps()`、`into_plan(id, snapshot)`）；`parse(json)`、`validate(json, &ctx)`、`PlanSpec::{plan_number(), check(), bind(&ctx)}`。
+  - 别名规则：按当前页图层顺序深度优先（`Group.children`、`ClipFrame.frame/contents` 也收录），前缀 `t` 文本、`r` 矩形、`e` 椭圆、`p` 多边形、`c` 曲线、`g` 组、`f` 剪裁框、`b` 位图、`s` 其他，同类从 1 编号；选区里不在页面图层上的对象（如母版对象）追加别名并标 `on_page=false`（只允许 `scope=selection`）。
 
 ### 3.2 UI 面板
 - `apps/tracedraw/src/ui/assistant_docker.rs`（763 行）：`assistant(app, ui)` 主干顺序：停用检查 → tagline → `context_bar` → 定位选区按钮（`Ib::with_text("assistant.locate_selection", ...)`，PR #13）→ `selection_list` → `guard_section`（A06）→ `move_form`（A07 四方向 + 距离输入 + 位移预览 + 移动/预览按钮）→ `preview_section`（A08 原始/预览切换、框坐标宽高、失效提示、应用到 N 个对象 / 取消）。
@@ -207,6 +210,7 @@ git -c http.https://github.com/.proxy= -c http.proxy= -c https.proxy= push -u or
      --screenshot="方寸进度报告\\img\\pr<N>-merged.png" \
      "https://github.com/mxl2498/fangcun-draw/pull/<N>"
    ```
+   PowerShell 下 `& chrome ...` 会立刻返回（chrome 子进程还没写完文件），要用 `Start-Process -FilePath <chrome> -ArgumentList @(...) -Wait -NoNewWindow`；截图后打开图片确认显示的是 PR 页面且已合并。
 4. 写 `docs/fangcun/reports/progress-0N.html`（复用 05/06/07 的 CSS 与结构：KPI 卡片、进度条、PR 表格+截图网格、各任务实现/测试说明、验证与如实记录、任务明细表、下一步；页脚日期）。
 5. 复制报告与截图到工作区 `方寸进度报告/`（`progress-0N.html` + `img/pr*-merged.png`），并复制截图到 `docs/fangcun/reports/img/`。
 6. 提交并推送文档/报告到 `origin/main`：
@@ -240,6 +244,9 @@ git -c http.https://github.com/.proxy= -c http.proxy= -c https.proxy= push -u or
 13. **CSV/BOM/CRLF**：用 `utf-8-sig` 读、`io.StringIO` + `csv.writer(lineterminator='\r\n')` 写、写回 `\xef\xbb\xbf` BOM；改 `HANDOFF.md`/`ROADMAP.md`/`lang/*.toml` 也要保留原 BOM 与行尾风格（脚本先检测 `\ufeff`/`\r\n`）。
 14. **不要在本地编/测**：即使很想验证也只用静态检查 + 云端 CI 反馈；云端 CI 结果可能延迟 10–15 分钟，合并后可以在做报告/继续下一任务间隙偶尔查一次，发现红就修。
 15. **推送 git 代理问题**：必须带 `-c http.https://github.com/.proxy= -c http.proxy= -c https.proxy=`。
+16. **`protocol::validate(json, &ctx)` 只把计划与传入的 `PlanContext` 比对，不会自己去读当前 `App`**：测试「文档变化后旧计划失效」时，必须在变更后重新 `PlanContext::take(&app, "d2")` 得到新修订号的 `ctx`，再用它校验按旧修订号生成的计划，才会得到 `StaleRevision`（B03 首轮唯一失败测试就是用了旧 `ctx2`）。
+17. **PowerShell 截图 Chrome 要 `Start-Process -Wait`**（见 4.3）；`& chrome --screenshot=...` 直接返回时文件还没写出来。
+18. **CI 等待节奏**：push/merge 后 run 可能 `pending` 1–2 分钟；`test`（core crates）约 4 分钟出结果，4 个 `app-test-shard` 约 13–15 分钟，`app-test` 总闸在其后。用户说「别等」时不要一直轮询，先去写报告/下一任务，间隙再查。
 
 ---
 
@@ -263,6 +270,6 @@ git -c http.https://github.com/.proxy= -c http.proxy= -c https.proxy= push -u or
 - 协作者：`liaoyouyue`（GitHub 用户名 liaoyouyue，通过 GitHub @提及评论通知）
 - 公开仓库：https://github.com/mxl2498/fangcun-draw
 - 工具链环境：Windows（Python 3 + PyYAML/PIL；headless Chrome；git）
-- 进度报告：`docs/fangcun/reports/progress-01..07.html`
+- 进度报告：`docs/fangcun/reports/progress-01..08.html`
 
-> 接手第一步建议：`git fetch origin main && git checkout main && git merge --ff-only origin/main` → 查 CSV/最近报告/CI 状态 → 从 B03 开始开发（按第 4.1 节流程）。
+> 接手第一步建议：`git fetch origin main && git checkout main && git merge --ff-only origin/main` → 查 CSV/最近报告/CI 状态 → 从 B04 模型适配器开始开发（按第 4.1 节流程）。
