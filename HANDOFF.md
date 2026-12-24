@@ -13,8 +13,8 @@
 - 公开仓库：https://github.com/mxl2498/fangcun-draw （公开分支 `main`，协作者 `liaoyouyue` 已受邀）
 - 工具链：rustc 1.99.1 / cargo 1.99.1 / Windows 10.0.26300 x64
 - 已完成：A01–A10、B01–B04（DONE；B04 云端 CI 在合并提交 `be4e28b` 全绿）；品牌替换完成；**UI 设计系统层完成**；**上游 0.63 同步、发版品牌方寸化、云端 Windows 预览构建**
-- 当前任务：**B06 多步指令**（同一句内先移动再改字号，预览显示逐项差异；依赖 B05；已实现，PR 待云端 CI 全绿后合并）；**H01 宿主调研**（仅依赖 A01）已完成，**H02 统一界面规范**（依赖 H01 + G10）已完成草案（见 `docs/fangcun/h02-ui-spec.md`），**H03 能力协商**协议草案已提交（见 `docs/fangcun/h03-capability-negotiation.md`）
-- 下一任务：B07 请求与取消（依赖 B06）
+- 当前任务：**B07 请求与取消**（切文档或按停止后，晚到响应不能改变画布；依赖 B06；已实现，PR 待云端 CI 全绿后合并）；**H01 宿主调研**（仅依赖 A01）已完成，**H02 统一界面规范**（依赖 H01 + G10）已完成草案（见 `docs/fangcun/h02-ui-spec.md`），**H03 能力协商**协议草案已提交（见 `docs/fangcun/h03-capability-negotiation.md`）
+- 下一任务：B08 面板体验（依赖 B07）
 
 ## 全阶段进度（13 阶段 / 130 项）
 
