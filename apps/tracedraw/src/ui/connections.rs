@@ -44,10 +44,104 @@ pub(crate) fn body(app: &mut App, ui: &mut Ui) {
         let input = if index == 0 { &mut keys.0 } else { &mut keys.1 };
         group(app, ui, channel, input);
     }
+    egui::CollapsingHeader::new(tr("dialog.preview"))
+        .id_salt("service_capabilities")
+        .show(ui, capability_preview);
     ui.data_mut(|d| d.insert_temp(Id::new(SESSION_KEYS), keys));
     if previous != app.settings.connections {
         app.autosave_settings(Some(ui.ctx()));
     }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize)]
+struct Capability<'a> {
+    service: &'a str,
+    version: u32,
+    input: &'a str,
+    output: &'a str,
+    scale: u32,
+    max_pixels: u64,
+}
+
+#[derive(Default)]
+struct Registry<'a>(std::collections::BTreeMap<&'a str, Capability<'a>>);
+
+impl<'a> Registry<'a> {
+    fn register(&mut self, entry: Capability<'a>) -> bool {
+        if entry.service.trim().is_empty()
+            || entry.input.trim().is_empty()
+            || entry.output.trim().is_empty()
+            || entry.version == 0
+            || entry.scale == 0
+            || entry.max_pixels == 0
+            || self
+                .0
+                .get(entry.service)
+                .is_some_and(|old| old.version >= entry.version)
+        {
+            return false;
+        }
+        self.0.insert(entry.service, entry);
+        true
+    }
+}
+
+fn examples() -> Registry<'static> {
+    let mut registry = Registry::default();
+    registry.register(Capability {
+        service: "mock/iris",
+        version: 1,
+        input: "PNG, JPEG",
+        output: "PNG",
+        scale: 2,
+        max_pixels: 4_000_000,
+    });
+    registry.register(Capability {
+        service: "mock/reed",
+        version: 3,
+        input: "WebP",
+        output: "JPEG, WebP",
+        scale: 4,
+        max_pixels: 16_000_000,
+    });
+    registry
+}
+
+fn capability_preview(ui: &mut Ui) {
+    for entry in examples().0.values() {
+        ui.group(|ui| {
+            ui.strong(format!("{} · v{}", entry.service, entry.version));
+            ui.label(format!("{}: {}", tr("flow.step_input"), entry.input));
+            ui.label(format!("{}: {}", tr("docker.output"), entry.output));
+            ui.label(format!("{}: {}×", tr("toolbar.scale"), entry.scale));
+            ui.label(format!("{}: {} px", tr("fx.maximum"), entry.max_pixels));
+        });
+    }
+}
+
+#[test]
+fn missing_pixel_limit_is_not_an_unlimited_service() {
+    let json = r#"{"service":"mock/iris","input":"PNG","output":"JPEG","version":1,"scale":2}"#;
+    assert!(serde_json::from_str::<Capability<'_>>(json).is_err());
+}
+
+#[test]
+fn only_newer_valid_capabilities_replace_a_service() {
+    let mut registry = examples();
+    let old = registry.0["mock/iris"];
+    let other = registry.0["mock/reed"];
+    assert!(!registry.register(old));
+    let new = Capability {
+        version: 2,
+        scale: 3,
+        ..old
+    };
+    assert!(!registry.register(Capability { output: "", ..new }));
+    assert!(registry.register(new));
+    assert!(!registry.register(old));
+    assert_eq!(registry.0.len(), 2);
+    assert_eq!(registry.0[old.service], new);
+    assert_eq!(registry.0[other.service], other);
 }
 
 fn error_key(error: ConfigError) -> &'static str {
