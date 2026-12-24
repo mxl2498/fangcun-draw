@@ -836,6 +836,8 @@ pub struct Settings {
     /// Options > General: what opens at start-up.
     #[serde(default)]
     pub startup: Startup,
+    #[serde(default)]
+    pub welcome_entry: Option<crate::app::WelcomeTab>,
     /// Options > General: undo levels.
     #[serde(default = "default_undo_levels")]
     pub undo_levels: usize,
@@ -3815,6 +3817,7 @@ impl Default for Settings {
             document_defaults: DocumentDefaults::default(),
             object_style_library: Vec::new(),
             startup: Startup::default(),
+            welcome_entry: None,
             undo_levels: default_undo_levels(),
             undo_selects_changed: false,
             show_tooltips: true,
