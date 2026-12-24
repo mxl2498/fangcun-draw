@@ -2625,7 +2625,13 @@ fn pixel_parameters(ui: &mut Ui, id: &str, fields: &mut [PixelParameter<'_>]) {
                     });
                 }
             });
-        });
+        })
+        .header_response
+        .rich_tip(format!(
+            "{}\n{}",
+            tr("options.node_pick_distance_tip"),
+            tr("options.object_pick_distance_tip")
+        ));
 }
 
 #[test]
