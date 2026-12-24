@@ -6,6 +6,7 @@
 - 任务表：`docs/fangcun/DesignTasks-v1.1.csv`（130 项，状态列维护）
 - 长期路线图：`docs/fangcun/ROADMAP.md`（13 阶段全量计划、依赖、阻塞项）
 - 进度报告：`docs/fangcun/reports/progress-01.html`、`progress-02.html`、`progress-03.html`、`progress-04.html`、`progress-05.html`、`progress-06.html`、`progress-07.html`
+- Agent 交接文档：`docs/fangcun/AGENT-HANDOFF.md`（供其他 Agent 接手续做）
 - 上游：https://github.com/tracedraw/tracedraw
 - 基线提交：`9795a6812705190a909c7eddc38ef402b6cb8165`（v0.62.0）
 - 开发分支：`fangcun-dev`（本地提交，未推送）
