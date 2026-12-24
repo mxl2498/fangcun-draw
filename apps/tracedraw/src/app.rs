@@ -5067,6 +5067,9 @@ impl App {
             self.set_shown_bars(shown);
         }
         // The dockers as they were left: a docker closed stays closed.
+        // The assistant panel's setting decides whether a saved layout
+        // may keep it, so it is known before the layout is put back.
+        self.settings.assistant_panel = s.assistant_panel;
         if let Some(setup) = &s.dockers {
             self.set_docker_setup(setup);
         }
