@@ -101,6 +101,7 @@ mod export;
 mod export_assets;
 mod icc_embed;
 mod quick_export;
+mod quick_start;
 mod extrude_tool;
 mod eyedropper;
 mod screen_sample;

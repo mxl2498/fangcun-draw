@@ -12,16 +12,16 @@
 - 开发分支：`fangcun-dev`（本地提交，未推送）
 - 公开仓库：https://github.com/mxl2498/fangcun-draw （公开分支 `main`，协作者 `liaoyouyue` 已受邀）
 - 工具链：rustc 1.99.1 / cargo 1.99.1 / Windows 10.0.26300 x64
-- 已完成：A01–A10、B01–B09（DONE；B04–B07 云端 CI 全绿，合并提交 `be4e28b` / `0d39a39` / `86167d5` / `8a8d5d6`；B08 由 PR #46/#48 合并 `2373985` / `a33fa3d`；B09 由 PR #50 合并 `8a64250`）；品牌替换完成；**UI 设计系统层完成**；**上游 0.63 同步、发版品牌方寸化、云端 Windows 预览构建**
-- 当前任务：**B10 编辑链路验证**（REVIEW）：新增 `assistant::tests` 两项（T01 两页样稿锚点/字号、T10 关闭面板与 MCP 后旧稿编辑保存撤销），`cargo test -p tracedraw --lib -- assistant::` 115 passed；实机核对 125%/150% 面板截图（`docs/fangcun/reports/img/b10-panel-125.png`、`docs/fangcun/reports/img/b10-panel-150.png`）；报告 `docs/fangcun/reports/b10-edit-chain.md`，待云端 CI 全绿后合并。**H01 宿主调研**（仅依赖 A01）已完成（`docs/fangcun/h01-host-investigation.md`），**H02 统一界面规范**（依赖 H01 + G10）已完成草案（`docs/fangcun/h02-ui-spec.md`），**H03 能力协商**协议草案已提交（`docs/fangcun/h03-capability-negotiation.md`）
-- 下一任务：Q01 快速开始首页（依赖 B10；用户要求先改 UI 让界面出来，再慢慢推后续功能）
+- 已完成：A01–A10、B01–B10（DONE；B04–B07 云端 CI 全绿，合并提交 `be4e28b` / `0d39a39` / `86167d5` / `8a8d5d6`；B08 由 PR #46/#48 合并 `2373985` / `a33fa3d`；B09 由 PR #50 合并 `8a64250`；B10 由 PR #51 合并 `a0fa197`）；品牌替换完成；**UI 设计系统层完成**；**上游 0.63 同步、发版品牌方寸化、云端 Windows 预览构建**
+- 当前任务：**Q01 快速开始首页**（REVIEW）：`apps/tracedraw/src/quick_start.rs` 四入口（描述需求/导入表格/处理现有稿/继续上次任务）+ 非敏感本地订单草稿（`order-draft.json`，恢复时校验版本与素材）；欢迎页新增默认「快速开始」页（`ui/welcome.rs`），24 语言包补齐 21 个键；测试 8 项通过（quick_start 6 + 欢迎页渲染 1 + i18n 1），实机截图 `docs/fangcun/reports/img/q01-quick-start.png`，待云端 CI 全绿后合并。**B10** 已由 PR #51 合并（`a0fa197`，报告 `docs/fangcun/reports/b10-edit-chain.md`）。**H01 宿主调研**（仅依赖 A01）已完成（`docs/fangcun/h01-host-investigation.md`），**H02 统一界面规范**（依赖 H01 + G10）已完成草案（`docs/fangcun/h02-ui-spec.md`），**H03 能力协商**协议草案已提交（`docs/fangcun/h03-capability-negotiation.md`）
+- 下一任务：Q03 连接管理 / Q06 画布工具集（用户要求先改 UI 让界面出来，再慢慢推后续功能）
 
 ## 全阶段进度（13 阶段 / 130 项）
 
 | 阶段 | 里程碑 | 任务数 | 已完成 | 剩余 |
 |---|---|---|---|---|
 | A 原生接入与可回退编辑 | 0.1 | 10 | 10 | 0 |
-| B 从指令到可交付校样 | 0.1 | 10 | 9 | 1 |
+| B 从指令到可交付校样 | 0.1 | 10 | 10 | 0 |
 | Q 快速开始、AI 控制与生图 | 0.1 | 10 | 0 | 10 |
 | U 新手与专业共用画布 | 0.1 | 10 | 0 | 10 |
 | R 高清放大与开放服务中心 | 0.1 | 10 | 0 | 10 |
@@ -33,7 +33,7 @@
 | F 批量制作与节省材料 | 0.3 | 10 | 0 | 10 |
 | G 多方案与自动复查 | 0.4 | 10 | 0 | 10 |
 | H 双端深度集成 | 0.5 | 10 | 0 | 10 |
-| **合计** | | **130** | **19** | **111** |
+| **合计** | | **130** | **20** | **110** |
 
 ## 本轮完成（A04 面板开关 + UI 设计系统层）
 

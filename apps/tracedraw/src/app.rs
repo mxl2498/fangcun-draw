@@ -2033,6 +2033,11 @@ pub struct App {
     // ----- added with the full menu structure -----
     pub settings: crate::settings::Settings,
     pub welcome_tab: WelcomeTab,
+    /// Q01: the local, non-sensitive order draft shown on the Quick Start
+    /// home, and the folder it is kept in (tests use a scratch folder;
+    /// the app uses its settings folder).
+    pub order_draft: Option<crate::quick_start::OrderDraft>,
+    pub order_draft_dir: Option<PathBuf>,
     pub fullscreen_preview: bool,
     pub preview_session: Option<crate::ui::preview::PreviewSession>,
     /// File > Print Preview, while it is open.
@@ -3015,6 +3020,7 @@ pub struct App {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WelcomeTab {
+    QuickStart,
     GetStarted,
     Workspace,
     News,
@@ -4227,7 +4233,9 @@ impl App {
             guide_presets: Default::default(),
             grid_frequency: false,
             settings: crate::settings::Settings::default(),
-            welcome_tab: WelcomeTab::GetStarted,
+            welcome_tab: WelcomeTab::QuickStart,
+            order_draft: None,
+            order_draft_dir: None,
             fullscreen_preview: false,
             preview_session: None,
             print_preview: None,
@@ -4634,6 +4642,7 @@ impl App {
             hints: Default::default(),
         };
         app.load_settings();
+        app.reload_order_draft();
         app.apply_runtime_settings();
         if app.settings.github.remember_token {
             app.github.token = app.settings.github.token.clone();

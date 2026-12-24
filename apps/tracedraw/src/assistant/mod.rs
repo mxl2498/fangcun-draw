@@ -171,7 +171,6 @@ mod tests {
     fn the_spec_title_edit_lands_on_its_anchor_and_leaves_page_two_alone() {
         use crate::assistant::batch::{execute, Plan, PlanStep};
         use crate::assistant::snapshot::SelectionSnapshot;
-        use tracedraw_core::Point;
 
         let mut app = App::headless();
         let first = title(&mut app);

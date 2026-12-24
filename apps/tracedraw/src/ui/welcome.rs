@@ -1,9 +1,10 @@
 //! Welcome Screen: Get Started (new, open, recent documents), Workspace,
 //! What's New, Learn, Templates.
 
-use crate::ui::btn_icons::IconUi;
+use crate::ui::btn_icons::{Ib, IconUi};
 use crate::app::{App, WelcomeTab};
 use crate::i18n::{tr, trf};
+use crate::quick_start::{Entry, EntryAction};
 use crate::theme::Tokens;
 use crate::ui::icons;
 use crate::ui::tips::RichTip;
@@ -116,6 +117,7 @@ pub fn welcome_screen(app: &mut App, ui: &mut Ui) {
         ui.heading(egui::RichText::new("方寸 Draw").size(26.0));
         ui.add_space(30.0);
         for (tab, key) in [
+            (WelcomeTab::QuickStart, "welcome.quick_start"),
             (WelcomeTab::GetStarted, "welcome.get_started"),
             (WelcomeTab::Workspace, "welcome.workspace"),
             (WelcomeTab::News, "welcome.whats_new"),
@@ -150,6 +152,7 @@ pub fn welcome_screen(app: &mut App, ui: &mut Ui) {
         .show(ui, |ui| {
             ui.add_space(12.0);
             match app.welcome_tab {
+                WelcomeTab::QuickStart => quick_start(app, ui),
                 WelcomeTab::GetStarted => {}
                 WelcomeTab::Workspace => workspace(app, ui),
                 WelcomeTab::News => {
@@ -205,6 +208,204 @@ fn big_button(ui: &mut Ui, icon: icons::Action, title: String, subtitle: String)
         );
     }
     resp.clicked()
+}
+
+/// The warning colour of a draft whose source drawing has gone missing.
+const WARN: egui::Color32 = egui::Color32::from_rgb(0xD0, 0x2B, 0x2B);
+
+/// One of the four Quick Start entries (Q01): a wide card with an icon,
+/// a title and a one-line hint. A disabled card is dimmed and does nothing.
+fn entry_card(
+    ui: &mut Ui,
+    icon: icons::Action,
+    title: String,
+    subtitle: String,
+    enabled: bool,
+) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(300.0, 68.0), egui::Sense::click());
+    let hovered = enabled && resp.hovered();
+    let bg = if hovered {
+        Tokens::tool_hover()
+    } else {
+        Tokens::panel()
+    };
+    let painter = ui.painter();
+    painter.rect_filled(rect, 6.0, bg);
+    painter.rect_stroke(
+        rect,
+        6.0,
+        egui::Stroke::new(
+            1.0,
+            if hovered {
+                Tokens::ACCENT
+            } else {
+                Tokens::border()
+            },
+        ),
+        egui::epaint::StrokeKind::Inside,
+    );
+    let icon_rect = egui::Rect::from_center_size(
+        egui::pos2(rect.left() + 34.0, rect.center().y),
+        egui::vec2(28.0, 28.0),
+    );
+    let ink = if enabled {
+        Tokens::ACCENT
+    } else {
+        Tokens::text_dim()
+    };
+    icons::draw_action(painter, icon_rect, icon, ink);
+    let text_x = rect.left() + 66.0;
+    painter.text(
+        egui::pos2(text_x, rect.center().y - 9.0),
+        egui::Align2::LEFT_CENTER,
+        title,
+        egui::FontId::proportional(14.0),
+        if enabled {
+            Tokens::text()
+        } else {
+            Tokens::text_dim()
+        },
+    );
+    painter.text(
+        egui::pos2(text_x, rect.center().y + 10.0),
+        egui::Align2::LEFT_CENTER,
+        subtitle,
+        egui::FontId::proportional(11.0),
+        Tokens::text_dim(),
+    );
+    enabled && resp.clicked()
+}
+
+/// Q01: the Quick Start home: four entries and the local order draft.
+fn quick_start(app: &mut App, ui: &mut Ui) {
+    ui.horizontal_top(|ui| {
+        ui.add_space(WELCOME_SIDE_MARGIN);
+        ui.vertical(|ui| {
+            ui.set_max_width((ui.available_width() - WELCOME_SIDE_MARGIN).max(0.0));
+            ui.label(
+                egui::RichText::new(tr("quick_start.hint"))
+                    .color(Tokens::text_dim())
+                    .size(12.0),
+            );
+            ui.add_space(10.0);
+            let has_draft = app.order_draft.is_some();
+            let entries = [
+                (Entry::Describe, icons::Action::New, true),
+                (Entry::ImportTable, icons::Action::Import, true),
+                (Entry::ExistingDrawing, icons::Action::Open, true),
+                (Entry::ResumeLast, icons::Action::Undo, has_draft),
+            ];
+            egui::Grid::new("quick_start_entries")
+                .spacing([12.0, 12.0])
+                .show(ui, |ui| {
+                    for (i, (entry, icon, enabled)) in entries.into_iter().enumerate() {
+                        let subtitle = if entry == Entry::ResumeLast && !has_draft {
+                            tr("quick_start.resume_none")
+                        } else {
+                            entry.hint()
+                        };
+                        if entry_card(ui, icon, entry.label(), subtitle, enabled) {
+                            match app.begin_order_entry(entry) {
+                                EntryAction::ChooseFile => {
+                                    app.open_dialog();
+                                    app.attach_chosen_source();
+                                }
+                                EntryAction::BlankDrawing | EntryAction::None => {}
+                            }
+                        }
+                        if i % 2 == 1 {
+                            ui.end_row();
+                        }
+                    }
+                });
+            ui.add_space(16.0);
+            draft_card(app, ui);
+        });
+    });
+}
+
+/// The local order draft: its title, stage, open questions, source file
+/// and the buttons to resume or clear it.
+fn draft_card(app: &mut App, ui: &mut Ui) {
+    ui.strong(tr("quick_start.draft_title"));
+    ui.add_space(4.0);
+    let Some(draft) = app.order_draft.clone() else {
+        ui.label(
+            egui::RichText::new(tr("quick_start.draft_none"))
+                .color(Tokens::text_dim())
+                .size(12.0),
+        );
+        return;
+    };
+    let missing = draft
+        .source
+        .as_deref()
+        .map(|s| !std::path::Path::new(s).is_file())
+        .unwrap_or(false);
+    egui::Frame::new()
+        .fill(Tokens::panel())
+        .stroke(egui::Stroke::new(1.0, Tokens::border()))
+        .corner_radius(6.0)
+        .inner_margin(egui::Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_max_width(620.0);
+            ui.label(egui::RichText::new(&draft.title).strong().size(14.0));
+            ui.label(
+                egui::RichText::new(trf("quick_start.draft_stage", &[("stage", &draft.stage)]))
+                    .color(Tokens::text_dim())
+                    .size(12.0),
+            );
+            if let Some(source) = &draft.source {
+                if missing {
+                    ui.label(
+                        egui::RichText::new(trf(
+                            "quick_start.draft_source_missing",
+                            &[("path", source)],
+                        ))
+                        .color(WARN)
+                        .size(12.0),
+                    );
+                } else {
+                    ui.label(
+                        egui::RichText::new(trf("quick_start.draft_source", &[("path", source)]))
+                            .color(Tokens::text_dim())
+                            .size(12.0),
+                    );
+                }
+            }
+            if !draft.open_questions.is_empty() {
+                ui.add_space(6.0);
+                ui.label(
+                    egui::RichText::new(tr("quick_start.draft_questions"))
+                        .strong()
+                        .size(12.0),
+                );
+                for question in &draft.open_questions {
+                    ui.label(egui::RichText::new(format!("\u{b7} {question}")).size(12.0));
+                }
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui
+                    .add(Ib::with_text(
+                        "quick_start.resume_button",
+                        tr("quick_start.resume"),
+                    ))
+                    .clicked()
+                {
+                    app.resume_last_order();
+                }
+                if ui
+                    .add(Ib::with_text(
+                        "quick_start.clear_button",
+                        tr("quick_start.clear_draft"),
+                    ))
+                    .clicked()
+                {
+                    app.clear_order_draft();
+                }
+            });
+        });
 }
 
 fn get_started(app: &mut App, ui: &mut Ui) {
@@ -1424,6 +1625,69 @@ mod tests {
         assert_eq!(
             cursor_over(&mut app, &tr(RELEASES[0].body)),
             egui::CursorIcon::Text
+        );
+    }
+
+    /// Q01: the Quick Start home shows the four entries and the local
+    /// order draft, and a draft on the home shows its title, stage and
+    /// open questions.
+    #[test]
+    fn the_quick_start_home_shows_the_four_entries_and_the_order_draft() {
+        let mut app = App::headless();
+        app.show_welcome = true;
+        app.welcome_tab = WelcomeTab::QuickStart;
+        app.order_draft = None;
+        fn draw(app: &mut App) -> Vec<String> {
+            let ctx = crate::theme::ui_context();
+            let mut texts = Vec::new();
+            for _ in 0..3 {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1200.0, 2000.0),
+                    )),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(input, |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| welcome_screen(app, ui));
+                });
+                out.textures_delta.clear();
+                texts = out
+                    .shapes
+                    .iter()
+                    .filter_map(|c| match &c.shape {
+                        egui::Shape::Text(t) => Some(t.galley.text().to_string()),
+                        _ => None,
+                    })
+                    .collect();
+            }
+            texts
+        }
+        let texts = draw(&mut app);
+        for entry in [
+            Entry::Describe,
+            Entry::ImportTable,
+            Entry::ExistingDrawing,
+            Entry::ResumeLast,
+        ] {
+            assert!(
+                texts.iter().any(|t| *t == entry.label()),
+                "{entry:?} missing: {texts:?}"
+            );
+        }
+        assert!(
+            texts.iter().any(|t| *t == tr("quick_start.draft_none")),
+            "{texts:?}"
+        );
+
+        let draft = crate::quick_start::OrderDraft::new(Entry::ImportTable);
+        app.order_draft = Some(draft.clone());
+        let texts = draw(&mut app);
+        assert!(texts.iter().any(|t| *t == draft.title), "{texts:?}");
+        assert!(texts.iter().any(|t| t.contains(&draft.stage)), "{texts:?}");
+        assert!(
+            texts.iter().any(|t| t.contains(&draft.open_questions[0])),
+            "{texts:?}"
         );
     }
 }
