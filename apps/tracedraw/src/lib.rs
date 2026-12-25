@@ -172,6 +172,7 @@ mod insert_object;
 mod embed_file;
 mod import_place;
 mod imposition;
+mod imposition_fit;
 mod typed_measure;
 #[cfg(test)]
 mod input_method_tests;

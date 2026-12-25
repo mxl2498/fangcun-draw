@@ -48,6 +48,7 @@ pub mod curve_edit;
 pub mod defaults_dialog;
 pub mod detached;
 pub mod dialogs;
+mod imposition_wizard;
 pub mod dimension_bar;
 pub mod distort_bar;
 pub mod doc_properties;
