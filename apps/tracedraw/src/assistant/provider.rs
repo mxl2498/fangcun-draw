@@ -1364,9 +1364,13 @@ fn leaks_secret(text: &str, key: &str) -> bool {
         return false;
     }
     let needles = encoded_needles(key);
+    // Form encoding writes spaces as `+`, so `+` and space must be equivalent
+    // when looking for a leaked credential across mixed encoders.
+    let folded_key = key.replace('+', " ");
     let mut current = text.to_string();
     for _ in 0..=MAX_DECODE_ROUNDS {
         if current.contains(key)
+            || current.replace('+', " ").contains(&folded_key)
             || needles.iter().any(|needle| contains_ignore_ascii_case(&current, needle))
         {
             return true;
