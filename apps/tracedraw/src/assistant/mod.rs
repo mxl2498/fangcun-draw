@@ -73,6 +73,7 @@ pub mod style;
 pub mod teaching;
 pub mod tool_registry;
 pub mod upscale_job;
+pub mod upscale_replace;
 
 #[cfg(test)]
 mod tests {

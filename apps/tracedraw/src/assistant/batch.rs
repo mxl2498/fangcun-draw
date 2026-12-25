@@ -213,9 +213,31 @@ pub fn execute(app: &mut App, plan: &Plan) -> Result<usize, BatchError> {
         return Err(BatchError::Blocked);
     }
 
+    atomic_edit(app, "Assistant Plan", |app| run_steps(app, plan))?;
+    app.assistant_plans.mark_applied(plan.id);
+    Ok(targets_of(&plan.steps).len())
+}
+
+pub(super) fn atomic_edit<E>(
+    app: &mut App,
+    label: &'static str,
+    edit: impl FnOnce(&mut App) -> Result<(), E>,
+) -> Result<(), E> {
     let previous_selection = app.selection.clone();
     app.engine.begin_preview();
     let mark = app.engine.begin_group();
+    if let Err(error) = edit(app) {
+        app.engine.withdraw_preview();
+        app.engine.end_group(mark, label);
+        app.selection = previous_selection;
+        return Err(error);
+    }
+    app.engine.end_group(mark, label);
+    app.engine.keep_preview();
+    Ok(())
+}
+
+fn run_steps(app: &mut App, plan: &Plan) -> Result<(), BatchError> {
     let mut failed: Option<usize> = None;
     for (index, step) in plan.steps.iter().enumerate() {
         match step {
@@ -280,19 +302,10 @@ pub fn execute(app: &mut App, plan: &Plan) -> Result<usize, BatchError> {
             }
         }
     }
-    if let Some(index) = failed {
-        // Withdraw every step of the batch (document, history, redo and
-        // saved state) and close the history group that was opened.
-        app.engine.withdraw_preview();
-        app.engine.end_group(mark, "Assistant Plan");
-        app.selection = previous_selection;
-        return Err(BatchError::StepFailed(index));
+    match failed {
+        Some(index) => Err(BatchError::StepFailed(index)),
+        None => Ok(()),
     }
-
-    app.engine.end_group(mark, "Assistant Plan");
-    app.engine.keep_preview();
-    app.assistant_plans.mark_applied(plan.id);
-    Ok(targets_of(&plan.steps).len())
 }
 
 #[cfg(test)]
