@@ -1339,24 +1339,31 @@ fn mask_secret(text: &str, key: &str) -> String {
     }
     // Mask before each decode so a credential crossing the truncation
     // boundary is removed whether it arrived raw, escaped or re-encoded.
+    // Form encoding writes spaces as `+`, and decoding leaves that `+`
+    // in place, so a mixed echo can decode to the key with spaces turned
+    // into `+`; mask that form too.
     let needles = encoded_needles(key);
-    let mut current = text.to_string();
-    for _ in 0..=MAX_DECODE_ROUNDS {
-        let mut masked = current.replace(key, "***");
+    let plus_key = key.replace(' ', "+");
+    let mask = |text: &str| {
+        let mut masked = text.replace(key, "***");
+        if plus_key != key {
+            masked = masked.replace(&plus_key, "***");
+        }
         for needle in &needles {
             masked = replace_ignore_ascii_case(&masked, needle, "***");
         }
+        masked
+    };
+    let mut current = text.to_string();
+    for _ in 0..=MAX_DECODE_ROUNDS {
+        let masked = mask(&current);
         let next = decode_once(&masked);
         if next == masked {
             return masked;
         }
         current = next;
     }
-    let mut masked = current.replace(key, "***");
-    for needle in &needles {
-        masked = replace_ignore_ascii_case(&masked, needle, "***");
-    }
-    masked
+    mask(&current)
 }
 
 fn leaks_secret(text: &str, key: &str) -> bool {
