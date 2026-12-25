@@ -2,6 +2,9 @@
 //! A future submitter must use JobStore::submit with the same service and
 //! request, including after an uncertain result. Never mint a retry key.
 
+#[path = "upscale_budget_panel.rs"]
+pub mod panel;
+
 use super::upscale_job::UpscaleRequest;
 
 /// Source coordinates in pixels. Width and height are the actual send size,
