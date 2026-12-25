@@ -151,17 +151,39 @@ fn recommendation_text(entry: &Capability<'_>, ppi: [f64; 2], target: f64, pixel
     }
 }
 
+fn display_ppi(current: f64, target: f64, registry: &Registry<'_>) -> String {
+    let rounded = (current * 100.0).round() / 100.0;
+    if rounded <= 0.0 || !rounded.is_finite() || registry.0.values().any(|entry| {
+        let decision = |ppi| recommend([ppi; 2], target, 1, &[entry.scale], Some(entry.max_pixels));
+        decision(current) != decision(rounded)
+    }) {
+        return current.to_string();
+    }
+    format!("{rounded:.2}")
+}
+
+#[test]
+fn displayed_ppi_preserves_target_and_service_thresholds() {
+    let registry = examples();
+    for current in [199.996, 99.996, 49.996, 0.004] {
+        assert_eq!(display_ppi(current, 200.0, &registry), current.to_string());
+    }
+    assert_eq!(display_ppi(200.0, 200.0, &registry), "200.00");
+    assert_eq!(display_ppi(123.456, 200.0, &registry), "123.46");
+}
+
 fn capability_preview(app: &App, ui: &mut Ui) {
+    let registry = examples();
     let resolution = selected_resolution(app);
     let target = app.settings.preflight.min_dpi;
     match resolution {
         Ok(([x, y], _)) => ui.label(trf(
             "conn.scale_ppi",
-            &[("current", &format!("{:.2}", x.min(y))), ("target", &target.to_string())],
+            &[("current", &display_ppi(x.min(y), target, &registry)), ("target", &target.to_string())],
         )),
         Err(key) => ui.label(tr(key)),
     };
-    for entry in examples().0.values() {
+    for entry in registry.0.values() {
         ui.group(|ui| {
             ui.strong(format!("{} · v{}", entry.service, entry.version));
             ui.label(format!("{}: {}", tr("flow.step_input"), entry.input));
