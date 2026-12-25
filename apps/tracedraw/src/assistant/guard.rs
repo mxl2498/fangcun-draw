@@ -261,37 +261,57 @@ pub fn check_facts(
     }
 }
 
+fn target_facts(app: &App, layers: &[&Layer], shape: &Shape) -> TargetFacts {
+    let layer = layer_holding(layers, shape.id);
+    let mut in_group = false;
+    let mut in_clip = false;
+    for aid in app.doc().ancestors(shape.id) {
+        if let Some(ancestor) = app.doc().find_shape(aid) {
+            match &ancestor.kind {
+                ShapeKind::Group { .. } => in_group = true,
+                ShapeKind::ClipFrame { .. } => in_clip = true,
+                _ => {}
+            }
+        }
+    }
+    TargetFacts {
+        id: shape.id,
+        name: shape.name.clone(),
+        kind: ObjectKind::of(&shape.kind),
+        locked: shape.locked,
+        layer_locked: layer.is_some_and(|l| l.locked),
+        layer_name: layer.map(|l| l.name.clone()),
+        visible: shape.visible,
+        layer_visible: layer.is_none_or(|l| l.visible),
+        in_group,
+        in_clip,
+    }
+}
+
 /// Check the App's current selection. Reads state only; changes nothing.
 pub fn check_app(app: &App, policy: &GuardPolicy) -> GuardReport {
     let read_only = source_file_read_only(app.file.as_deref());
     let layers: Vec<&Layer> = app.doc().layers_for_page(app.page).unwrap_or_default();
     let selected = app.selected_rc();
-    let mut facts = Vec::with_capacity(selected.len());
-    for shape in selected.iter() {
-        let layer = layer_holding(&layers, shape.id);
-        let mut in_group = false;
-        let mut in_clip = false;
-        for aid in app.doc().ancestors(shape.id) {
-            if let Some(ancestor) = app.doc().find_shape(aid) {
-                match &ancestor.kind {
-                    ShapeKind::Group { .. } => in_group = true,
-                    ShapeKind::ClipFrame { .. } => in_clip = true,
-                    _ => {}
-                }
-            }
+    let facts: Vec<TargetFacts> = selected
+        .iter()
+        .map(|shape| target_facts(app, &layers, shape))
+        .collect();
+    check_facts(facts, read_only, policy)
+}
+
+/// Check specific objects by id, reading state only: for a plan whose
+/// targets are not the current selection (a page-scoped plan), lock and
+/// visibility are still checked on each object and on the layer holding
+/// it, exactly as [`check_app`] does for the selection.
+pub fn check_ids(app: &App, ids: &[ShapeId], policy: &GuardPolicy) -> GuardReport {
+    let read_only = source_file_read_only(app.file.as_deref());
+    let layers: Vec<&Layer> = app.doc().layers_for_page(app.page).unwrap_or_default();
+    let mut facts = Vec::with_capacity(ids.len());
+    for id in ids {
+        if let Some(shape) = app.doc().find_shape(*id) {
+            facts.push(target_facts(app, &layers, shape));
         }
-        facts.push(TargetFacts {
-            id: shape.id,
-            name: shape.name.clone(),
-            kind: ObjectKind::of(&shape.kind),
-            locked: shape.locked,
-            layer_locked: layer.is_some_and(|l| l.locked),
-            layer_name: layer.map(|l| l.name.clone()),
-            visible: shape.visible,
-            layer_visible: layer.is_none_or(|l| l.visible),
-            in_group,
-            in_clip,
-        });
     }
     check_facts(facts, read_only, policy)
 }
