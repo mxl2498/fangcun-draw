@@ -34,10 +34,18 @@ fn connection() -> Connection {
     }
 }
 
-fn run<T: MappingTransport>(client: &ProviderClient<T>, map: &FieldMapping) -> Result<String, MappingError> {
+fn run_with<T: MappingTransport>(
+    client: &ProviderClient<T>,
+    map: &FieldMapping,
+    key: &str,
+) -> Result<String, MappingError> {
     let mut prompt = Prompt::simple("move");
     prompt.system = Some("rules".into());
-    client.complete_mapped(&connection().config(), &Secret::new(KEY), &prompt, map)
+    client.complete_mapped(&connection().config(), &Secret::new(key), &prompt, map)
+}
+
+fn run<T: MappingTransport>(client: &ProviderClient<T>, map: &FieldMapping) -> Result<String, MappingError> {
+    run_with(client, map, KEY)
 }
 
 fn replay(status: u16, body: &str) -> ReplayTransport {
@@ -89,6 +97,7 @@ fn mapped_headers_replace_bearer_and_replay_masks_even_non_key_names() {
     for (auth, expected, wire) in [
         (header("X-Api-Key", ""), "X-Api-Key", KEY.to_string()),
         (header("X-Api-Key", " Token "), "X-Api-Key", format!("Token {KEY}")),
+        (header("X-Api-Key", "   "), "X-Api-Key", KEY.to_string()),
         (header("X-Credential", ""), "X-Credential", KEY.to_string()),
         (header("Authorization", ""), "Authorization", KEY.to_string()),
         (mapping().auth, "Authorization", format!("Bearer {KEY}")),
@@ -134,6 +143,29 @@ fn diagnostic(status: u16, body: &str, expected: &str, valid_json: bool) -> Stri
     summary
 }
 
+fn diagnostic_with_key(
+    key: &str,
+    status: u16,
+    body: &str,
+    expected: &str,
+    valid_json: bool,
+) -> String {
+    let client = ProviderClient::new(replay(status, body));
+    let err = run_with(&client, &query(), key).unwrap_err();
+    let sent = client.transport().sent();
+    assert_eq!(sent.len(), 1);
+    let rendered = format!("{sent:?} {err:?} {err}");
+    assert!(!rendered.contains(key), "{rendered}");
+    let MappingError::Response { status: actual, issue, bytes, json, summary } = err else {
+        panic!("expected a response diagnostic");
+    };
+    assert_eq!((actual, issue, bytes, json), (status, expected, body.len(), valid_json));
+    assert!(!summary.contains(key), "{summary}");
+    assert!(summary.chars().count() <= 160);
+    assert!(!summary.chars().any(char::is_control));
+    summary
+}
+
 #[test]
 fn response_diagnostics_distinguish_missing_wrong_empty_and_malformed() {
     diagnostic(200, r#"{"data":[],"text":"wrong"}"#, "reply_pointer.missing", true);
@@ -141,6 +173,32 @@ fn response_diagnostics_distinguish_missing_wrong_empty_and_malformed() {
     diagnostic(200, r#"{"data":[{"text":""}]}"#, "reply_pointer.empty", true);
     diagnostic(200, r#"{"data":[{"text":"  "}]}"#, "reply_pointer.empty", true);
     diagnostic(200, "{", "body.invalid_json", false);
+}
+
+#[test]
+fn root_and_escaped_pointers_resolve_and_reject_non_string_roots() {
+    let root = FieldMapping { reply_pointer: String::new(), ..query() };
+    let client = ProviderClient::new(replay(200, r#""target""#));
+    assert_eq!(run(&client, &root).unwrap(), "target");
+    let client = ProviderClient::new(replay(200, ANSWER));
+    assert!(matches!(
+        run(&client, &root),
+        Err(MappingError::Response { status: 200, issue: "reply_pointer.type", .. })
+    ));
+    let escaped = FieldMapping { reply_pointer: "/a~1b/~0".into(), ..query() };
+    let client = ProviderClient::new(replay(200, r#"{"a/b":{"~":"target"}}"#));
+    assert_eq!(run(&client, &escaped).unwrap(), "target");
+}
+
+#[test]
+fn success_statuses_accept_only_two_hundreds() {
+    for status in [201, 299] {
+        let client = ProviderClient::new(replay(status, ANSWER));
+        assert_eq!(run(&client, &query()).unwrap(), "target");
+    }
+    let summary = diagnostic(204, "", "body.invalid_json", false);
+    assert!(summary.is_empty());
+    diagnostic(300, ANSWER, "http", true);
 }
 
 #[test]
@@ -164,6 +222,12 @@ fn invalid_mappings_identify_the_field_before_sending() {
     }
     check(FieldMapping { prompt_field: "model_name".into(), ..mapping() }, "prompt_field");
     check(FieldMapping { model_field: String::new(), ..mapping() }, "model_field");
+    let client = ProviderClient::new(replay(200, ANSWER));
+    assert!(matches!(
+        run_with(&client, &query(), ""),
+        Err(MappingError::Provider(ProviderError::Config(ConfigError::EmptySecret)))
+    ));
+    assert!(client.transport().sent().is_empty());
 }
 
 #[test]
@@ -212,6 +276,64 @@ fn success_field_echoing_the_secret_is_refused_without_retry() {
         let MappingError::Response { summary, .. } = &err else { unreachable!() };
         safe(summary);
         assert!(!summary.contains("q05") && !summary.contains("\\u"), "{summary}");
+    }
+}
+
+#[test]
+fn surrogate_alternate_and_nested_encodings_are_masked() {
+    const EMOJI_KEY: &str = "q05+😀 !~A&b=%";
+    let echoes = [
+        EMOJI_KEY.to_string(),
+        r#"q05+\ud83d\ude00 !~A&b=%"#.to_string(),
+        r#"q05+\uD83D\uDE00 !~A%26b%3D%25"#.to_string(),
+        "q05%2B%F0%9F%98%80%20%21~A%26b%3D%25".to_string(),
+        "q05%2b%f0%9f%98%80%20!~A%26b%3d%25".to_string(),
+        "q05%2B%F0%9F%98%80+%21%7EA%26b%3D%25".to_string(),
+        "q05+%F0%9F%98%80%20!~A%26b%3D%25".to_string(),
+        r#"q05+\\ud83d\\ude00 !~A&b=%"#.to_string(),
+        "q05%2B%5Cud83d%5Cude00%20%21~A%26b%3D%25".to_string(),
+    ];
+    for echo in &echoes {
+        for body in [
+            format!("denied {echo} tail"),
+            format!("{} {echo} tail", "a".repeat(150)),
+        ] {
+            let summary = diagnostic_with_key(EMOJI_KEY, 401, &body, "http", false);
+            assert!(!summary.contains("q05"), "{body}: {summary}");
+            assert!(!summary.contains('😀'), "{body}: {summary}");
+            assert!(!summary.contains("\\u"), "{body}: {summary}");
+            assert!(!summary.contains('%'), "{body}: {summary}");
+            assert!(summary.is_empty() || summary.contains("***"), "{body}: {summary}");
+        }
+    }
+    let lone = diagnostic_with_key(EMOJI_KEY, 401, r#"denied q05+\ud83d tail"#, "http", false);
+    assert!(lone.contains("denied") && lone.contains("tail"), "{lone}");
+}
+
+#[test]
+fn success_echoes_with_surrogates_and_alternate_encodings_are_refused() {
+    const EMOJI_KEY: &str = "q05+😀 !~A&b=%";
+    let responses = [
+        format!(r#"{{"data":[{{"text":"{}"}}]}}"#, EMOJI_KEY),
+        r#"{"data":[{"text":"q05+\ud83d\ude00 !~A&b=%"}]}"#.to_string(),
+        r#"{"data":[{"text":"q05+\\ud83d\\ude00 !~A&b=%"}]}"#.to_string(),
+        r#"{"data":[{"text":"q05%2b%f0%9f%98%80%20%21~A%26b%3d%25"}]}"#.to_string(),
+        r#"{"data":[{"text":"q05%2B%5Cud83d%5Cude00%20%21~A%26b%3D%25"}]}"#.to_string(),
+        r#"{"data":[{"text":"q05%2B%F0%9F%98%80+%21%7EA%26b%3D%25"}]}"#.to_string(),
+    ];
+    for response in &responses {
+        let client = ProviderClient::new(replay(200, response));
+        let err = run_with(&client, &query(), EMOJI_KEY).unwrap_err();
+        assert_eq!(client.transport().sent().len(), 1);
+        let rendered = format!("{err:?} {err}");
+        assert!(!rendered.contains("q05"), "{response}: {rendered}");
+        assert!(!rendered.contains('😀'), "{response}: {rendered}");
+        assert!(!rendered.contains("\\u"), "{response}: {rendered}");
+        assert!(!rendered.contains('%'), "{response}: {rendered}");
+        assert!(matches!(
+            &err,
+            MappingError::Response { status: 200, issue: "reply_pointer.secret", .. }
+        ), "{response}: {err}");
     }
 }
 
