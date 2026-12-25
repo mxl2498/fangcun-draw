@@ -60,6 +60,7 @@ pub mod sequence;
 pub mod snapshot;
 pub mod style;
 pub mod teaching;
+pub mod tool_registry;
 
 #[cfg(test)]
 mod tests {
