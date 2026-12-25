@@ -35,6 +35,8 @@
 //! interface thread. `nondestruct_edit` is the non-destructive bitmap
 //! editor (H07): crop, mask and color adjustment on a working copy
 //! cloned from a read-only original, with undo and cancel restoring it.
+//! `nondestruct_manifest` is its exchange manifest: the edit result
+//! returned to the vector side with H04 fields, checksums and reasons.
 
 pub mod batch;
 pub mod capability_check;
@@ -45,6 +47,7 @@ pub mod input;
 pub mod intent;
 pub mod movement;
 pub mod nondestruct_edit;
+pub mod nondestruct_manifest;
 pub mod outbound;
 pub mod panel;
 pub mod panel_input;
