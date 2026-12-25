@@ -36,7 +36,11 @@
 //! model reads the allowlisted summary, answers with a multi-step plan,
 //! and the host checks it against the protocol, the allowed scope and
 //! the guard within six rounds, stopping on the same no-progress answer
-//! twice; nothing is applied before the host confirms it.
+//! twice; nothing is applied before the host confirms it. `upscale_job`
+//! is the async upscale job store (R03): the remote task id and status
+//! are kept locally without the key, a repeated request is refused with
+//! no second POST, and after a restart active jobs can be queried and
+//! resumed while stale or foreign task answers are refused.
 
 pub mod batch;
 pub mod capability_check;
@@ -60,6 +64,7 @@ pub mod sequence;
 pub mod snapshot;
 pub mod style;
 pub mod teaching;
+pub mod upscale_job;
 
 #[cfg(test)]
 mod tests {
