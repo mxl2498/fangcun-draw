@@ -102,6 +102,7 @@ mod effects_ui;
 mod encode;
 mod envelope_edit;
 mod envelope_shapes;
+pub mod exchange_manifest;
 mod export;
 mod export_assets;
 mod icc_embed;
