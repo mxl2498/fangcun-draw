@@ -602,6 +602,7 @@ fn move_form(app: &mut App, ui: &mut Ui) {
         ui.label("mm");
     });
     if input_changed {
+        crate::assistant::teaching::exit(app);
         crate::assistant::preview::cancel(app);
     }
 
@@ -640,6 +641,9 @@ fn move_form(app: &mut App, ui: &mut Ui) {
     }
 
     let ready = parsed.is_ok() && report.can_apply();
+    if crate::assistant::teaching::show(app, ui, ready) {
+        return;
+    }
     let apply_key = "assistant.move_apply";
     let preview_key = "assistant.preview_btn";
     let mut preview_clicked = false;
@@ -804,6 +808,7 @@ fn preview_section(app: &mut App, ui: &mut Ui) {
         }
     }
     if do_cancel {
+        crate::assistant::teaching::exit(app);
         cancel(app);
         return;
     }
@@ -934,6 +939,7 @@ fn context(app: &App) -> (String, String, String, String) {
 
 /// Take the panel out of every docker column and floating window.
 pub fn close(app: &mut App) {
+    crate::assistant::teaching::exit(app);
     app.close_docker(DockerTab::Assistant);
 }
 
@@ -1345,6 +1351,26 @@ mod render_tests {
             drawn.iter().any(|t| *t == tr("assistant.move_apply")),
             "{drawn:?}"
         );
+    }
+
+    #[test]
+    fn u07_shows_three_routes_and_hides_direct_move_in_a_lesson() {
+        let mut app = App::headless();
+        app.settings.assistant_panel = true;
+        let drawn = texts(&mut app, 320.0);
+        for key in [
+            "assistant.teach_explain",
+            "assistant.teach_demo",
+            "assistant.teach_prepare",
+        ] {
+            assert!(drawn.contains(&tr(key)), "{drawn:?}");
+        }
+        app.move_lesson = Some(crate::assistant::teaching::Lesson::Explain);
+        let explanation = texts(&mut app, 320.0);
+        assert!(explanation.contains(&tr("assistant.teach_steps")));
+        assert!(!explanation.contains(&tr("assistant.move_apply")));
+        close(&mut app);
+        assert!(app.move_lesson.is_none());
     }
 
     /// A bad distance is explained in the move form (A07).
