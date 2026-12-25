@@ -43,10 +43,11 @@ fn each_canvas_object_can_be_edited_and_undone_redone_on_its_own() {
     assert_eq!(app.doc().pages[0].id, first_page);
 
     let shape_id = app
-        .new_shape(ShapeKind::rect_with_corners(
-            Rect::new(10.0, 10.0, 30.0, 30.0),
-            [0.0; 4],
-        ))
+        .new_shape(ShapeKind::Rect {
+            rect: Rect::new(10.0, 10.0, 30.0, 30.0),
+            radius: 0.0,
+            corners: None,
+        })
         .expect("create shape");
     let shape_before_edit = shape(&app, shape_id);
     app.engine
