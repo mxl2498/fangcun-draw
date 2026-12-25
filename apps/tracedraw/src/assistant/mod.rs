@@ -42,11 +42,6 @@
 //! checks it against the protocol, the allowed scope and the guard
 //! within six rounds, stopping on the same no-progress answer twice;
 //! nothing is applied before the host confirms it.
-//! interface thread. `planner` is the model planning loop (Q07): the
-//! model reads the allowlisted summary, answers with a multi-step plan,
-//! and the host checks it against the protocol, the allowed scope and
-//! the guard within six rounds, stopping on the same no-progress answer
-//! twice; nothing is applied before the host confirms it.
 
 pub mod batch;
 pub mod capability_check;
