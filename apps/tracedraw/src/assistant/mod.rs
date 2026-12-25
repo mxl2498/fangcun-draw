@@ -32,7 +32,9 @@
 //! vision, image generation and upscaling are checked one by one, and a
 //! capability that fails closes itself alone. `capability_panel` is its
 //! state in the connection manager: one check at a time, off the
-//! interface thread.
+//! interface thread. `nondestruct_edit` is the non-destructive bitmap
+//! editor (H07): crop, mask and color adjustment on a working copy
+//! cloned from a read-only original, with undo and cancel restoring it.
 
 pub mod batch;
 pub mod capability_check;
@@ -42,6 +44,7 @@ pub mod guard;
 pub mod input;
 pub mod intent;
 pub mod movement;
+pub mod nondestruct_edit;
 pub mod outbound;
 pub mod panel;
 pub mod panel_input;
