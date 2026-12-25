@@ -74,6 +74,9 @@ impl Bitmap {
 
     /// One RGBA pixel, or `None` when the coordinates are outside the image.
     pub fn pixel(&self, x: u32, y: u32) -> Option<[u8; 4]> {
+        if x >= self.width || y >= self.height {
+            return None;
+        }
         let offset = usize::try_from(y)
             .ok()?
             .checked_mul(usize::try_from(self.width).ok()?)?
@@ -84,6 +87,10 @@ impl Bitmap {
         Some(bytes.try_into().ok()?)
     }
 }
+
+/// Shared empty bitmap, returned by [`Session::original`] when no original
+/// has been attached and used by [`Session::cancel`] in the same case.
+static EMPTY_BITMAP: Bitmap = Bitmap::EMPTY;
 
 /// A read-only snapshot of the source bitmap.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -291,7 +298,7 @@ impl Session {
         let source = self
             .original
             .as_ref()
-            .map_or(&Bitmap::EMPTY, Original::bitmap);
+            .map_or(&EMPTY_BITMAP, Original::bitmap);
         self.working.reset(source);
     }
 
@@ -302,7 +309,7 @@ impl Session {
     pub fn original(&self) -> &Bitmap {
         self.original
             .as_ref()
-            .map_or(&Bitmap::EMPTY, Original::bitmap)
+            .map_or(&EMPTY_BITMAP, Original::bitmap)
     }
 
     pub fn original_snapshot(&self) -> Option<&Original> {
