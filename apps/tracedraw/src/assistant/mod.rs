@@ -65,6 +65,7 @@ pub mod snapshot;
 pub mod style;
 pub mod teaching;
 pub mod upscale_job;
+pub mod tool_registry;
 
 #[cfg(test)]
 mod tests {
