@@ -12518,6 +12518,7 @@ layer_fx.combine_front_cut_desc = "Đối tượng trên cùng với các đối
 docker.shaping_live = "Giữ trực tiếp" # mt
 docker.shaping_live_desc = "Hàn, Giao và hai thao tác Trừ tạo một phép kết hợp trực tiếp: các đối tượng giữ nguyên trong một nhóm, vẫn di chuyển và chỉnh sửa được, còn nhóm hiển thị kết quả. Gỡ hiệu ứng khỏi nhóm sẽ trả lại các đối tượng." # mt
 menu.bitmaps.edit_copy = "Sửa bản sao ảnh..."
+menu.bitmaps.apply_copy = "So sánh và áp dụng bản sao..."
 menu.bitmaps.edit_bitmap_with = "Chỉnh sửa bitmap bằng..." # mt
 fx_panel.title = "Cài đặt hiệu ứng" # mt
 fx_panel.effect = "Hiệu ứng" # mt

@@ -12438,6 +12438,7 @@ layer_fx.combine_front_cut_desc = "Horní objekt, z něhož jsou ostatní vyří
 docker.shaping_live = "Ponechat živé" # mt
 docker.shaping_live_desc = "Svařit, Průnik a obě operace Mínus vytvoří živé spojení: objekty zůstanou beze změny ve skupině, stále je lze posouvat a upravovat, a skupina ukazuje výsledek. Odebrání efektu ze skupiny vrátí objekty." # mt
 menu.bitmaps.edit_copy = "Upravit kopii obrázku..."
+menu.bitmaps.apply_copy = "Porovnat a použít kopii..."
 menu.bitmaps.edit_bitmap_with = "Upravit bitmapu v..." # mt
 fx_panel.title = "Nastavení efektu" # mt
 fx_panel.effect = "Efekt" # mt

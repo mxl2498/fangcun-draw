@@ -12438,6 +12438,7 @@ layer_fx.combine_front_cut_desc = "最上層物件，從中剪去其他物件。
 docker.shaping_live = "保持即時" # mt
 docker.shaping_live_desc = "熔接、交集和兩種「減去」操作會建立即時組合：物件原樣留在群組中，仍可移動和編輯，群組顯示結果。從群組移除效果即可取回物件。" # mt
 menu.bitmaps.edit_copy = "編輯點陣圖副本..."
+menu.bitmaps.apply_copy = "比較並套用副本..."
 menu.bitmaps.edit_bitmap_with = "用其他程式編輯點陣圖..." # mt
 fx_panel.title = "效果設定" # mt
 fx_panel.effect = "效果" # mt

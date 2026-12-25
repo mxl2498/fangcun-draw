@@ -12384,6 +12384,7 @@ layer_fx.combine_front_cut_desc = "A legfelső objektum, amelyből a többi ki v
 docker.shaping_live = "Élő megtartása"
 docker.shaping_live_desc = "Az Összeolvasztás, a Metszet és a két Kivonás művelet élő egyesítést hoz létre: az objektumok változatlanok maradnak egy csoporton belül, továbbra is mozgathatók és szerkeszthetők, a csoport pedig az eredményt mutatja. Az effektus eltávolítása a csoportból visszaadja az eredeti objektumokat."
 menu.bitmaps.edit_copy = "Képmásolat szerkesztése..."
+menu.bitmaps.apply_copy = "Másolat összehasonlítása és alkalmazása..."
 menu.bitmaps.edit_bitmap_with = "Bittérkép szerkesztése ezzel..."
 fx_panel.title = "Effektusbeállítások"
 fx_panel.effect = "Effektus"

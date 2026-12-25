@@ -12438,6 +12438,7 @@ layer_fx.combine_front_cut_desc = "الكائن العلوي وقد قُصّت �
 docker.shaping_live = "إبقاؤه حيًا" # mt
 docker.shaping_live_desc = "اللحام والتقاطع وعمليتا الطرح تنشئ دمجًا حيًا: تبقى الكائنات كما هي داخل مجموعة، ويمكن نقلها وتحريرها، وتعرض المجموعة النتيجة. إزالة التأثير من المجموعة تعيد الكائنات." # mt
 menu.bitmaps.edit_copy = "تحرير نسخة من الصورة..."
+menu.bitmaps.apply_copy = "مقارنة النسخة وتطبيقها..."
 menu.bitmaps.edit_bitmap_with = "تحرير الصورة باستخدام..." # mt
 fx_panel.title = "إعدادات التأثير" # mt
 fx_panel.effect = "التأثير" # mt
