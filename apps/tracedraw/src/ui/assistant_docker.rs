@@ -413,31 +413,7 @@ fn sequence_section(app: &mut App, ui: &mut Ui) {
         ))
         .size(12.0),
     );
-    let mut do_apply = false;
-    let mut do_cancel = false;
-    ui.horizontal(|ui| {
-        let apply_key = "assistant.preview_apply";
-        let apply_text = crate::i18n::trf(apply_key, &[("n", &objects)]);
-        if ui
-            .add_enabled(
-                true,
-                crate::ui::btn_icons::Ib::with_text(apply_key, apply_text),
-            )
-            .clicked()
-        {
-            do_apply = true;
-        }
-        let cancel_key = "assistant.preview_cancel";
-        if ui
-            .add_enabled(
-                true,
-                crate::ui::btn_icons::Ib::with_text(cancel_key, tr(cancel_key)),
-            )
-            .clicked()
-        {
-            do_cancel = true;
-        }
-    });
+    let [do_apply, do_cancel] = preview_actions(ui, &objects);
     if do_cancel {
         panel_input::cancel_pending(app);
         return;
@@ -686,6 +662,20 @@ fn move_form(app: &mut App, ui: &mut Ui) {
     }
 }
 
+fn preview_actions(ui: &mut Ui, count: &str) -> [bool; 2] {
+    use crate::ui::btn_icons::Ib;
+    let apply = "assistant.preview_apply";
+    let cancel = "assistant.preview_cancel";
+    super::keyboard_actions::row(
+        ui,
+        [
+            Ib::with_text(apply, crate::i18n::trf(apply, &[("n", count)])),
+            Ib::with_text(cancel, tr(cancel)),
+        ],
+    )
+    .map(|response| response.clicked())
+}
+
 /// The isolated preview area (A08): shows the old and the previewed boxes
 /// of the move on a copy of the drawing, lets the user switch between
 /// them, and applies or cancels. Previewing changes nothing in the
@@ -728,7 +718,7 @@ fn preview_section(app: &mut App, ui: &mut Ui) {
     let stale = preview.stale_reason(app);
     let mut set_before: Option<bool> = None;
     let mut do_apply = false;
-    let mut do_cancel = false;
+    let do_cancel;
     let cancel_key = "assistant.preview_cancel";
     if let Some(reason) = stale {
         ui.label(
@@ -775,28 +765,7 @@ fn preview_section(app: &mut App, ui: &mut Ui) {
             ))
             .size(12.0),
         );
-        ui.horizontal(|ui| {
-            let apply_key = "assistant.preview_apply";
-            let apply_text = crate::i18n::trf(apply_key, &[("n", &n)]);
-            if ui
-                .add_enabled(
-                    true,
-                    crate::ui::btn_icons::Ib::with_text(apply_key, apply_text),
-                )
-                .clicked()
-            {
-                do_apply = true;
-            }
-            if ui
-                .add_enabled(
-                    true,
-                    crate::ui::btn_icons::Ib::with_text(cancel_key, tr(cancel_key)),
-                )
-                .clicked()
-            {
-                do_cancel = true;
-            }
-        });
+        [do_apply, do_cancel] = preview_actions(ui, &n);
     }
     if let Some(flag) = set_before {
         if let Some(state) = app.assistant_preview.as_mut() {
