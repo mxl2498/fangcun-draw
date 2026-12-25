@@ -8361,7 +8361,7 @@ fn print_dialog(app: &mut App, ctx: &Context, st: &mut PrintState, close: &mut b
             "print.tab_postscript_desc",
             "print.tab_issues_desc",
         ];
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             for (i, t) in tabs.iter().enumerate() {
                 if i == 6 && !app.settings.printing.preflight {
                     continue;
@@ -8369,8 +8369,20 @@ fn print_dialog(app: &mut App, ctx: &Context, st: &mut PrintState, close: &mut b
                 ui.selectable_value(&mut st.tab, i, t.as_str())
                     .rich_tip_with(|| format!("{t}\n{}", tr(TAB_DESCS[i])));
             }
+            if matches!(
+                crate::files::FolderUse::ExportAssets.action(),
+                crate::files::FolderAction::PickFolder(_)
+            ) {
+                ui.selectable_value(&mut st.tab, 7, tr("p07.title"))
+                    .rich_tip(crate::ui::tips::pair("p07.title", "p07.hint"));
+            }
         });
         ui.separator();
+        if st.tab == 7 {
+            ui.set_min_width(520.0);
+            crate::batch_output::show(app, ui, st, close);
+            return;
+        }
         ui.horizontal_top(|ui| {
             egui::Frame::new().show(ui, |ui| {
                 ui.set_min_size(egui::vec2(560.0, 380.0));
@@ -8483,6 +8495,9 @@ fn print_dialog(app: &mut App, ctx: &Context, st: &mut PrintState, close: &mut b
             });
         });
     });
+    if *close || st.tab != 7 {
+        crate::batch_output::clear(ctx);
+    }
     if *close || !app.settings.printing.inline_preview {
         app.print_inline = None;
     }
