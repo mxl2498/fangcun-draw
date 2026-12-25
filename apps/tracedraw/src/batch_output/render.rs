@@ -10,17 +10,25 @@ pub(super) enum Mode {
     Sheets,
 }
 
-pub(super) fn write(doc: &Document, records: usize, mode: Mode, dir: &Path) -> io::Result<()> {
+pub(super) fn input_hash(doc: &Document) -> io::Result<String> {
     let mut hash = Sha256::new();
     doc.write_tdraw_version(&mut hash, tracedraw_core::document::TDRAW_FORMAT_VERSION)
         .map_err(|e| io::Error::other(e.to_string()))?;
-    let input = format!("{:x}", hash.finalize());
-    let kind = match mode {
+    Ok(format!("{:x}", hash.finalize()))
+}
+
+pub(super) fn kind(mode: Mode) -> &'static str {
+    match mode {
         Mode::Png => "png",
         Mode::Pdf => "pdf",
         Mode::Sheets => "sheets",
-    };
-    super::store::save(dir, &input, records, kind, |i| {
+    }
+}
+
+pub(super) fn write(doc: &Document, records: usize, mode: Mode, dir: &Path) -> io::Result<()> {
+    let input = input_hash(doc)?;
+    let kind = kind(mode);
+    super::resume::save(dir, &input, records, kind, |i| {
         let invalid = || io::Error::other(kind);
         let page = doc.pages.get(i).ok_or_else(invalid)?;
         if mode == Mode::Png {
@@ -70,7 +78,7 @@ mod tests {
                     fs::read(dir.join("record-0002.pdf")).unwrap()
                 );
             } else {
-                assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+                assert_eq!(fs::read_dir(&dir).unwrap().count(), 3);
                 assert!(dir.join("sheets.pdf").is_file());
             }
         }
