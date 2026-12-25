@@ -55,6 +55,16 @@ impl App {
     /// Files dropped on the window this frame; where they were let go
     /// decides for all of them.
     pub fn take_dropped_files(&mut self, ctx: &egui::Context) {
+        if let crate::ui::dialogs::Dialog::QrMerge(st) = &self.dialog {
+            if let Some(index) = drop_pointer(ctx).and_then(|p| st.target(p)) {
+                crate::files::take_dropped(ctx, self, move |app, path| {
+                    if let crate::ui::dialogs::Dialog::QrMerge(st) = &mut app.dialog {
+                        st.load(index, &path);
+                    }
+                });
+            }
+            return;
+        }
         let now = ctx.input(|i| i.time);
         let hovered: Vec<PathBuf> = ctx.input(|i| {
             i.raw

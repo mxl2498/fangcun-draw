@@ -104,3 +104,9 @@ without) and writes `WIFI:T:<security>;S:<name>;P:<password>;;`, the form
 phone cameras offer to join, with `\`, `;`, `,`, `:` and `"` escaped by a
 backslash. With no name the code stays empty (test
 `each_kind_writes_the_form_scanners_read`).
+
+## Merge QR codes
+
+Object > Insert > Merge QR codes has no shortcut. Pick or drop one readable code on each payment button. Check both decoded strings. Each is re-encoded locally at correction level H. The default 256 px square doubles or halves between 64 and 4096 px, scaling the offsets with it. The lower code has a two-module margin. The upper code defaults to Alipay, half size with half the margin, at (128, 128). Clear half the height of its lower right quadrant from the bottom before rotating 180 degrees. The axis, direction, fraction and quarter turns are adjustable. Center mode instead uses 42% width, a margin capped at one module, a 4 px white border and 4 px radius.
+
+Optional colored backgrounds add 13% each side, 41% above and 17% below. Custom images scale to twice the QR width at 100% and center the overlay. Save exports merged_qr.png without modifying the drawing. Overlap, cropping and low contrast may prevent scanning. Test both apps and confirm the recipients before use.

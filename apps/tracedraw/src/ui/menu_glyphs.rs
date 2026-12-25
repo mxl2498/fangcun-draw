@@ -234,7 +234,7 @@ pub fn for_key(key: &str) -> Option<Glyph> {
         "menu.object.clip_frame_edit" | "menu.object.symbol_edit" => ClipEdit,
         "menu.object.clip_frame_finish" | "menu.object.symbol_finish" => ClipFinish,
         "menu.object.insert_barcode" | "menu.object.insert" => Barcode,
-        "menu.object.insert_qr" => QrCode,
+        "menu.object.insert_qr" | "menu.object.merge_qr" => QrCode,
         "menu.object.symmetry_create" | "menu.object.symmetry_edit" | "menu.object.symmetry" => {
             Symmetry
         }
