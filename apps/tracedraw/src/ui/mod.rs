@@ -92,6 +92,7 @@ pub mod hint_pics;
 pub mod hints;
 pub mod icon_paint;
 pub mod icons;
+mod keyboard_actions;
 pub mod keynav;
 pub mod lab_dialog;
 pub mod layer_effects;

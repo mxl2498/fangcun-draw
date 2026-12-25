@@ -39,6 +39,7 @@ pub fn assistant(app: &mut App, ui: &mut Ui) {
     );
     ui.add_space(6.0);
     context_bar(app, ui);
+    crate::assistant::reminder::show(app, ui);
     crate::assistant::panel::show(app, ui);
     let locate_key = "assistant.locate_selection";
     if ui
@@ -412,31 +413,7 @@ fn sequence_section(app: &mut App, ui: &mut Ui) {
         ))
         .size(12.0),
     );
-    let mut do_apply = false;
-    let mut do_cancel = false;
-    ui.horizontal(|ui| {
-        let apply_key = "assistant.preview_apply";
-        let apply_text = crate::i18n::trf(apply_key, &[("n", &objects)]);
-        if ui
-            .add_enabled(
-                true,
-                crate::ui::btn_icons::Ib::with_text(apply_key, apply_text),
-            )
-            .clicked()
-        {
-            do_apply = true;
-        }
-        let cancel_key = "assistant.preview_cancel";
-        if ui
-            .add_enabled(
-                true,
-                crate::ui::btn_icons::Ib::with_text(cancel_key, tr(cancel_key)),
-            )
-            .clicked()
-        {
-            do_cancel = true;
-        }
-    });
+    let [do_apply, do_cancel] = preview_actions(ui, &objects);
     if do_cancel {
         panel_input::cancel_pending(app);
         return;
@@ -601,6 +578,7 @@ fn move_form(app: &mut App, ui: &mut Ui) {
         ui.label("mm");
     });
     if input_changed {
+        crate::assistant::teaching::exit(app);
         crate::assistant::preview::cancel(app);
     }
 
@@ -639,6 +617,9 @@ fn move_form(app: &mut App, ui: &mut Ui) {
     }
 
     let ready = parsed.is_ok() && report.can_apply();
+    if crate::assistant::teaching::show(app, ui, ready) {
+        return;
+    }
     let apply_key = "assistant.move_apply";
     let preview_key = "assistant.preview_btn";
     let mut preview_clicked = false;
@@ -685,6 +666,20 @@ fn move_form(app: &mut App, ui: &mut Ui) {
     }
 }
 
+fn preview_actions(ui: &mut Ui, count: &str) -> [bool; 2] {
+    use crate::ui::btn_icons::Ib;
+    let apply = "assistant.preview_apply";
+    let cancel = "assistant.preview_cancel";
+    super::keyboard_actions::row(
+        ui,
+        [
+            Ib::with_text(apply, crate::i18n::trf(apply, &[("n", count)])),
+            Ib::with_text(cancel, tr(cancel)),
+        ],
+    )
+    .map(|response| response.clicked())
+}
+
 /// The isolated preview area (A08): shows the old and the previewed boxes
 /// of the move on a copy of the drawing, lets the user switch between
 /// them, and applies or cancels. Previewing changes nothing in the
@@ -727,7 +722,7 @@ fn preview_section(app: &mut App, ui: &mut Ui) {
     let stale = preview.stale_reason(app);
     let mut set_before: Option<bool> = None;
     let mut do_apply = false;
-    let mut do_cancel = false;
+    let do_cancel;
     let cancel_key = "assistant.preview_cancel";
     if let Some(reason) = stale {
         ui.label(
@@ -774,28 +769,7 @@ fn preview_section(app: &mut App, ui: &mut Ui) {
             ))
             .size(12.0),
         );
-        ui.horizontal(|ui| {
-            let apply_key = "assistant.preview_apply";
-            let apply_text = crate::i18n::trf(apply_key, &[("n", &n)]);
-            if ui
-                .add_enabled(
-                    true,
-                    crate::ui::btn_icons::Ib::with_text(apply_key, apply_text),
-                )
-                .clicked()
-            {
-                do_apply = true;
-            }
-            if ui
-                .add_enabled(
-                    true,
-                    crate::ui::btn_icons::Ib::with_text(cancel_key, tr(cancel_key)),
-                )
-                .clicked()
-            {
-                do_cancel = true;
-            }
-        });
+        [do_apply, do_cancel] = preview_actions(ui, &n);
     }
     if let Some(flag) = set_before {
         if let Some(state) = app.assistant_preview.as_mut() {
@@ -803,6 +777,7 @@ fn preview_section(app: &mut App, ui: &mut Ui) {
         }
     }
     if do_cancel {
+        crate::assistant::teaching::exit(app);
         cancel(app);
         return;
     }
@@ -933,6 +908,7 @@ fn context(app: &App) -> (String, String, String, String) {
 
 /// Take the panel out of every docker column and floating window.
 pub fn close(app: &mut App) {
+    crate::assistant::teaching::exit(app);
     app.close_docker(DockerTab::Assistant);
 }
 
@@ -1101,6 +1077,39 @@ mod render_tests {
                 .any(|t| t.contains("30.00") && t.contains("20.00")),
             "{drawn:?}"
         );
+    }
+
+    #[test]
+    fn u06_drag_warns_only_after_release_and_undo_clears_it() {
+        use crate::app::Drag;
+        use tracedraw_core::geometry::{Point, Vec2};
+        let mut app = App::headless();
+        app.settings.assistant_panel = true;
+        let rect = Rect::new(10.0, 10.0, 40.0, 30.0);
+        let id = app
+            .new_shape(ShapeKind::Rect {
+                rect,
+                radius: 0.0,
+                corners: None,
+            })
+            .expect("rectangle");
+        app.select(vec![id]);
+        let key = tr("preflight.check.off_page");
+        for _ in 0..2 {
+            app.drag = Drag::Move {
+                start: Point::new(20.0, 20.0),
+                last: Point::new(8.0, 20.0),
+                total: Vec2::new(-12.0, 0.0),
+                start_bounds: app.selection_bounds().expect("selected rectangle"),
+                source: None,
+                start_geometry: None,
+            };
+            assert!(!texts(&mut app, 360.0).contains(&key));
+            app.end_drag();
+            assert!(texts(&mut app, 360.0).contains(&key));
+            app.undo();
+            assert!(!texts(&mut app, 360.0).contains(&key));
+        }
     }
 
     #[test]
@@ -1311,6 +1320,26 @@ mod render_tests {
             drawn.iter().any(|t| *t == tr("assistant.move_apply")),
             "{drawn:?}"
         );
+    }
+
+    #[test]
+    fn u07_shows_three_routes_and_hides_direct_move_in_a_lesson() {
+        let mut app = App::headless();
+        app.settings.assistant_panel = true;
+        let drawn = texts(&mut app, 320.0);
+        for key in [
+            "assistant.teach_explain",
+            "assistant.teach_demo",
+            "assistant.teach_prepare",
+        ] {
+            assert!(drawn.contains(&tr(key)), "{drawn:?}");
+        }
+        app.move_lesson = Some(crate::assistant::teaching::Lesson::Explain);
+        let explanation = texts(&mut app, 320.0);
+        assert!(explanation.contains(&tr("assistant.teach_steps")));
+        assert!(!explanation.contains(&tr("assistant.move_apply")));
+        close(&mut app);
+        assert!(app.move_lesson.is_none());
     }
 
     /// A bad distance is explained in the move form (A07).

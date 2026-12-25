@@ -104,21 +104,35 @@ pub struct MagnificJob {
     rx: std::sync::mpsc::Receiver<Result<Vec<u8>, String>>,
     /// Enlarged on this computer, without the service (#5562).
     pub simple: bool,
+    // Dropping this sender wakes the online worker, even during a retry wait.
+    #[cfg(not(target_arch = "wasm32"))]
+    _keep_alive: Option<std::sync::mpsc::Sender<()>>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn run(key: String, png: Vec<u8>, scale: u8) -> Result<Vec<u8>, String> {
+fn run(
+    key: String,
+    png: Vec<u8>,
+    scale: u8,
+    stop: std::sync::mpsc::Receiver<()>,
+) -> Result<Vec<u8>, String> {
+    let active = || match stop.try_recv() {
+        Err(std::sync::mpsc::TryRecvError::Empty) => Ok(()),
+        _ => Err(tr("aiimg.off")),
+    };
     use crate::net::{send, HttpRequest};
     let headers = vec![
         (KEY_HEADER.to_string(), key),
         ("Content-Type".to_string(), "application/json".to_string()),
     ];
+    let body = start_body(&png, scale);
+    active()?;
     let start = send(
         &HttpRequest {
             method: "POST",
             url: API.to_string(),
             headers: headers.clone(),
-            body: start_body(&png, scale),
+            body,
             bytes: Vec::new(),
         },
         1 << 20,
@@ -135,7 +149,13 @@ fn run(key: String, png: Vec<u8>, scale: u8) -> Result<Vec<u8>, String> {
         if begun.elapsed() > std::time::Duration::from_secs(600) {
             return Err(crate::net::TIMED_OUT.to_string());
         }
-        std::thread::sleep(std::time::Duration::from_secs(3));
+        if !matches!(
+            stop.recv_timeout(std::time::Duration::from_secs(3)),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        ) {
+            return Err(tr("aiimg.off"));
+        }
+        active()?;
         let r = send(
             &HttpRequest {
                 method: "GET",
@@ -157,6 +177,7 @@ fn run(key: String, png: Vec<u8>, scale: u8) -> Result<Vec<u8>, String> {
         .tls_config(crate::net::tls_config())
         .build()
         .into();
+    active()?;
     agent
         .get(&url)
         .call()
@@ -172,6 +193,10 @@ impl App {
     /// Bitmaps > Upscale with Magnific: the selected bitmap goes to the
     /// service; [`Self::poll_magnific`] puts the answer in its place.
     pub fn magnific_upscale(&mut self) {
+        if !self.ai_features_on() {
+            self.status = tr("aiimg.off");
+            return;
+        }
         if self.magnific_job.is_some() {
             return;
         }
@@ -196,11 +221,13 @@ impl App {
         };
         let (tx, rx) = std::sync::mpsc::channel();
         #[cfg(not(target_arch = "wasm32"))]
+        let (keep_alive, stop) = std::sync::mpsc::channel();
+        #[cfg(not(target_arch = "wasm32"))]
         {
             let key = prefs.key.trim().to_string();
             let png = png.to_vec();
             std::thread::spawn(move || {
-                let _ = tx.send(run(key, png, scale));
+                let _ = tx.send(run(key, png, scale, stop));
             });
         }
         #[cfg(target_arch = "wasm32")]
@@ -212,13 +239,25 @@ impl App {
             shape,
             rx,
             simple: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            _keep_alive: Some(keep_alive),
         });
         self.status = tr("magnific.working");
+    }
+
+    pub(crate) fn cancel_online_upscale(&mut self) {
+        if self.magnific_job.as_ref().is_some_and(|job| !job.simple) {
+            self.magnific_job = None;
+            self.status = tr("aiimg.off");
+        }
     }
 
     /// The answer of a running upscale, if it came: the bitmap gets the
     /// larger picture, at the same place and size. True while one runs.
     pub fn poll_magnific(&mut self) -> bool {
+        if !self.ai_features_on() {
+            self.cancel_online_upscale();
+        }
         let Some(job) = self.magnific_job.as_ref() else {
             return false;
         };
@@ -288,6 +327,8 @@ impl App {
             shape,
             rx,
             simple: true,
+            #[cfg(not(target_arch = "wasm32"))]
+            _keep_alive: None,
         });
         self.status = tr("upscale_simple.working");
     }
@@ -331,6 +372,30 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn u08_stop_disconnects_only_the_online_worker() {
+        let mut app = App::headless();
+        for simple in [false, true] {
+            app.set_ai_enabled(true);
+            let (keep_alive, stop) = std::sync::mpsc::channel();
+            let (_tx, rx) = std::sync::mpsc::channel();
+            app.magnific_job = Some(MagnificJob {
+                shape: ShapeId(1),
+                rx,
+                simple,
+                _keep_alive: Some(keep_alive),
+            });
+            app.set_ai_enabled(false);
+            assert_eq!(app.magnific_job.is_some(), simple);
+            assert_eq!(app.poll_magnific(), simple);
+            assert_eq!(
+                stop.try_recv() == Err(std::sync::mpsc::TryRecvError::Disconnected),
+                !simple
+            );
+        }
+    }
 
     /// #5516: the request names the scale and carries the picture; the
     /// task's answers are read for its id, its end and its picture; a

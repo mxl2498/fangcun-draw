@@ -229,6 +229,36 @@ mod tests {
     }
 
     #[test]
+    fn u08_offline_edit_imposition_and_pdf_stay_local() {
+        let mut app = App::headless();
+        app.set_ai_enabled(false);
+        let id = rect(&mut app);
+        app.select(vec![id]);
+        let before = app.selection_bounds().expect("selected");
+        app.nudge(tracedraw_core::geometry::Vec2::new(3.0, 0.0));
+        assert!(app.selection_bounds().expect("moved").x0 > before.x0);
+        app.add_page();
+        rect(&mut app);
+        let state = crate::ui::dialogs::PrintState {
+            all_pages: true,
+            range: 0,
+            layout_kind: 1,
+            cols: 2,
+            rows: 1,
+            ..Default::default()
+        };
+        assert_eq!(app.doc().pages.len(), 2);
+        let sheets = crate::export::print_sheets(&app, &state);
+        assert_eq!(sheets.pages.len(), 1);
+        let dir = temp_dir("offline");
+        let saved = save_proof(&mut app, &dir.join("sample.pdf")).expect("local PDF");
+        assert!(std::fs::read(saved.path).expect("PDF").starts_with(b"%PDF-"));
+        assert!(app.ai.sent.is_empty() && app.ai_image.sent.is_empty());
+        assert!(app.ai_vectorize.sent.is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn a_proof_copy_is_the_current_page_pdf_and_leaves_the_original_untouched() {
         let dir = temp_dir("save");
         let original = dir.join("poster.tdraw");

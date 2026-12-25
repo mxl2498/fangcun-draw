@@ -5578,6 +5578,7 @@ impl App {
                 let rev_after = self.engine.revision();
                 if rev_after != rev_before {
                     self.raster.borrow_mut().move_commit = Some((rev_before, rev_after));
+                    crate::assistant::reminder::committed(self, None);
                 }
             }
             Drag::AlongPath { start, current } => self.finish_along_path(start, current),
@@ -5593,8 +5594,12 @@ impl App {
                     // A side handle with Alt scales the letters of
                     // paragraph texts and tables too (#1553).
                     self.glyph_scale = crate::text_frames::glyph_scale_drag(&drag);
+                    let before = self.engine.revision();
                     self.finish_transform(t);
                     self.glyph_scale = false;
+                    if matches!(drag, Drag::Scale { .. }) && self.engine.revision() != before {
+                        crate::assistant::reminder::committed(self, Some(t));
+                    }
                 }
             }
             Drag::Marquee {

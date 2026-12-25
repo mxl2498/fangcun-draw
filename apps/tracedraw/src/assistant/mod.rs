@@ -46,6 +46,7 @@ pub mod outbound;
 pub mod panel;
 pub mod panel_input;
 pub mod preview;
+pub mod reminder;
 pub mod proof;
 pub mod protocol;
 pub mod provider;
@@ -53,6 +54,7 @@ pub mod request;
 pub mod sequence;
 pub mod snapshot;
 pub mod style;
+pub mod teaching;
 
 #[cfg(test)]
 mod tests {

@@ -918,7 +918,7 @@ pub fn menu_items(
     mut item: impl FnMut(&mut egui::Ui, &str, bool, Option<&str>) -> bool,
 ) {
     // With a Magnific key of the user's (#5516).
-    if app.settings.magnific.on() {
+    if app.ai_features_on() && app.settings.magnific.on() {
         let on = app.magnific_job.is_none() && app.ai_source_bitmap().is_some();
         if item(ui, "menu.bitmaps.magnific_upscale", on, None) {
             app.magnific_upscale();

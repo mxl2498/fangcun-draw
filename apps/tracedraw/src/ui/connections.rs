@@ -6,7 +6,7 @@
 //! memory for this session and is never written to disk.
 
 use crate::app::App;
-use crate::assistant::capability_check::{Capability, Outcome};
+use crate::assistant::capability_check::{Capability as CheckCapability, Outcome};
 use crate::assistant::provider::{ConfigError, ProviderProtocol};
 use crate::connections::{key_ref_supported, Channel, Connection};
 use crate::i18n::{tr, trf};
@@ -31,6 +31,12 @@ pub fn section(app: &mut App, ui: &mut Ui) {
 
 /// The two connection groups; drawn on their own by the render tests.
 pub(crate) fn body(app: &mut App, ui: &mut Ui) {
+    if crate::ui::ai_ui::enable_switch(app, ui) {
+        app.autosave_settings(Some(ui.ctx()));
+    }
+    if !app.ai_features_on() {
+        ui.label(tr("aiui.banner_off"));
+    }
     ui.label(
         egui::RichText::new(tr("conn.hint"))
             .color(Tokens::text_dim())
@@ -300,8 +306,8 @@ fn capability_checks(app: &mut App, ui: &mut Ui, keys: &(String, String)) {
             .size(11.0),
     );
     let busy = panel.busy();
-    let mut start: Option<Capability> = None;
-    for capability in Capability::ALL {
+    let mut start: Option<CheckCapability> = None;
+    for capability in CheckCapability::ALL {
         ui.add_space(3.0);
         let outcome = panel.outcome(capability).clone();
         let running = panel.running() == Some(capability);
@@ -377,31 +383,36 @@ fn capability_checks(app: &mut App, ui: &mut Ui, keys: &(String, String)) {
         panel.start(capability, &conn, session_key_for(capability, keys));
         ui.ctx().request_repaint();
     }
+    if panel.busy() {
+        // Wake up now and then to take in the answer of a slow check.
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(100));
+    }
     app.assistant_capabilities = panel;
 }
 
 /// Whether the connection a capability is checked on declares it.
-fn capability_declared(app: &App, capability: Capability) -> bool {
+fn capability_declared(app: &App, capability: CheckCapability) -> bool {
     let conn = connection_for(app, capability);
     crate::assistant::capability_check::Declarations::from_config(&conn.config()).get(capability)
 }
 
 /// The connection a capability is checked on: text and vision on the
 /// text connection, image generation and upscaling on the image one.
-fn connection_for(app: &App, capability: Capability) -> Connection {
+fn connection_for(app: &App, capability: CheckCapability) -> Connection {
     let channel = match capability {
-        Capability::Text | Capability::Vision => Channel::Text,
-        Capability::Image | Capability::Upscale => Channel::Image,
+        CheckCapability::Text | CheckCapability::Vision => Channel::Text,
+        CheckCapability::Image | CheckCapability::Upscale => Channel::Image,
     };
     app.settings.connections.channel(channel).clone()
 }
 
 /// The key typed for this session, when the user typed one for that
 /// connection.
-fn session_key_for<'a>(capability: Capability, keys: &'a (String, String)) -> &'a str {
+fn session_key_for<'a>(capability: CheckCapability, keys: &'a (String, String)) -> &'a str {
     match capability {
-        Capability::Text | Capability::Vision => &keys.0,
-        Capability::Image | Capability::Upscale => &keys.1,
+        CheckCapability::Text | CheckCapability::Vision => &keys.0,
+        CheckCapability::Image | CheckCapability::Upscale => &keys.1,
     }
 }
 
@@ -500,7 +511,7 @@ mod render_tests {
 
         let drawn = texts(&mut app, 320.0);
         let all = drawn.join("\n");
-        for capability in Capability::ALL {
+        for capability in CheckCapability::ALL {
             assert!(all.contains(&tr(capability.key())), "{capability:?}: {drawn:?}");
         }
         assert!(all.contains(&tr("conn.cap_state_unchecked")), "{drawn:?}");
@@ -522,11 +533,11 @@ mod render_tests {
         app.settings.connections.image.model = "painter-2".into();
         let mut checks = CapabilityChecks::new();
         checks.record(
-            Capability::Text,
+            CheckCapability::Text,
             Outcome::Failed(Failure::Unauthorized),
         );
         checks.record(
-            Capability::Image,
+            CheckCapability::Image,
             Outcome::Passed {
                 text: true,
                 tools: false,
