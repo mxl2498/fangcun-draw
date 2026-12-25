@@ -39,6 +39,7 @@ pub fn assistant(app: &mut App, ui: &mut Ui) {
     );
     ui.add_space(6.0);
     context_bar(app, ui);
+    crate::assistant::reminder::show(app, ui);
     crate::assistant::panel::show(app, ui);
     let locate_key = "assistant.locate_selection";
     if ui
@@ -1101,6 +1102,39 @@ mod render_tests {
                 .any(|t| t.contains("30.00") && t.contains("20.00")),
             "{drawn:?}"
         );
+    }
+
+    #[test]
+    fn u06_drag_warns_only_after_release_and_undo_clears_it() {
+        use crate::app::Drag;
+        use tracedraw_core::geometry::{Point, Vec2};
+        let mut app = App::headless();
+        app.settings.assistant_panel = true;
+        let rect = Rect::new(10.0, 10.0, 40.0, 30.0);
+        let id = app
+            .new_shape(ShapeKind::Rect {
+                rect,
+                radius: 0.0,
+                corners: None,
+            })
+            .expect("rectangle");
+        app.select(vec![id]);
+        let key = tr("preflight.check.off_page");
+        for _ in 0..2 {
+            app.drag = Drag::Move {
+                start: Point::new(20.0, 20.0),
+                last: Point::new(8.0, 20.0),
+                total: Vec2::new(-12.0, 0.0),
+                start_bounds: app.selection_bounds().expect("selected rectangle"),
+                source: None,
+                start_geometry: None,
+            };
+            assert!(!texts(&mut app, 360.0).contains(&key));
+            app.end_drag();
+            assert!(texts(&mut app, 360.0).contains(&key));
+            app.undo();
+            assert!(!texts(&mut app, 360.0).contains(&key));
+        }
     }
 
     #[test]
