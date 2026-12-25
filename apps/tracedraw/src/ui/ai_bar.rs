@@ -172,6 +172,7 @@ mod tests {
     #[test]
     fn the_model_list_offers_the_services_models() {
         let mut app = App::headless();
+        app.set_ai_enabled(true);
         app.settings.ai = Default::default();
         app.ai.key = "k".into();
         let choices = app.ai_model_choices();

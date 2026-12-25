@@ -996,8 +996,26 @@ impl App {
         );
     }
 
+    /// Stop accepting replies and release queued retries immediately. A
+    /// request already received by a provider cannot be recalled.
+    pub fn set_ai_enabled(&mut self, enabled: bool) {
+        self.settings.ai_enabled = enabled;
+        if !enabled {
+            self.ai_cancel();
+            self.ai_image_cancel();
+            self.ai_vectorize_cancel();
+            self.cancel_online_upscale();
+            crate::upscale::cancel_download();
+            self.assistant_requests.cancel_all();
+        }
+    }
+
     /// Fetch the service's list of models for the model lists.
     pub fn ai_fetch_models(&mut self) {
+        if !self.ai_features_on() {
+            self.status = tr("aiimg.off");
+            return;
+        }
         if self.ai.busy() {
             return;
         }
@@ -1013,6 +1031,10 @@ impl App {
     /// Send `http` for `job`. A service that is busy for the moment is
     /// asked again by itself, a few times (`ai_retry.rs`, #2037).
     fn ai_start(&mut self, http: HttpRequest, job: Job) {
+        if !self.ai_features_on() {
+            self.ai.status = AiStatus::Failed(tr("aiimg.off"));
+            return;
+        }
         remember_sent(&mut self.ai.sent, http.clone());
         let call = crate::ai_retry::Call::start(http, MAX_REPLY, self.ai.fake);
         self.ai.pending = Some(Pending { call, job });
@@ -1079,6 +1101,10 @@ impl App {
     /// Take in a reply that arrived. True while a request is still on its
     /// way (the frame loop then looks again shortly).
     pub fn poll_ai(&mut self) -> bool {
+        if !self.ai_features_on() {
+            self.ai_cancel();
+            return false;
+        }
         use crate::ai_retry::Polled;
         let (fake, fake_wait) = (self.ai.fake, self.ai.fake_wait);
         let Some(p) = self.ai.pending.as_mut() else {

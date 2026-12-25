@@ -450,6 +450,7 @@ pub enum Download {
     Idle,
     /// The share received, 0..1.
     Running(f32),
+    Cancelling,
     Failed(String),
 }
 
@@ -471,9 +472,21 @@ pub fn download_failed() -> Option<String> {
     }
 }
 
+/// Keep the temporary path reserved until the old worker exits.
+pub fn cancel_download() {
+    if let Ok(mut d) = DOWNLOAD.lock() {
+        if matches!(*d, Download::Running(_)) {
+            *d = Download::Cancelling;
+        }
+    }
+}
+
 /// Start downloading the model (nothing when it is downloading or
 /// downloaded, or in a browser).
-pub fn start_download() {
+pub fn start_download(enabled: bool) {
+    if !enabled {
+        return;
+    }
     #[cfg(not(target_arch = "wasm32"))]
     {
         if model_ready() {
@@ -486,7 +499,7 @@ pub fn start_download() {
             let Ok(mut d) = DOWNLOAD.lock() else {
                 return;
             };
-            if matches!(*d, Download::Running(_)) {
+            if matches!(*d, Download::Running(_) | Download::Cancelling) {
                 return;
             }
             *d = Download::Running(0.0);
@@ -496,11 +509,14 @@ pub fn start_download() {
             .spawn(move || {
                 let got = fetch_model(&path, |p| {
                     if let Ok(mut d) = DOWNLOAD.lock() {
-                        *d = Download::Running(p);
+                        if matches!(*d, Download::Running(_)) {
+                            *d = Download::Running(p);
+                        }
                     }
                 });
                 if let Ok(mut d) = DOWNLOAD.lock() {
                     *d = match got {
+                        _ if matches!(*d, Download::Cancelling) => Download::Idle,
                         Ok(()) => Download::Idle,
                         Err(e) => Download::Failed(e),
                     };
@@ -517,6 +533,8 @@ fn fetch_model(path: &std::path::Path, progress: impl Fn(f32)) -> Result<(), Str
     use std::io::{Read, Write};
     let dir = path.parent().ok_or("no folder")?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let active = || downloading().ok_or_else(|| "cancelled".to_owned());
+    active()?;
     let mut src = crate::updates::download(MODEL_URL)?;
     let part = path.with_extension("part");
     let mut out = std::fs::File::create(&part).map_err(|e| e.to_string())?;
@@ -524,6 +542,9 @@ fn fetch_model(path: &std::path::Path, progress: impl Fn(f32)) -> Result<(), Str
     let mut got: u64 = 0;
     let mut buf = vec![0u8; 64 * 1024];
     let read = loop {
+        if let Err(e) = active() {
+            break Err(e);
+        }
         let n = match src.read(&mut buf) {
             Ok(0) => break Ok(()),
             Ok(n) => n,
@@ -541,6 +562,7 @@ fn fetch_model(path: &std::path::Path, progress: impl Fn(f32)) -> Result<(), Str
     };
     drop(out);
     let checked = read.and_then(|()| {
+        active()?;
         let sum: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
         if got == MODEL_BYTES && sum == MODEL_SHA256 {
             Ok(())

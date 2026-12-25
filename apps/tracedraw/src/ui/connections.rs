@@ -30,6 +30,12 @@ pub fn section(app: &mut App, ui: &mut Ui) {
 
 /// The two connection groups; drawn on their own by the render tests.
 pub(crate) fn body(app: &mut App, ui: &mut Ui) {
+    if crate::ui::ai_ui::enable_switch(app, ui) {
+        app.autosave_settings(Some(ui.ctx()));
+    }
+    if !app.ai_features_on() {
+        ui.label(tr("aiui.banner_off"));
+    }
     ui.label(
         egui::RichText::new(tr("conn.hint"))
             .color(Tokens::text_dim())

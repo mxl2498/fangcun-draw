@@ -121,11 +121,24 @@ fn service_state(app: &App, ui: &mut Ui) {
     });
 }
 
+/// The options and assistant use the same preference and cancellation path.
+pub(crate) fn enable_switch(app: &mut App, ui: &mut Ui) -> bool {
+    let mut enabled = app.ai_features_on();
+    if ui
+        .checkbox(&mut enabled, tr("aiui.enable"))
+        .rich_tip(crate::ui::tips::pair("aiui.enable", "aiui.enable_tip"))
+        .changed()
+    {
+        app.set_ai_enabled(enabled);
+        return true;
+    }
+    false
+}
+
 /// Tools > Options > AI > General: the switch for all AI features and
 /// where the service stands.
 pub fn general_page(app: &mut App, ui: &mut Ui) {
-    ui.checkbox(&mut app.settings.ai_enabled, tr("aiui.enable"))
-        .rich_tip(crate::ui::tips::pair("aiui.enable", "aiui.enable_tip"));
+    enable_switch(app, ui);
     dim(ui, "aiui.enable_hint");
     crate::ui::chrome::section(ui, &tr("aiui.services"));
     service_state(app, ui);
@@ -167,7 +180,10 @@ pub fn service_page(app: &mut App, ui: &mut Ui) {
     ui.horizontal(|ui| {
         let busy = app.ai.busy() || app.ai_image.busy();
         if ui
-            .add_enabled(!busy, crate::ui::btn_icons::Ib::new("aiui.test"))
+            .add_enabled(
+                app.ai_features_on() && !busy,
+                crate::ui::btn_icons::Ib::new("aiui.test"),
+            )
             .rich_tip(tr("aiui.test_hint"))
             .clicked()
         {
@@ -373,8 +389,65 @@ mod tests {
     }
 
     #[test]
+    fn u08_offline_start_panels_and_refresh_make_no_requests() {
+        let mut app = App::headless();
+        app.set_ai_enabled(false);
+        use_preset(&mut app, "aipreset.gemini");
+        app.ai.key = "mock".into();
+        app.ai.fake = Some(|_| panic!("unexpected text request"));
+        app.ai_image.fake = Some(|_| panic!("unexpected image request"));
+        app.ai_vectorize.fake = Some(|_| panic!("unexpected vector request"));
+        let ctx = crate::theme::ui_context();
+        frame(&ctx, &mut app, general_page);
+        frame(&ctx, &mut app, service_page);
+        frame(&ctx, &mut app, crate::ui::connections::body);
+        app.ai.request = "rectangle".into();
+        app.ai_draw();
+        app.ai_generate();
+        app.ai_vectorize();
+        for _ in 0..2 {
+            app.ai_fetch_models();
+            app.ai_image_fetch_models();
+            assert!(!app.poll_ai());
+            assert!(!app.poll_ai_image());
+            assert!(!app.poll_ai_vectorize());
+        }
+        assert!(app.ai.sent.is_empty());
+        assert!(app.ai_image.sent.is_empty());
+        assert!(app.ai_vectorize.sent.is_none());
+    }
+
+    #[test]
+    fn u08_switch_cancels_both_model_retries_without_replaying_on_enable() {
+        let mut app = App::headless();
+        use_preset(&mut app, "aipreset.gemini");
+        app.ai.key = "mock".into();
+        app.set_ai_enabled(true);
+        app.ai.fake = Some(|_| {
+            Ok(crate::ai::HttpResponse {
+                status: 503,
+                retry_after: None,
+                body: String::new(),
+            })
+        });
+        app.ai_image.fake = app.ai.fake;
+        app.ai.fake_wait = std::time::Duration::from_secs(600);
+        app.ai_image.fake_wait = app.ai.fake_wait;
+        app.ai_fetch_models();
+        app.ai_image_fetch_models();
+        assert!(app.ai.busy() && app.ai_image.busy());
+        app.set_ai_enabled(false);
+        assert!(!app.ai.busy() && !app.ai_image.busy());
+        app.set_ai_enabled(true);
+        assert!(!app.poll_ai() && !app.poll_ai_image());
+        assert_eq!(app.ai.sent.len(), 1);
+        assert_eq!(app.ai_image.sent.len(), 1);
+    }
+
+    #[test]
     fn test_connection_asks_for_the_models_and_the_image_models() {
         let mut app = App::headless();
+        app.set_ai_enabled(true);
         use_preset(&mut app, "aipreset.gemini");
         app.ai.key = "k".into();
         app.ai.fake = Some(|_| {

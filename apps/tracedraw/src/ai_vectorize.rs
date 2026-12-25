@@ -216,8 +216,19 @@ impl App {
         self.poll_ai_vectorize();
     }
 
+    pub(crate) fn ai_vectorize_cancel(&mut self) {
+        if self.ai_vectorize.pending.take().is_some() {
+            self.ai_vectorize.status = VectorizeStatus::Idle;
+            self.status = tr("aiimg.off");
+        }
+    }
+
     /// Look for the service's answer; true while it is still awaited.
     pub fn poll_ai_vectorize(&mut self) -> bool {
+        if !self.ai_features_on() {
+            self.ai_vectorize_cancel();
+            return false;
+        }
         use crate::ai_retry::Polled;
         let fake = self.ai_vectorize.fake;
         let Some((call, _)) = self.ai_vectorize.pending.as_mut() else {
@@ -446,6 +457,21 @@ mod tests {
         assert_eq!(app.engine.history_labels().0.len(), before + 1);
         app.undo();
         assert!(app.doc().find_shape(bitmap).is_some());
+    }
+
+    #[test]
+    fn u08_turning_off_discards_a_queued_vector_result() {
+        let (mut app, shape) = app_with_bitmap();
+        let revision = app.engine.revision();
+        let http = build_request(&app.settings.ai_vectorize, "mock", &[]);
+        let call = crate::ai_retry::Call::start(http, MAX_REPLY, Some(svg_reply));
+        app.ai_vectorize.pending = Some((call, shape));
+        app.ai_vectorize.status = VectorizeStatus::Waiting;
+        app.set_ai_enabled(false);
+        assert_eq!(app.ai_vectorize.status, VectorizeStatus::Idle);
+        app.set_ai_enabled(true);
+        assert!(!app.poll_ai_vectorize());
+        assert_eq!(app.engine.revision(), revision);
     }
 
     #[test]
