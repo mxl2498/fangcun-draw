@@ -7,7 +7,7 @@
 //! lives in egui's temporary memory for that session only.
 
 use crate::assistant::provider::{
-    BaseUrl, Capabilities, ConfigError, ProviderConfig, ProviderProtocol,
+    BaseUrl, Capabilities, ConfigError, FieldMapping, ProviderConfig, ProviderProtocol,
 };
 use serde::{Deserialize, Serialize};
 
@@ -49,6 +49,8 @@ pub struct Connection {
     #[serde(serialize_with = "save_address")]
     pub base_url: String,
     pub protocol: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mapping: Option<FieldMapping>,
     pub model: String,
     #[serde(serialize_with = "save_reference")]
     pub key_ref: String,
@@ -66,6 +68,7 @@ impl Default for Connection {
             name: String::new(),
             base_url: "https://api.openai.com/v1".into(),
             protocol: ProviderProtocol::ChatCompletions.name().into(),
+            mapping: None,
             model: String::new(),
             key_ref: "env:OPENAI_API_KEY".into(),
             timeout_secs: 60,
