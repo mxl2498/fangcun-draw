@@ -3,6 +3,7 @@
 //! rectangles of their width and height, or circles of their diameter,
 //! as many of each as its quantity, laid out in rows across the page.
 
+mod variables;
 use crate::app::App;
 use crate::ui::btn_icons::IconUi;
 use crate::i18n::tr;
@@ -22,6 +23,9 @@ pub const MAX_SHAPES: usize = 5000;
 pub struct TableShapes {
     /// A welcome-page import must never edit the parked drawing.
     pub from_welcome: bool,
+    pub binding: variables::Binding,
+    pub replace_source: bool,
+    pub load_error: Option<String>,
     pub path: Option<PathBuf>,
     pub headers: Vec<String>,
     pub rows: Vec<Vec<String>>,
@@ -137,7 +141,12 @@ impl TableShapes {
 
     /// Read `path` and guess its columns.
     pub fn load(&mut self, path: PathBuf) -> Result<(), String> {
+        self.replace_source = false;
         let (headers, rows) = crate::print_merge::read_data(&path)?;
+        self.load_error = None;
+        if self.from_welcome {
+            self.binding.reload(&self.headers, &headers, &rows);
+        }
         self.headers = headers;
         self.rows = rows;
         self.path = Some(path);
@@ -264,17 +273,23 @@ pub fn dialog(app: &mut App, ctx: &egui::Context, st: &mut TableShapes, close: &
     let u = app.units;
     if let Some(p) = crate::files::take_picked("table_shapes_file") {
         if let Err(e) = st.load(p) {
+            st.load_error = Some(e.clone());
             app.status = e;
         }
     }
-    let items = st.items(u);
+    let mut bind = false;
     let mut ok = false;
     crate::ui::dialogs::window(ctx, tr("dialog.table_shapes")).show(ctx, |ui| {
         ui.set_min_width(380.0);
-        ui.label(
-            egui::RichText::new(tr("dialog.table_shapes_hint"))
-                .color(crate::theme::Tokens::text_dim()),
-        );
+        if st.from_welcome {
+            ui.checkbox(&mut st.binding.enabled, tr("p06.variables"));
+        }
+        if !st.binding.enabled {
+            ui.label(
+                egui::RichText::new(tr("dialog.table_shapes_hint"))
+                    .color(crate::theme::Tokens::text_dim()),
+            );
+        }
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             if ui
@@ -318,9 +333,46 @@ pub fn dialog(app: &mut App, ctx: &egui::Context, st: &mut TableShapes, close: &
                     }
                 })
                 .response
-                .rich_tip(crate::ui::tips::keyed(key));
+                .rich_tip(if salt.starts_with("variable_") {
+                    tr(key)
+                } else {
+                    crate::ui::tips::keyed(key)
+                });
             ui.end_row();
         };
+        if st.binding.enabled {
+            let b = &mut st.binding;
+            let old = (b.id, b.name);
+            egui::Grid::new("variables_grid").show(ui, |ui| {
+                pick(ui, "p06.id", "variable_id", &mut b.id);
+                pick(ui, "p06.name", "variable_name", &mut b.name);
+            });
+            if old != (b.id, b.name) {
+                st.replace_source = false;
+                b.check(&st.rows);
+            }
+            let valid = if let Some(error) = &st.load_error {
+                ui.colored_label(ui.visuals().error_fg_color, error);
+                false
+            } else {
+                b.preview(ui, &st.rows)
+            };
+            if valid && app.merge_state.is_some() {
+                ui.checkbox(
+                    &mut st.replace_source,
+                    format!("{} · {}", tr("dialog.replace"), tr("merge.columns")),
+                );
+            }
+            if valid && (app.merge_state.is_none() || st.replace_source) {
+                bind = crate::ui::dialogs::ok_cancel(ui, close);
+            } else if crate::ui::chrome::button_row(ui, &[tr("dialog.cancel").as_str()], false)
+                .is_some()
+            {
+                *close = true;
+            }
+            return;
+        }
+        let items = st.items(u);
         egui::Grid::new("table_shapes_grid")
             .num_columns(2)
             .spacing([12.0, 6.0])
@@ -374,7 +426,30 @@ pub fn dialog(app: &mut App, ctx: &egui::Context, st: &mut TableShapes, close: &
         }
     });
     if ok {
-        apply_table(app, st, &items);
+        apply_table(app, st, &st.items(u));
+    } else if bind {
+        apply_variables(app, st);
+    }
+}
+
+fn apply_variables(app: &mut App, st: &TableShapes) {
+    if st.from_welcome
+        && st.binding.enabled
+        && st.load_error.is_none()
+        && (app.merge_state.is_none() || st.replace_source)
+    {
+        let Some(rows) = st.binding.bound(&st.rows) else {
+            return;
+        };
+        app.new_document();
+        app.merge_state = Some(crate::ui::dialogs::PrintMergeState {
+            headers: vec!["ID".into(), "Name".into()],
+            rows,
+            kinds: vec![crate::print_merge::FieldKind::Text; 2],
+            ..Default::default()
+        });
+        app.merge_docker = Default::default();
+        app.open_docker(crate::app::DockerTab::PrintMerge);
     }
 }
 
@@ -411,6 +486,27 @@ mod tests {
         assert_eq!(app.docs.len(), count + 1);
         app.switch_document(original);
         assert!(app.doc().find_shape(selection[0]).is_some());
+    }
+
+    #[test]
+    fn variables_only_open_a_new_drawing_after_validation() {
+        let mut app = App::headless();
+        let count = app.docs.len();
+        let mut st = table(&["name", "ID"], &[&["Lee", ""]]);
+        st.from_welcome = true;
+        st.binding.enabled = true;
+        st.binding.reload(&[], &st.headers, &st.rows);
+        apply_variables(&mut app, &st);
+        assert_eq!(app.docs.len(), count);
+        st.rows = vec![vec!["Lee".into(), "001".into()]];
+        st.binding.check(&st.rows);
+        apply_variables(&mut app, &st);
+        assert_eq!(app.docs.len(), count + 1);
+        let data = app.merge_state.as_ref().unwrap();
+        assert_eq!(data.headers, ["ID", "Name"]);
+        assert_eq!(data.rows, [["001", "Lee"]]);
+        apply_variables(&mut app, &st);
+        assert_eq!(app.docs.len(), count + 1);
     }
 
     fn table(headers: &[&str], rows: &[&[&str]]) -> TableShapes {
