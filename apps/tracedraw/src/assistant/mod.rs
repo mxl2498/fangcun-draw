@@ -37,6 +37,11 @@
 //! cloned from a read-only original, with undo and cancel restoring it.
 //! `nondestruct_manifest` is its exchange manifest: the edit result
 //! returned to the vector side with H04 fields, checksums and reasons.
+//! `planner` is the model planning loop (Q07): the model reads the
+//! allowlisted summary, answers with a multi-step plan, and the host
+//! checks it against the protocol, the allowed scope and the guard
+//! within six rounds, stopping on the same no-progress answer twice;
+//! nothing is applied before the host confirms it.
 
 pub mod batch;
 pub mod capability_check;
@@ -51,6 +56,7 @@ pub mod nondestruct_manifest;
 pub mod outbound;
 pub mod panel;
 pub mod panel_input;
+pub mod planner;
 pub mod preview;
 pub mod reminder;
 pub mod proof;
@@ -61,6 +67,7 @@ pub mod sequence;
 pub mod snapshot;
 pub mod style;
 pub mod teaching;
+pub mod tool_registry;
 
 #[cfg(test)]
 mod tests {
