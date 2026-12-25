@@ -4882,6 +4882,9 @@ fn object_menu(app: &mut App, ui: &mut Ui) {
             app.show_dockers = true;
             app.docker_tab = DockerTab::Properties;
         }
+        if item(ui, "menu.object.merge_qr", "", true) {
+            app.dialog = Dialog::QrMerge(Default::default());
+        }
         // Rectangles and circles from a CSV or Excel list of sizes (#4270).
         if item(ui, "menu.object.insert_table_shapes", "", true) {
             app.dialog = Dialog::TableShapes(Box::new(crate::table_shapes::TableShapes {

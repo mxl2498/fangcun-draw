@@ -140,6 +140,7 @@ próprios atalhos; veja
 | [[menu.object.insert]] | [Códigos de barras e QR codes](../objects/barcodes.md) |
 | [[menu.object.insert_barcode]] | [Códigos de barras e QR codes](../objects/barcodes.md) |
 | [[menu.object.insert_qr]] | [Códigos de barras e QR codes](../objects/barcodes.md) |
+| [[menu.object.merge_qr]] | [Códigos de barras e QR codes](../objects/barcodes.md) |
 | [[menu.object.insert_page_number]] | [Trabalhar com páginas](../pages-layout/pages.md#page-numbers) |
 | [[menu.object.add_dimensions]] | [Linhas de cota e balões](../lines-shapes/dimensions.md#add-dimensions) |
 | [[menu.object.add_dimensions_each]] | [Linhas de cota e balões](../lines-shapes/dimensions.md#add-dimensions) |

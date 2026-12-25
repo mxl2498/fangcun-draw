@@ -289,6 +289,7 @@ mod printers;
 #[cfg(target_os = "windows")]
 mod win_print;
 mod qr;
+mod qr_merge;
 mod quick_commands;
 mod raster;
 mod recognize;

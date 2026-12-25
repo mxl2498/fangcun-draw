@@ -139,6 +139,7 @@ only the Welcome Screen is open. The menus can show your own shortcuts; see
 | [[menu.object.insert]] | [Barcodes and QR codes](../objects/barcodes.md) |
 | [[menu.object.insert_barcode]] | [Barcodes and QR codes](../objects/barcodes.md) |
 | [[menu.object.insert_qr]] | [Barcodes and QR codes](../objects/barcodes.md) |
+| [[menu.object.merge_qr]] | [Barcodes and QR codes](../objects/barcodes.md) |
 | [[menu.object.insert_page_number]] | [Page numbers](../pages-layout/pages.md#page-numbers) |
 | [[menu.object.add_dimensions]] | [Dimension lines and callouts](../lines-shapes/dimensions.md#add-dimensions) |
 | [[menu.object.add_dimensions_each]] | [Dimension lines and callouts](../lines-shapes/dimensions.md#add-dimensions) |

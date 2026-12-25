@@ -1894,6 +1894,7 @@ pub enum Dialog {
     Serials(Box<crate::ui::serials::Serials>),
     /// Object > Insert > Chart from Data.
     Chart(crate::ui::chart_dialog::ChartState),
+    QrMerge(Box<crate::ui::qr_merge::State>),
     /// Effects > Bend with Pins.
     Pins(crate::ui::pins_dialog::PinsState),
     ConvertToBitmap(crate::bitmap_modes::ConvertOptions),
@@ -4348,6 +4349,7 @@ pub fn show(app: &mut App, ctx: &Context) {
         Dialog::ContactSheet(st) => crate::ui::contact_sheet::dialog(app, ctx, st, &mut close),
         Dialog::Collage(st) => crate::ui::collage::dialog(app, ctx, st, &mut close),
         Dialog::Serials(st) => crate::ui::serials::dialog(app, ctx, st, &mut close),
+        Dialog::QrMerge(st) => crate::ui::qr_merge::dialog(app, ctx, st, &mut close),
         Dialog::Chart(st) => crate::ui::chart_dialog::dialog(app, ctx, st, &mut close),
         Dialog::Pins(st) => crate::ui::pins_dialog::dialog(app, ctx, st, &mut close),
         Dialog::CopyProperties(c) => {
@@ -11687,6 +11689,7 @@ pub(crate) mod tests {
             Dialog::Serials(Default::default()),
             Dialog::NumberTexts(Default::default()),
             Dialog::Chart(Default::default()),
+            Dialog::QrMerge(Default::default()),
             Dialog::Pins(Default::default()),
             Dialog::ConvertToBitmap(crate::bitmap_modes::ConvertOptions {
                 dpi: 150.0,

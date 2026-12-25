@@ -122,6 +122,7 @@ pub fn dialog_topic(d: &Dialog, options: OptionsPage) -> &'static str {
         Dialog::ContactSheet(_) => "file-formats/import",
         Dialog::Collage(_) => "objects/clip-frames",
         Dialog::Serials(_) => "objects/serial-numbers",
+        Dialog::QrMerge(_) => "objects/barcodes",
         Dialog::Chart(_) => "objects/charts",
         Dialog::Pins(_) => "effects/bend-with-pins",
         Dialog::ConvertToBitmap(_) => "bitmaps/convert-to-bitmap",

@@ -77,6 +77,7 @@ pub mod fill_tool_bars;
 pub mod focus_bar;
 pub mod font_list;
 pub mod chart_dialog;
+pub mod qr_merge;
 pub mod font_gallery;
 pub mod font_manager;
 pub mod font_sampler;
