@@ -2570,6 +2570,102 @@ fn shape_label(s: NodeShape) -> String {
     }
 }
 
+struct PixelParameter<'a> {
+    label: &'static str,
+    tip: &'static str,
+    value: &'a mut f32,
+    default: f32,
+    min: f32,
+}
+
+impl PixelParameter<'_> {
+    fn reset(&mut self) {
+        *self.value = self.default;
+    }
+}
+
+fn pixel_summary(fields: &[PixelParameter<'_>]) -> String {
+    fields
+        .iter()
+        .map(|field| {
+            let label = tr(field.label);
+            if *field.value == field.default {
+                label.trim_end_matches([':', '：']).to_owned()
+            } else {
+                format!("{label} {} px", field.value)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" / ")
+}
+
+fn pixel_parameters(ui: &mut Ui, id: &str, fields: &mut [PixelParameter<'_>]) {
+    egui::CollapsingHeader::new(pixel_summary(fields))
+        .id_salt(id)
+        .show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for field in fields {
+                    ui.horizontal(|ui| {
+                        ui.label(tr(field.label));
+                        ui.add(
+                            crate::ui::field::NumField::new(&mut *field.value)
+                                .range(field.min..=20.0)
+                                .speed(0.2)
+                                .max_decimals(0)
+                                .suffix(" px"),
+                        )
+                        .rich_tip(tr(field.tip));
+                        if ui
+                            .ibutton("options.reset")
+                            .rich_tip(tr("options.reset"))
+                            .clicked()
+                        {
+                            field.reset();
+                        }
+                    });
+                }
+            });
+        })
+        .header_response
+        .rich_tip(format!(
+            "{}\n{}",
+            tr("options.node_pick_distance_tip"),
+            tr("options.object_pick_distance_tip")
+        ));
+}
+
+#[test]
+fn collapsed_distances_show_only_overrides_and_reset_independently() {
+    let mut prefs = crate::settings::NodePrefs::default();
+    let mut fields = [
+        PixelParameter {
+            label: "options.node_pick_distance",
+            tip: "options.node_pick_distance_tip",
+            default: prefs.pick_distance,
+            value: &mut prefs.pick_distance,
+            min: 2.0,
+        },
+        PixelParameter {
+            label: "options.object_pick_distance",
+            tip: "options.object_pick_distance_tip",
+            default: prefs.object_pick_distance,
+            value: &mut prefs.object_pick_distance,
+            min: 0.0,
+        },
+    ];
+    let initial = pixel_summary(&fields);
+    assert!(!initial.contains(" px"));
+    *fields[0].value = 12.0;
+    *fields[1].value = 0.0;
+    let both = pixel_summary(&fields);
+    assert!(both.contains("12 px") && both.contains("0 px"));
+    fields[0].reset();
+    assert_eq!(*fields[1].value, 0.0);
+    assert_eq!(pixel_summary(&fields).matches(" px").count(), 1);
+    fields[1].reset();
+    assert_eq!(pixel_summary(&fields), initial);
+}
+
 fn nodes_page(app: &mut App, ui: &mut Ui) {
     let adv = advanced(app);
     let n = &mut app.settings.nodes;
@@ -2706,28 +2802,27 @@ fn nodes_page(app: &mut App, ui: &mut Ui) {
             }
         });
     });
-    ui.horizontal(|ui| {
-        ui.label(tr("options.node_pick_distance"));
-        ui.add(
-            crate::ui::field::NumField::new(&mut n.pick_distance)
-                .range(2.0..=20.0)
-                .speed(0.2)
-                .max_decimals(0)
-                .suffix(" px"),
-        )
-        .rich_tip(tr("options.node_pick_distance_tip"));
-        // On the same row, so the page keeps its height (#1679).
-        ui.add_space(12.0);
-        ui.label(tr("options.object_pick_distance"));
-        ui.add(
-            crate::ui::field::NumField::new(&mut n.object_pick_distance)
-                .range(0.0..=20.0)
-                .speed(0.2)
-                .max_decimals(0)
-                .suffix(" px"),
-        )
-        .rich_tip(tr("options.object_pick_distance_tip"));
-    });
+    let defaults = crate::settings::NodePrefs::default();
+    pixel_parameters(
+        ui,
+        "pick_distances",
+        &mut [
+            PixelParameter {
+                label: "options.node_pick_distance",
+                tip: "options.node_pick_distance_tip",
+                value: &mut n.pick_distance,
+                default: defaults.pick_distance,
+                min: 2.0,
+            },
+            PixelParameter {
+                label: "options.object_pick_distance",
+                tip: "options.object_pick_distance_tip",
+                value: &mut n.object_pick_distance,
+                default: defaults.object_pick_distance,
+                min: 0.0,
+            },
+        ],
+    );
     chrome::section(ui, &tr("options.colors"));
     grid("node_colors").show(ui, |ui| {
         row_label(ui, &tr("options.main_color"));
