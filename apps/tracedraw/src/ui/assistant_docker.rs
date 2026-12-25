@@ -1160,7 +1160,7 @@ mod render_tests {
             let a = texts_in(&mut app, 320.0, &ctx);
             assert_context(&a, "assistant.context_selected", "1");
             assert!(a.iter().any(|text| text == "30.00 × 20.00 mm"));
-            assert!(!a.iter().any(|text| text == tr("assistant.locked")));
+            assert!(!a.iter().any(|text| text == &tr("assistant.locked")));
             app.select(Vec::new());
             let snapshot = crate::assistant::snapshot::SelectionSnapshot::take(&app);
             assert!(snapshot.is_empty(), "{snapshot:?}");
@@ -1171,11 +1171,11 @@ mod render_tests {
             assert_context(&drawn, "assistant.context_locked", "0");
             assert!(drawn
                 .iter()
-                .any(|text| text == tr("assistant.nothing_selected")));
+                .any(|text| text == &tr("assistant.nothing_selected")));
             assert!(
                 !drawn.iter().any(|text| {
-                    text == tr("assistant.kind_rectangle")
-                        || text == tr("assistant.kind_ellipse")
+                    text == &tr("assistant.kind_rectangle")
+                        || text == &tr("assistant.kind_ellipse")
                         || text.contains("30.00 × 20.00 mm")
                         || text.contains("30.00 × 10.00 mm")
                         || text.contains("20.00 × 40.00 mm")
@@ -1214,13 +1214,13 @@ mod render_tests {
             assert_context(&drawn, "assistant.context_locked", "1");
             assert!(drawn
                 .iter()
-                .any(|text| text == tr("assistant.kind_ellipse")));
+                .any(|text| text == &tr("assistant.kind_ellipse")));
             assert!(drawn
                 .iter()
-                .any(|text| text == tr("assistant.kind_rectangle")));
+                .any(|text| text == &tr("assistant.kind_rectangle")));
             assert!(drawn.iter().any(|text| text == "30.00 × 10.00 mm"));
             assert!(drawn.iter().any(|text| text == "20.00 × 40.00 mm"));
-            assert!(drawn.iter().any(|text| text == tr("assistant.locked")));
+            assert!(drawn.iter().any(|text| text == &tr("assistant.locked")));
         }
     }
 
