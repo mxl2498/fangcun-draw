@@ -647,13 +647,34 @@ jobs:
           path: dist-android/emulator-check
           if-no-files-found: warn
 
-  # GitHub Pages must be set to "GitHub Actions" (Settings > Pages); the
-  # job tries to enable it and does not fail the build when it cannot.
-  # Runs for every push to main and for a manual run of main, so the site
-  # can be published again by hand after Pages was turned off.
-  pages:
+  # Leave Pages setup to the repository owner. Only request deployment
+  # permissions and enter the environment for an Actions-backed site.
+  pages-config:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: web
+    runs-on: ubuntu-latest
+    permissions:
+      pages: read
+    outputs:
+      enabled: ${{ steps.site.outputs.result }}
+    steps:
+      - id: site
+        uses: actions/github-script@v7
+        with:
+          script: |
+            try {
+              const { data } = await github.rest.repos.getPages(context.repo);
+              if (data.build_type === 'workflow') return true;
+              core.notice('Skipping deployment: Pages is not configured for GitHub Actions.');
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              core.notice('Skipping deployment: no Pages site found. Select GitHub Actions in Settings > Pages to publish.');
+            }
+            return false;
+
+  pages:
+    needs: pages-config
+    if: needs.pages-config.outputs.enabled == 'true'
     runs-on: ubuntu-latest
     continue-on-error: true
     permissions:
@@ -663,9 +684,6 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - uses: actions/configure-pages@v5
-        with:
-          enablement: true
       - id: deploy
         uses: actions/deploy-pages@v4
 
