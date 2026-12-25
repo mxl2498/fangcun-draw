@@ -123,6 +123,8 @@ pub enum Error {
     LastLayer,
     #[error("page range must include at least one positive page number")]
     InvalidPageRange,
+    #[error("page width and height must be finite and positive")]
+    InvalidPageSize,
     #[error("nothing to undo")]
     NothingToUndo,
     #[error("nothing to redo")]

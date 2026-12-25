@@ -947,6 +947,19 @@ impl Command {
     /// Apply the command to a document. Fails without touching the document
     /// when it refers to objects that do not exist.
     pub fn apply(&self, doc: &mut Document) -> Result<()> {
+        // Validate before settling spreads or allocating any page or layer IDs.
+        if let Command::AddPage { size, .. }
+        | Command::InsertPage { size, .. }
+        | Command::ResizePage { size, .. } = self
+        {
+            if !size.width.is_finite()
+                || !size.height.is_finite()
+                || size.width <= 0.0
+                || size.height <= 0.0
+            {
+                return Err(Error::InvalidPageSize);
+            }
+        }
         if self.pairs_pages_anew(doc) {
             doc.settle_spread_strays();
         }
