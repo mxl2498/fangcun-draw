@@ -1026,7 +1026,10 @@ mod render_tests {
 
     /// Every text the panel draws, in a panel `width` wide.
     fn texts(app: &mut App, width: f32) -> Vec<String> {
-        let ctx = crate::theme::ui_context();
+        texts_in(app, width, &crate::theme::ui_context())
+    }
+
+    fn texts_in(app: &mut App, width: f32, ctx: &egui::Context) -> Vec<String> {
         let mut found = Vec::new();
         for _ in 0..2 {
             let input = egui::RawInput {
@@ -1098,6 +1101,127 @@ mod render_tests {
                 .any(|t| t.contains("30.00") && t.contains("20.00")),
             "{drawn:?}"
         );
+    }
+
+    #[test]
+    fn a05_cloud_switch_keeps_panel_context_and_selection_isolated() {
+        let mut app = App::headless();
+        let rectangle = app
+            .new_shape(ShapeKind::Rect {
+                rect: Rect::new(10.0, 10.0, 40.0, 30.0),
+                radius: 0.0,
+                corners: None,
+            })
+            .expect("document A rectangle");
+        app.select(vec![rectangle]);
+        let title_a = app.document_tab_title(app.active_doc);
+
+        app.new_document();
+        app.add_page();
+        app.goto_page(1);
+        let ellipse = app
+            .new_shape(ShapeKind::Ellipse {
+                rect: Rect::new(11.0, 12.0, 41.0, 22.0),
+                arc: None,
+            })
+            .expect("document B ellipse");
+        let second_rectangle = app
+            .new_shape(ShapeKind::Rect {
+                rect: Rect::new(50.0, 60.0, 70.0, 100.0),
+                radius: 0.0,
+                corners: None,
+            })
+            .expect("document B rectangle");
+        app.select(vec![ellipse, second_rectangle]);
+        app.run(tracedraw_core::Command::SetLocked {
+            shapes: vec![ellipse],
+            locked: true,
+        });
+        let title_b = app.document_tab_title(app.active_doc);
+
+        let assert_context = |drawn: &[String], key: &str, expected: &str| {
+            let label = tr(key);
+            let index = drawn
+                .iter()
+                .position(|text| text == &label)
+                .unwrap_or_else(|| panic!("missing {label} in {drawn:?}"));
+            assert_eq!(
+                drawn.get(index + 1).map(String::as_str),
+                Some(expected),
+                "{drawn:?}"
+            );
+        };
+
+        let ctx = crate::theme::ui_context();
+        let b = crate::assistant::snapshot::SelectionSnapshot::take(&app);
+        for _ in 0..3 {
+            app.switch_document(0);
+            assert_eq!(b.stale_reason(&app), "assistant.stale_other_drawing");
+            let a = texts_in(&mut app, 320.0, &ctx);
+            assert_context(&a, "assistant.context_selected", "1");
+            assert!(a.iter().any(|text| text == "30.00 × 20.00 mm"));
+            assert!(!a.iter().any(|text| text == &tr("assistant.locked")));
+            app.select(Vec::new());
+            let snapshot = crate::assistant::snapshot::SelectionSnapshot::take(&app);
+            assert!(snapshot.is_empty(), "{snapshot:?}");
+            let drawn = texts_in(&mut app, 320.0, &ctx);
+            assert_context(&drawn, "assistant.context_file", &title_a);
+            assert_context(&drawn, "assistant.context_page", "1");
+            assert_context(&drawn, "assistant.context_selected", "0");
+            assert_context(&drawn, "assistant.context_locked", "0");
+            assert!(drawn
+                .iter()
+                .any(|text| text == &tr("assistant.nothing_selected")));
+            assert!(
+                !drawn.iter().any(|text| {
+                    text == &tr("assistant.kind_rectangle")
+                        || text == &tr("assistant.kind_ellipse")
+                        || text.contains("30.00 × 20.00 mm")
+                        || text.contains("30.00 × 10.00 mm")
+                        || text.contains("20.00 × 40.00 mm")
+                }),
+                "{drawn:?}"
+            );
+
+            app.select(vec![rectangle]);
+            app.switch_document(1);
+            let snapshot = crate::assistant::snapshot::SelectionSnapshot::take(&app);
+            assert_eq!(snapshot.objects.len(), 2, "{snapshot:?}");
+            assert_eq!(snapshot.objects[0].id, ellipse);
+            assert_eq!(
+                snapshot.objects[0].kind,
+                crate::assistant::snapshot::ObjectKind::Ellipse
+            );
+            assert_eq!(
+                snapshot.objects[0].bounds,
+                Rect::new(11.0, 12.0, 41.0, 22.0)
+            );
+            assert!(snapshot.objects[0].locked);
+            assert_eq!(snapshot.objects[1].id, second_rectangle);
+            assert_eq!(
+                snapshot.objects[1].kind,
+                crate::assistant::snapshot::ObjectKind::Rectangle
+            );
+            assert_eq!(
+                snapshot.objects[1].bounds,
+                Rect::new(50.0, 60.0, 70.0, 100.0)
+            );
+            assert!(!snapshot.objects[1].locked);
+            let drawn = texts_in(&mut app, 320.0, &ctx);
+            assert_context(&drawn, "assistant.context_file", &title_b);
+            assert_context(&drawn, "assistant.context_page", "2");
+            assert_context(&drawn, "assistant.context_selected", "2");
+            assert_context(&drawn, "assistant.context_locked", "1");
+            assert!(drawn
+                .iter()
+                .any(|text| text == &tr("assistant.kind_ellipse")));
+            assert!(drawn
+                .iter()
+                .any(|text| text == &tr("assistant.kind_rectangle")));
+            assert!(drawn.iter().any(|text| text == "30.00 × 10.00 mm"));
+            assert!(drawn.iter().any(|text| text == "20.00 × 40.00 mm"));
+            assert!(drawn.iter().any(|text| text == &tr("assistant.locked")));
+        }
     }
 
     /// The guard section explains an empty selection without suggesting
