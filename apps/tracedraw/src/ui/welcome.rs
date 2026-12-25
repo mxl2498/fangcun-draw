@@ -244,6 +244,7 @@ fn big_button(ui: &mut Ui, icon: icons::Action, title: String, subtitle: String)
             Tokens::text_dim(),
         );
     }
+    super::keyboard_actions::mark(ui, &resp);
     resp.clicked()
 }
 
@@ -407,36 +408,36 @@ fn quick_actions(app: &mut App, ui: &mut Ui) {
     let compact = ui.available_width() < 700. || ui.available_height() < 590.;
     studio_banner(ui, compact);
     ui.add_space(10.);
-    ui.horizontal_wrapped(|ui| {
-        for (i, k) in [
-            "welcome.brief",
-            "welcome.sheet",
-            "welcome.existing",
-            "welcome.resume",
-        ]
+    let buttons = [
+        "welcome.brief",
+        "welcome.sheet",
+        "welcome.existing",
+        "welcome.resume",
+    ]
+    .map(|key| {
+        Ib::new(key)
+            .selected(key == "welcome.brief")
+            .min_size(egui::vec2(116., 34.))
+    });
+    for (i, response) in super::keyboard_actions::row(ui, buttons)
         .into_iter()
         .enumerate()
-        {
-            if ui
-                .add(Ib::new(k).selected(i == 0).min_size(egui::vec2(116., 34.)))
-                .clicked()
-            {
-                match i {
-                    0 => app.quick.editing = true,
-                    1 => {
-                        app.dialog =
-                            Dialog::TableShapes(Box::new(crate::table_shapes::TableShapes {
-                                from_welcome: true,
-                                gap_mm: 5.,
-                                ..Default::default()
-                            }))
-                    }
-                    2 => app.open_dialog(),
-                    _ => app.quick.resume(),
+    {
+        if response.clicked() {
+            match i {
+                0 => app.quick.editing = true,
+                1 => {
+                    app.dialog = Dialog::TableShapes(Box::new(crate::table_shapes::TableShapes {
+                        from_welcome: true,
+                        gap_mm: 5.,
+                        ..Default::default()
+                    }))
                 }
+                2 => app.open_dialog(),
+                _ => app.quick.resume(),
             }
         }
-    });
+    }
     ui.add_space(14.);
     if !app.quick.editing {
         return;
