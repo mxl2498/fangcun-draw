@@ -1,5 +1,6 @@
 //! Native print dialog: freeze a proof before choosing an output folder.
 mod render;
+mod resume;
 mod store;
 use crate::{
     app::App,
@@ -34,7 +35,7 @@ fn start(app: &mut App, p: Proof, dir: PathBuf, new_recipe: Option<String>) {
     let conflict = tr("p07.conflict");
     app.start_print_job(move || {
         let dir = if let Some(input) = new_recipe {
-            store::separate_folder(&dir, &input, p.records, render::kind(p.mode))
+            resume::separate_folder(&dir, &input, p.records, render::kind(p.mode))
                 .map_err(|e| format!("{failed}: {e}"))?
         } else {
             dir
@@ -229,7 +230,7 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui, st: &PrintState, close: &mu
                         return;
                     }
                     let check = render::input_hash(&p.doc).and_then(|input| {
-                        store::changed(&dir, &input, p.records, render::kind(p.mode))
+                        resume::changed(&dir, &input, p.records, render::kind(p.mode))
                             .map(|changed| (input, changed))
                     });
                     match check {

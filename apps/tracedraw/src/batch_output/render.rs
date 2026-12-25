@@ -28,7 +28,7 @@ pub(super) fn kind(mode: Mode) -> &'static str {
 pub(super) fn write(doc: &Document, records: usize, mode: Mode, dir: &Path) -> io::Result<()> {
     let input = input_hash(doc)?;
     let kind = kind(mode);
-    super::store::save(dir, &input, records, kind, |i| {
+    super::resume::save(dir, &input, records, kind, |i| {
         let invalid = || io::Error::other(kind);
         let page = doc.pages.get(i).ok_or_else(invalid)?;
         if mode == Mode::Png {
