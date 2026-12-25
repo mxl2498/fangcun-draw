@@ -229,7 +229,10 @@ pub fn from_result(
     }
     let original = session.original();
     let working = session.working();
-    let reason = result.failure.map(reason_for_failure);
+    let reason = result
+        .failure
+        .as_ref()
+        .map(|failure| reason_for_failure(failure.clone()));
     Ok(EditManifest {
         schema: SCHEMA_VERSION,
         task: task.to_string(),
