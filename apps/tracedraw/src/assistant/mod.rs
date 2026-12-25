@@ -32,15 +32,16 @@
 //! vision, image generation and upscaling are checked one by one, and a
 //! capability that fails closes itself alone. `capability_panel` is its
 //! state in the connection manager: one check at a time, off the
-//! interface thread. `planner` is the model planning loop (Q07): the
-//! model reads the allowlisted summary, answers with a multi-step plan,
-//! and the host checks it against the protocol, the allowed scope and
-//! the guard within six rounds, stopping on the same no-progress answer
-//! twice; nothing is applied before the host confirms it. `upscale_job`
-//! is the async upscale job store (R03): the remote task id and status
-//! are kept locally without the key, a repeated request is refused with
-//! no second POST, and after a restart active jobs can be queried and
-//! resumed while stale or foreign task answers are refused.
+//! interface thread. `nondestruct_edit` is the non-destructive bitmap
+//! editor (H07): crop, mask and color adjustment on a working copy
+//! cloned from a read-only original, with undo and cancel restoring it.
+//! `nondestruct_manifest` is its exchange manifest: the edit result
+//! returned to the vector side with H04 fields, checksums and reasons.
+//! `planner` is the model planning loop (Q07): the model reads the
+//! allowlisted summary, answers with a multi-step plan, and the host
+//! checks it against the protocol, the allowed scope and the guard
+//! within six rounds, stopping on the same no-progress answer twice;
+//! nothing is applied before the host confirms it.
 
 pub mod batch;
 pub mod capability_check;
@@ -50,6 +51,8 @@ pub mod guard;
 pub mod input;
 pub mod intent;
 pub mod movement;
+pub mod nondestruct_edit;
+pub mod nondestruct_manifest;
 pub mod outbound;
 pub mod panel;
 pub mod panel_input;

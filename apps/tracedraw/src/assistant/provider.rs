@@ -25,7 +25,8 @@
 //!   (a billed request's outcome is unknown and it must not be retried
 //!   automatically).
 //! - [`Secret`] never prints itself: its `Debug` and `Display` show
-//!   `***`, and [`redact_request`] strips the `Authorization` header from
+//!   `***`, and [`redact_request`] masks every request header except
+//!   `Content-Type` / `Accept` and strips the URL query string from
 //!   requests kept for display or replay, so neither logs nor the
 //!   interface can show the key.
 //! - [`parse_reply`] reads the answer of either protocol: text content
@@ -34,6 +35,7 @@
 //!   by `assistant::protocol::validate` (B03).
 
 use crate::net::{HttpRequest, HttpResponse};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -731,14 +733,16 @@ pub enum TransportError {
     Failed(String),
 }
 
-/// A copy of `request` safe to keep for display, logs or replay: the
-/// `Authorization` header (and any header whose name mentions a key) is
-/// replaced by `***`.
+/// Mapped credentials can occupy a custom header or the URL query.
 pub fn redact_request(request: &HttpRequest) -> HttpRequest {
     let mut copy = request.clone();
+    if let Some(start) = copy.url.find('?') {
+        copy.url.truncate(start);
+        copy.url.push_str("?***");
+    }
     for (name, value) in &mut copy.headers {
-        if name.eq_ignore_ascii_case("authorization")
-            || name.to_ascii_lowercase().contains("key")
+        if !name.eq_ignore_ascii_case("content-type")
+            && !name.eq_ignore_ascii_case("accept")
         {
             *value = "***".to_string();
         }
@@ -1107,6 +1111,435 @@ impl<T: Transport> ProviderClient<T> {
         Ok(PlanReply::Plan(plan))
     }
 }
+
+/// Only offline transports opt in until redirect handling protects custom credentials.
+pub trait MappingTransport: Transport {}
+impl MappingTransport for ReplayTransport {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MappedAuth {
+    Header { name: String, prefix: String },
+    Query { name: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FieldMapping {
+    pub auth: MappedAuth,
+    pub model_field: String,
+    pub prompt_field: String,
+    pub reply_pointer: String,
+}
+
+impl Default for FieldMapping {
+    fn default() -> Self {
+        Self {
+            auth: MappedAuth::Header {
+                name: "Authorization".into(),
+                prefix: "Bearer".into(),
+            },
+            model_field: "model".into(),
+            prompt_field: "prompt".into(),
+            reply_pointer: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MappingError {
+    Field(&'static str),
+    Response {
+        status: u16,
+        issue: &'static str,
+        bytes: usize,
+        json: bool,
+        summary: String,
+    },
+    Provider(ProviderError),
+}
+
+impl fmt::Display for MappingError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(self, f)
+    }
+}
+
+fn encode_with(value: &str, keep: &str, space_plus: bool) -> String {
+    use std::fmt::Write;
+    let mut encoded = String::new();
+    for b in value.bytes() {
+        if b.is_ascii_alphanumeric() || keep.as_bytes().contains(&b) {
+            encoded.push(char::from(b));
+        } else if space_plus && b == b' ' {
+            encoded.push('+');
+        } else {
+            let _ = write!(encoded, "%{b:02X}");
+        }
+    }
+    encoded
+}
+
+fn encode_query(value: &str) -> String {
+    encode_with(value, "-._~", false)
+}
+
+fn encoded_needles(key: &str) -> [String; 3] {
+    [
+        encode_with(key, "-._~", false),
+        encode_with(key, "-_.!~*'()", false),
+        encode_with(key, "*-._", true),
+    ]
+}
+
+const MAX_DECODE_ROUNDS: usize = 6;
+
+fn json_unescape(text: &str) -> String {
+    // Gateways may echo credentials through JSON string escapes such as \u002b.
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('"') => out.push('"'),
+            Some('\\') => out.push('\\'),
+            Some('/') => out.push('/'),
+            Some('b') => out.push('\u{8}'),
+            Some('f') => out.push('\u{c}'),
+            Some('n') => out.push('\n'),
+            Some('r') => out.push('\r'),
+            Some('t') => out.push('\t'),
+            Some('u') => {
+                let mut hex = String::new();
+                for _ in 0..4 {
+                    match chars.peek().copied().filter(|c| c.is_ascii_hexdigit()) {
+                        Some(c) => {
+                            hex.push(c);
+                            chars.next();
+                        }
+                        None => break,
+                    }
+                }
+                if hex.len() == 4 {
+                    if let Ok(unit) = u16::from_str_radix(&hex, 16) {
+                        if (0xD800..=0xDBFF).contains(&unit) {
+                            let mut lookahead = chars.clone();
+                            let low = match (lookahead.next(), lookahead.next()) {
+                                (Some('\\'), Some('u')) => {
+                                    let mut low_hex = String::new();
+                                    for _ in 0..4 {
+                                        match lookahead.peek().copied().filter(|c| c.is_ascii_hexdigit()) {
+                                            Some(c) => {
+                                                low_hex.push(c);
+                                                lookahead.next();
+                                            }
+                                            None => break,
+                                        }
+                                    }
+                                    if low_hex.len() == 4 {
+                                        u16::from_str_radix(&low_hex, 16)
+                                            .ok()
+                                            .filter(|u| (0xDC00..=0xDFFF).contains(u))
+                                    } else {
+                                        None
+                                    }
+                                }
+                                _ => None,
+                            };
+                            if let Some(low) = low {
+                                chars = lookahead;
+                                let code = 0x1_0000
+                                    + ((u32::from(unit) - 0xD800) << 10)
+                                    + (u32::from(low) - 0xDC00);
+                                if let Some(ch) = char::from_u32(code) {
+                                    out.push(ch);
+                                    continue;
+                                }
+                            }
+                        }
+                        if let Some(ch) = char::from_u32(u32::from(unit)) {
+                            out.push(ch);
+                            continue;
+                        }
+                    }
+                }
+                out.push_str("\\u");
+                out.push_str(&hex);
+            }
+            Some(other) => {
+                out.push('\\');
+                out.push(other);
+            }
+            None => out.push('\\'),
+        }
+    }
+    out
+}
+
+fn hex_digit(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (hex_digit(bytes[i + 1]), hex_digit(bytes[i + 2])) {
+                out.push((hi << 4) | lo);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn decode_once(text: &str) -> String {
+    percent_decode(&json_unescape(text))
+}
+
+fn replace_ignore_ascii_case(text: &str, needle: &str, replacement: &str) -> String {
+    let target = needle.to_ascii_lowercase();
+    if target.is_empty() {
+        return text.to_string();
+    }
+    // ASCII needles never start on a UTF-8 continuation byte, so lowercased
+    // byte offsets stay valid character boundaries in the original text.
+    let lower = text.to_ascii_lowercase();
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0;
+    while let Some(offset) = lower[cursor..].find(&target) {
+        let start = cursor + offset;
+        out.push_str(&text[cursor..start]);
+        out.push_str(replacement);
+        cursor = start + target.len();
+    }
+    out.push_str(&text[cursor..]);
+    out
+}
+
+fn contains_ignore_ascii_case(text: &str, needle: &str) -> bool {
+    !needle.is_empty() && text.to_ascii_lowercase().contains(&needle.to_ascii_lowercase())
+}
+
+fn mask_secret(text: &str, key: &str) -> String {
+    if key.is_empty() {
+        return text.to_string();
+    }
+    // Mask before each decode so a credential crossing the truncation
+    // boundary is removed whether it arrived raw, escaped or re-encoded.
+    // Form encoding writes spaces as `+`, and decoding leaves that `+`
+    // in place, so a mixed echo can decode to the key with spaces turned
+    // into `+`; mask that form too.
+    let needles = encoded_needles(key);
+    let plus_key = key.replace(' ', "+");
+    let mask = |text: &str| {
+        let mut masked = text.replace(key, "***");
+        if plus_key != key {
+            masked = masked.replace(&plus_key, "***");
+        }
+        for needle in &needles {
+            masked = replace_ignore_ascii_case(&masked, needle, "***");
+        }
+        masked
+    };
+    let mut current = text.to_string();
+    for _ in 0..=MAX_DECODE_ROUNDS {
+        let masked = mask(&current);
+        let next = decode_once(&masked);
+        if next == masked {
+            return masked;
+        }
+        current = next;
+    }
+    mask(&current)
+}
+
+fn leaks_secret(text: &str, key: &str) -> bool {
+    if key.is_empty() {
+        return false;
+    }
+    let needles = encoded_needles(key);
+    // Form encoding writes spaces as `+`, so `+` and space must be equivalent
+    // when looking for a leaked credential across mixed encoders.
+    let folded_key = key.replace('+', " ");
+    let mut current = text.to_string();
+    for _ in 0..=MAX_DECODE_ROUNDS {
+        if current.contains(key)
+            || current.replace('+', " ").contains(&folded_key)
+            || needles.iter().any(|needle| contains_ignore_ascii_case(&current, needle))
+        {
+            return true;
+        }
+        let next = decode_once(&current);
+        if next == current {
+            break;
+        }
+        current = next;
+    }
+    false
+}
+
+fn valid_pointer(pointer: &str) -> bool {
+    if pointer.is_empty() {
+        return true;
+    }
+    if !pointer.starts_with('/') {
+        return false;
+    }
+    let mut chars = pointer.chars();
+    while let Some(c) = chars.next() {
+        if c == '~' && !matches!(chars.next(), Some('0' | '1')) {
+            return false;
+        }
+    }
+    true
+}
+
+fn mapped_summary(body: &str, key: &str) -> String {
+    // Mask before truncation so a credential crossing the boundary is not exposed.
+    let masked = mask_secret(body, key);
+    let mut summary = String::new();
+    let mut space = false;
+    for c in masked.chars() {
+        if c.is_control() || c.is_whitespace() {
+            space = !summary.is_empty();
+        } else {
+            if space {
+                summary.push(' ');
+                space = false;
+            }
+            summary.push(c);
+        }
+    }
+    let summary: String = summary.chars().take(160).collect();
+    if leaks_secret(&summary, key) {
+        return String::new();
+    }
+    summary
+}
+
+impl<T: MappingTransport> ProviderClient<T> {
+    pub fn complete_mapped(
+        &self,
+        config: &ProviderConfig,
+        secret: &Secret,
+        prompt: &Prompt,
+        mapping: &FieldMapping,
+    ) -> Result<String, MappingError> {
+        use MappingError::{Field, Provider};
+        let base = config.validate().map_err(|e| Provider(ProviderError::Config(e)))?;
+        if secret.is_empty() {
+            return Err(Provider(ProviderError::Config(ConfigError::EmptySecret)));
+        }
+        let valid_field = |s: &str| {
+            !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+        };
+        if !valid_field(&mapping.model_field) {
+            return Err(Field("model_field"));
+        }
+        if !valid_field(&mapping.prompt_field) || mapping.model_field == mapping.prompt_field {
+            return Err(Field("prompt_field"));
+        }
+        if !valid_pointer(&mapping.reply_pointer) {
+            return Err(Field("reply_pointer"));
+        }
+        let mut url = base.endpoint("");
+        let mut headers = vec![
+            ("Content-Type".into(), "application/json".into()),
+            ("Accept".into(), "application/json".into()),
+        ];
+        let key = secret.expose();
+        match &mapping.auth {
+            MappedAuth::Header { name, prefix } => {
+                let reserved = [
+                    "host", "content-length", "transfer-encoding", "connection", "upgrade",
+                    "te", "trailer", "proxy-authorization", "proxy-connection", "accept", "content-type",
+                ];
+                if name.is_empty()
+                    || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+                    || reserved.iter().any(|h| name.eq_ignore_ascii_case(h))
+                {
+                    return Err(Field("auth_header"));
+                }
+                if prefix.chars().any(char::is_control) {
+                    return Err(Field("auth_prefix"));
+                }
+                if key.chars().any(char::is_control) {
+                    return Err(Field("auth_header"));
+                }
+                let value = match prefix.trim() {
+                    "" => key.to_string(),
+                    scheme => format!("{scheme} {key}"),
+                };
+                headers.push((name.clone(), value));
+            }
+            MappedAuth::Query { name } => {
+                if !(1..=64).contains(&name.len())
+                    || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+                {
+                    return Err(Field("auth_query"));
+                }
+                url.push_str(&format!("?{name}={}", encode_query(key)));
+            }
+        }
+        let text = match &prompt.system {
+            Some(system) => format!("{system}\n\n{}", prompt.user),
+            None => prompt.user.clone(),
+        };
+        let body = json!({
+            (mapping.model_field.as_str()): &config.model,
+            (mapping.prompt_field.as_str()): text,
+        });
+        let request = HttpRequest {
+            method: "POST",
+            url,
+            headers,
+            body: body.to_string(),
+            bytes: Vec::new(),
+        };
+        let response = self.transport.send(&request).map_err(|e| match e {
+            TransportError::TimedOut => Provider(ProviderError::Timeout),
+            TransportError::Failed(_) => Provider(ProviderError::Transport("transport failed".into())),
+        })?;
+        let parsed = serde_json::from_str::<Value>(&response.body);
+        let error = |issue: &'static str| MappingError::Response {
+            status: response.status,
+            issue,
+            bytes: response.body.len(),
+            json: parsed.is_ok(),
+            summary: mapped_summary(&response.body, key),
+        };
+        if !(200..300).contains(&response.status) {
+            return Err(error("http"));
+        }
+        let reply = parsed.as_ref().map_err(|_| error("body.invalid_json"))?
+            .pointer(&mapping.reply_pointer).ok_or_else(|| error("reply_pointer.missing"))?
+            .as_str().ok_or_else(|| error("reply_pointer.type"))?;
+        if reply.trim().is_empty() {
+            return Err(error("reply_pointer.empty"));
+        }
+        if leaks_secret(reply, key) {
+            return Err(error("reply_pointer.secret"));
+        }
+        Ok(reply.to_string())
+    }
+}
+
+#[cfg(test)]
+#[path = "provider_q05_tests.rs"]
+mod q05_tests;
 
 #[cfg(test)]
 #[path = "provider_q04_tests.rs"]
