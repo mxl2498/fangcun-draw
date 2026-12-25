@@ -34,6 +34,7 @@
 //!   by `assistant::protocol::validate` (B03).
 
 use crate::net::{HttpRequest, HttpResponse};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -731,14 +732,16 @@ pub enum TransportError {
     Failed(String),
 }
 
-/// A copy of `request` safe to keep for display, logs or replay: the
-/// `Authorization` header (and any header whose name mentions a key) is
-/// replaced by `***`.
+/// Mapped credentials can occupy a custom header or the URL query.
 pub fn redact_request(request: &HttpRequest) -> HttpRequest {
     let mut copy = request.clone();
+    if let Some(start) = copy.url.find('?') {
+        copy.url.truncate(start);
+        copy.url.push_str("?***");
+    }
     for (name, value) in &mut copy.headers {
-        if name.eq_ignore_ascii_case("authorization")
-            || name.to_ascii_lowercase().contains("key")
+        if !name.eq_ignore_ascii_case("content-type")
+            && !name.eq_ignore_ascii_case("accept")
         {
             *value = "***".to_string();
         }
@@ -1107,6 +1110,295 @@ impl<T: Transport> ProviderClient<T> {
         Ok(PlanReply::Plan(plan))
     }
 }
+
+/// Only offline transports opt in until redirect handling protects custom credentials.
+pub trait MappingTransport: Transport {}
+impl MappingTransport for ReplayTransport {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MappedAuth {
+    Header { name: String, prefix: String },
+    Query { name: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FieldMapping {
+    pub auth: MappedAuth,
+    pub model_field: String,
+    pub prompt_field: String,
+    pub reply_pointer: String,
+}
+
+impl Default for FieldMapping {
+    fn default() -> Self {
+        Self {
+            auth: MappedAuth::Header {
+                name: "Authorization".into(),
+                prefix: "Bearer".into(),
+            },
+            model_field: "model".into(),
+            prompt_field: "prompt".into(),
+            reply_pointer: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MappingError {
+    Field(&'static str),
+    Response {
+        status: u16,
+        issue: &'static str,
+        bytes: usize,
+        json: bool,
+        summary: String,
+    },
+    Provider(ProviderError),
+}
+
+impl fmt::Display for MappingError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(self, f)
+    }
+}
+
+fn encode_query(value: &str) -> String {
+    use std::fmt::Write;
+    let mut encoded = String::new();
+    for b in value.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+            encoded.push(char::from(b));
+        } else {
+            let _ = write!(encoded, "%{b:02X}");
+        }
+    }
+    encoded
+}
+
+fn json_unescape(text: &str) -> String {
+    // Gateways may echo credentials through JSON string escapes such as \u002b.
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('"') => out.push('"'),
+            Some('\\') => out.push('\\'),
+            Some('/') => out.push('/'),
+            Some('b') => out.push('\u{8}'),
+            Some('f') => out.push('\u{c}'),
+            Some('n') => out.push('\n'),
+            Some('r') => out.push('\r'),
+            Some('t') => out.push('\t'),
+            Some('u') => {
+                let hex: String = chars.by_ref().take(4).collect();
+                match u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
+                    Some(ch) if hex.len() == 4 => out.push(ch),
+                    _ => {
+                        out.push_str("\\u");
+                        out.push_str(&hex);
+                    }
+                }
+            }
+            Some(other) => {
+                out.push('\\');
+                out.push(other);
+            }
+            None => out.push('\\'),
+        }
+    }
+    out
+}
+
+fn replace_ignore_ascii_case(text: &str, needle: &str, replacement: &str) -> String {
+    let target = needle.to_ascii_lowercase();
+    if target.is_empty() {
+        return text.to_string();
+    }
+    // ASCII needles never start on a UTF-8 continuation byte, so lowercased
+    // byte offsets stay valid character boundaries in the original text.
+    let lower = text.to_ascii_lowercase();
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0;
+    while let Some(offset) = lower[cursor..].find(&target) {
+        let start = cursor + offset;
+        out.push_str(&text[cursor..start]);
+        out.push_str(replacement);
+        cursor = start + target.len();
+    }
+    out.push_str(&text[cursor..]);
+    out
+}
+
+fn mask_secret(text: &str, key: &str) -> String {
+    let encoded = encode_query(key);
+    let twice = encode_query(&encoded);
+    let masked = replace_ignore_ascii_case(text, &twice, "***");
+    let masked = replace_ignore_ascii_case(&masked, &encoded, "***");
+    masked.replace(key, "***")
+}
+
+fn leaks_secret(text: &str, key: &str) -> bool {
+    let encoded = encode_query(key);
+    let twice = encode_query(&encoded);
+    let decoded = json_unescape(text);
+    [text, decoded.as_str()].iter().any(|candidate| {
+        candidate.contains(key)
+            || replace_ignore_ascii_case(candidate, &encoded, "").len() != candidate.len()
+            || replace_ignore_ascii_case(candidate, &twice, "").len() != candidate.len()
+    })
+}
+
+fn valid_pointer(pointer: &str) -> bool {
+    if !pointer.starts_with('/') {
+        return false;
+    }
+    let mut chars = pointer.chars();
+    while let Some(c) = chars.next() {
+        if c == '~' && !matches!(chars.next(), Some('0' | '1')) {
+            return false;
+        }
+    }
+    true
+}
+
+fn mapped_summary(body: &str, key: &str) -> String {
+    // Mask before truncation so a credential crossing the boundary is not exposed.
+    let masked = mask_secret(&json_unescape(body), key);
+    let mut summary = String::new();
+    let mut space = false;
+    for c in masked.chars() {
+        if c.is_control() || c.is_whitespace() {
+            space = !summary.is_empty();
+        } else {
+            if space {
+                summary.push(' ');
+                space = false;
+            }
+            summary.push(c);
+        }
+    }
+    let summary: String = summary.chars().take(160).collect();
+    if leaks_secret(&summary, key) {
+        return String::new();
+    }
+    summary
+}
+
+impl<T: MappingTransport> ProviderClient<T> {
+    pub fn complete_mapped(
+        &self,
+        config: &ProviderConfig,
+        secret: &Secret,
+        prompt: &Prompt,
+        mapping: &FieldMapping,
+    ) -> Result<String, MappingError> {
+        use MappingError::{Field, Provider};
+        let base = config.validate().map_err(|e| Provider(ProviderError::Config(e)))?;
+        if secret.is_empty() {
+            return Err(Provider(ProviderError::Config(ConfigError::EmptySecret)));
+        }
+        let valid_field = |s: &str| {
+            !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+        };
+        if !valid_field(&mapping.model_field) {
+            return Err(Field("model_field"));
+        }
+        if !valid_field(&mapping.prompt_field) || mapping.model_field == mapping.prompt_field {
+            return Err(Field("prompt_field"));
+        }
+        if !valid_pointer(&mapping.reply_pointer) {
+            return Err(Field("reply_pointer"));
+        }
+        let mut url = base.endpoint("");
+        let mut headers = vec![
+            ("Content-Type".into(), "application/json".into()),
+            ("Accept".into(), "application/json".into()),
+        ];
+        let key = secret.expose();
+        match &mapping.auth {
+            MappedAuth::Header { name, prefix } => {
+                let reserved = [
+                    "host", "content-length", "transfer-encoding", "connection", "upgrade",
+                    "te", "trailer", "proxy-authorization", "proxy-connection", "accept", "content-type",
+                ];
+                if name.is_empty()
+                    || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+                    || reserved.iter().any(|h| name.eq_ignore_ascii_case(h))
+                {
+                    return Err(Field("auth_header"));
+                }
+                if prefix.chars().any(char::is_control) {
+                    return Err(Field("auth_prefix"));
+                }
+                if key.chars().any(char::is_control) {
+                    return Err(Field("auth_header"));
+                }
+                let value = match prefix.trim() {
+                    "" => key.to_string(),
+                    scheme => format!("{scheme} {key}"),
+                };
+                headers.push((name.clone(), value));
+            }
+            MappedAuth::Query { name } => {
+                if !(1..=64).contains(&name.len())
+                    || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+                {
+                    return Err(Field("auth_query"));
+                }
+                url.push_str(&format!("?{name}={}", encode_query(key)));
+            }
+        }
+        let text = match &prompt.system {
+            Some(system) => format!("{system}\n\n{}", prompt.user),
+            None => prompt.user.clone(),
+        };
+        let body = json!({
+            (mapping.model_field.as_str()): &config.model,
+            (mapping.prompt_field.as_str()): text,
+        });
+        let request = HttpRequest {
+            method: "POST",
+            url,
+            headers,
+            body: body.to_string(),
+            bytes: Vec::new(),
+        };
+        let response = self.transport.send(&request).map_err(|e| match e {
+            TransportError::TimedOut => Provider(ProviderError::Timeout),
+            TransportError::Failed(_) => Provider(ProviderError::Transport("transport failed".into())),
+        })?;
+        let parsed = serde_json::from_str::<Value>(&response.body);
+        let error = |issue: &'static str| MappingError::Response {
+            status: response.status,
+            issue,
+            bytes: response.body.len(),
+            json: parsed.is_ok(),
+            summary: mapped_summary(&response.body, key),
+        };
+        if !(200..300).contains(&response.status) {
+            return Err(error("http"));
+        }
+        let reply = parsed.as_ref().map_err(|_| error("body.invalid_json"))?
+            .pointer(&mapping.reply_pointer).ok_or_else(|| error("reply_pointer.missing"))?
+            .as_str().ok_or_else(|| error("reply_pointer.type"))?;
+        if reply.trim().is_empty() {
+            return Err(error("reply_pointer.empty"));
+        }
+        if leaks_secret(reply, key) {
+            return Err(error("reply_pointer.secret"));
+        }
+        Ok(reply.to_string())
+    }
+}
+
+#[cfg(test)]
+#[path = "provider_q05_tests.rs"]
+mod q05_tests;
 
 #[cfg(test)]
 #[path = "provider_q04_tests.rs"]
