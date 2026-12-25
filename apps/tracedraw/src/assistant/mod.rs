@@ -32,7 +32,11 @@
 //! vision, image generation and upscaling are checked one by one, and a
 //! capability that fails closes itself alone. `capability_panel` is its
 //! state in the connection manager: one check at a time, off the
-//! interface thread.
+//! interface thread. `planner` is the model planning loop (Q07): the
+//! model reads the allowlisted summary, answers with a multi-step plan,
+//! and the host checks it against the protocol, the allowed scope and
+//! the guard within six rounds, stopping on the same no-progress answer
+//! twice; nothing is applied before the host confirms it.
 
 pub mod batch;
 pub mod capability_check;
@@ -45,6 +49,7 @@ pub mod movement;
 pub mod outbound;
 pub mod panel;
 pub mod panel_input;
+pub mod planner;
 pub mod preview;
 pub mod reminder;
 pub mod proof;
