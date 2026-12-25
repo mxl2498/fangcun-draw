@@ -347,11 +347,14 @@ mod tests {
     /// elsewhere are not.
     #[test]
     fn a_lent_face_is_known_by_its_data() {
-        let lent = SELAWIK.to_vec();
+        // Lent faces are known by where they lie, and the faces the
+        // application lends stay loaded; freed here, the next font a test
+        // running beside this one read into the same place passed for lent.
+        let lent: &[u8] = SELAWIK.to_vec().leak();
         let other = SELAWIK.to_vec();
-        mark_lent(&lent);
-        assert!(is_lent(&lent));
+        mark_lent(lent);
+        assert!(is_lent(lent));
         assert!(!is_lent(&other));
-        assert_eq!(checksum(&lent), checksum(&other));
+        assert_eq!(checksum(lent), checksum(&other));
     }
 }

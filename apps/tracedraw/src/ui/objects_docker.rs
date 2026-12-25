@@ -2104,6 +2104,11 @@ pub(crate) fn open_row_menu(app: &mut App, id: ShapeId, pos: Pos2) {
             return;
         }
     }
+    if on_closed_layer(app, id) {
+        app.context_menu = None;
+        app.context_docker = None;
+        return;
+    }
     let Some(s) = app.doc().find_shape(id) else {
         return;
     };
@@ -4391,6 +4396,15 @@ fn delete_layers(app: &mut App, aimed: Vec<LayerId>) {
     }
 }
 
+/// Whether the object `id` is on a hidden or locked layer: out of reach
+/// from its row as on the drawing (#6931), as the layer's own commands
+/// leave it (#6226).
+fn on_closed_layer(app: &App, id: ShapeId) -> bool {
+    layer_holding(app, id)
+        .and_then(|l| app.doc().layer(l).ok())
+        .is_some_and(|l| !l.visible || l.locked)
+}
+
 /// The layer holding `id` (inside groups too).
 fn layer_holding(app: &App, id: ShapeId) -> Option<LayerId> {
     let doc = app.doc();
@@ -5638,7 +5652,8 @@ pub(crate) fn select_layer_row(
 /// bottom), as in a file list (#2483): alone it selects that object;
 /// Shift selects every row from the row last clicked (`anchor`) to this
 /// one, Ctrl+Shift adds that range; Ctrl adds the object or takes it out.
-/// A locked object stays out of the selection (#2347). Gives the row a
+/// A locked object stays out of the selection (#2347), and so do the
+/// objects of a hidden or locked layer (#6931). Gives the row a
 /// next Shift+click counts from.
 fn select_row(
     app: &mut App,
@@ -5668,6 +5683,14 @@ fn select_row(
 
     let mut unavailable = app.locked_ids();
     let index = app.page_index();
+    // Nor do the objects of a hidden or locked layer (#6931).
+    for layer in app.doc().all_layers() {
+        if !layer.visible || layer.locked {
+            for shape in &layer.shapes {
+                exclude(shape, &mut unavailable);
+            }
+        }
+    }
     for layer in &app.doc().master {
         if app.doc().layer_hidden_on(layer, index) {
             for shape in &layer.shapes {
@@ -5852,6 +5875,31 @@ pub(crate) mod tests {
         // No row clicked before: Shift selects the one row.
         select_row(&mut app, rows[4], &rows, None, true, false);
         assert_eq!(app.selection, vec![rows[4]]);
+    }
+
+    /// #6931: the rows of objects on a locked or hidden layer select
+    /// nothing and open no menu (so nothing there is deleted from the
+    /// list), as on the drawing; unlocked and shown again, they do.
+    #[test]
+    fn rows_on_a_locked_or_hidden_layer_select_nothing() {
+        let mut app = App::headless();
+        let id = app.new_shape(rect_kind()).expect("shape");
+        let layer = layer_holding(&app, id).expect("layer");
+        let rows = vec![id];
+        for (lock, show) in [(true, true), (false, false)] {
+            app.run(Command::SetLayerLocked { layer, locked: lock });
+            app.run(Command::SetLayerVisible { layer, visible: show });
+            app.select(Vec::new());
+            select_row(&mut app, id, &rows, None, false, false);
+            assert!(app.selection.is_empty(), "lock {lock} show {show}");
+            select_row(&mut app, id, &rows, None, false, true);
+            assert!(app.selection.is_empty(), "ctrl, lock {lock} show {show}");
+            open_row_menu(&mut app, id, Pos2::ZERO);
+            assert!(app.selection.is_empty() && app.context_menu.is_none());
+        }
+        app.run(Command::SetLayerVisible { layer, visible: true });
+        select_row(&mut app, id, &rows, None, false, false);
+        assert_eq!(app.selection, vec![id]);
     }
 
     /// #6216: Ctrl+Shift adds a range to what is picked, in the rows'

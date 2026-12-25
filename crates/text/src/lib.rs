@@ -6609,6 +6609,12 @@ impl FontSystem {
                 // each line break inside it (Shift+Enter).
                 let pieces = split_at_line_breaks(glyphs);
                 let count = pieces.len();
+                // Where the next piece starts: after the line break that
+                // ends the piece before it. The empty line a break at the
+                // text's end leaves started at the paragraph's start, so
+                // the caret on the line before it was drawn on it, and
+                // clicks and arrows there went to the wrong place (#6969).
+                let mut after = para_start;
                 for (k, piece) in pieces.into_iter().enumerate() {
                     let m = line_metrics(&piece, metrics, m_para);
                     let advance = if pi == 0 && k == 0 {
@@ -6620,8 +6626,9 @@ impl FontSystem {
                     let start_char = if k == 0 {
                         para_start
                     } else {
-                        piece.first().map_or(para_start, |g| g.char_idx)
+                        piece.first().map_or(after, |g| g.char_idx)
                     };
+                    after = piece.last().map_or(after, |g| g.char_idx + 1);
                     lines.push(Line {
                         glyphs: piece,
                         hyphen: None,
@@ -7299,7 +7306,7 @@ impl FontSystem {
                     Some(_) => g.char_end,
                     // The spaces ending the line follow it (#4014).
                     None => match line.trailing.first() {
-                        Some(t) if !g.rtl && t.char_idx > g.char_idx => t.char_idx,
+                        Some(t) if t.char_idx > g.char_idx => t.char_idx,
                         _ => end_char,
                     },
                 }
@@ -7441,15 +7448,26 @@ impl FontSystem {
             // there moves the caret at once; it stayed put until the next
             // letter came (#4014). Where a line wraps, they stay at its
             // end, the line's width as before.
-            if glyphs.last().is_none_or(|g| !g.rtl) {
-                let mut x = pen;
-                for (k, t) in line.trailing.iter().enumerate() {
-                    let next = line
-                        .trailing
-                        .get(k + 1)
-                        .map_or(end_char, |n| n.char_idx)
-                        .max(t.char_idx + 1);
-                    let adv = if line.last_in_para { t.advance } else { 0.0 };
+            // In a right-to-left paragraph they go on to the left of the
+            // line, where its next word will come (#6930): the last letter
+            // took them in, and the caret stayed by it.
+            let rtl_line = glyphs
+                .iter()
+                .map(|g| g.level)
+                .min()
+                .is_some_and(|l| l % 2 == 1);
+            let mut x = if rtl_line { line_start } else { pen };
+            for (k, t) in line.trailing.iter().enumerate() {
+                let next = line
+                    .trailing
+                    .get(k + 1)
+                    .map_or(end_char, |n| n.char_idx)
+                    .max(t.char_idx + 1);
+                let adv = if line.last_in_para { t.advance } else { 0.0 };
+                if rtl_line {
+                    record(t.char_idx, next, x - adv, x, true);
+                    x -= adv;
+                } else {
                     record(t.char_idx, next, x, x + adv, false);
                     x += adv;
                 }
@@ -9484,6 +9502,18 @@ mod tests {
         assert_eq!(art.lines.len(), 2);
         assert_eq!(art.lines[1].start_char, 3);
         assert!(art.baselines[1].1 < art.baselines[0].1, "under the first");
+        // An artistic text ending with a break: the empty line after it
+        // starts after the break, and the line before it keeps its own
+        // characters (#6969: it started at the paragraph's start, so the
+        // caret on the line before was drawn on the empty one).
+        for text in ["ab\ncd\u{2028}", "ab\u{2028}cd\u{2028}"] {
+            let art = lay(text, None);
+            let lines: Vec<(usize, usize)> = art.lines.iter().map(|l| (l.start_char, l.end_char)).collect();
+            assert_eq!(lines.len(), 3, "{text:?} {lines:?}");
+            assert_eq!(lines[1].0, 3, "{text:?} {lines:?}");
+            assert!(lines[1].1 >= 5, "{text:?} {lines:?}");
+            assert_eq!(lines[2].0, 6, "{text:?} {lines:?}");
+        }
     }
 
     /// Text mixing directions is cut into runs of one level, in text
@@ -9985,6 +10015,36 @@ mod tests {
             assert!(x(&spaced, 5) > x(&spaced, 4) + 0.1, "{align:?}");
             // The letters themselves sit where they did without the spaces.
             assert_eq!(spaced.lines[0].starts[..2], bare.lines[0].starts[..2]);
+        }
+    }
+
+    /// #6930: a space typed after a Hebrew word in paragraph text moves
+    /// the caret a space to the left at once, the word staying put; the
+    /// last letter took the space in and the caret stood by it.
+    #[test]
+    fn a_space_after_a_hebrew_word_moves_the_caret_left() {
+        if !has_fonts() {
+            return;
+        }
+        let f = fonts();
+        for align in [TextAlign::Left, TextAlign::Center, TextAlign::Right] {
+            let lay = |text: &str| {
+                f.layout(&TextRequest {
+                    spans: &[span(text)],
+                    frame: Some(Size::new(100.0, 40.0)),
+                    align,
+                    para: &ParagraphStyle::default(),
+                    on_path: None,
+                })
+            };
+            let word = "\u{5E9}\u{5DC}\u{5D5}\u{5DD}";
+            let bare = lay(word);
+            let spaced = lay(&format!("{word}  "));
+            let x = |l: &TextLayout, i: usize| l.caret(i).expect("caret").0;
+            assert!((x(&spaced, 4) - x(&bare, 4)).abs() < 1e-6, "{align:?}");
+            assert!(x(&spaced, 5) < x(&spaced, 4) - 0.1, "{align:?}");
+            assert!(x(&spaced, 6) < x(&spaced, 5) - 0.1, "{align:?}");
+            assert_eq!(spaced.lines[0].starts[..4], bare.lines[0].starts[..4]);
         }
     }
 
@@ -15412,6 +15472,51 @@ mod tests {
                     (ba.x0 + oa.x, ba.x1 + oa.x, oa.y),
                 );
             }
+        }
+    }
+
+    /// #6937: paragraph text written as one artistic text a line keeps
+    /// each paragraph's bullet as a text of its own, before the line,
+    /// where the frame draws it; a line without a bullet gets none.
+    #[test]
+    fn paragraph_lines_keep_the_bullets() {
+        if !has_fonts() {
+            return;
+        }
+        install();
+        let kind = tracedraw_core::ShapeKind::Text {
+            spans: vec![span("One\nTwo")],
+            origin: Point::ZERO,
+            frame: Some(Size::new(100.0, 50.0)),
+            align: TextAlign::Left,
+            para: ParagraphStyle {
+                bullets: true,
+                bullet_indent: 6.0,
+                ..ParagraphStyle::default()
+            },
+            on_path: None,
+        };
+        let texts: Vec<(String, f64, f64)> = tracedraw_core::document::paragraph_lines(&kind)
+            .expect("lines")
+            .into_iter()
+            .filter_map(|l| match l {
+                tracedraw_core::ShapeKind::Text { spans, origin, .. } => Some((
+                    spans.iter().map(|s| s.text.as_str()).collect(),
+                    origin.x,
+                    origin.y,
+                )),
+                _ => None,
+            })
+            .collect();
+        let bullets: Vec<_> = texts.iter().filter(|(t, _, _)| t == "\u{2022}").collect();
+        assert_eq!(bullets.len(), 2, "{texts:?}");
+        for word in ["One", "Two"] {
+            let w = texts.iter().find(|(t, _, _)| t == word).expect("word");
+            let b = bullets
+                .iter()
+                .find(|(_, _, y)| (y - w.2).abs() < 1e-6)
+                .expect("a bullet on the word's line");
+            assert!(b.1 < w.1 - 1.0, "{texts:?}");
         }
     }
 

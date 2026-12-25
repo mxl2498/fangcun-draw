@@ -6,7 +6,8 @@ use zip::ZipArchive;
 
 /// CDR major version, as encoded in the RIFF form type (`CDR9`,
 /// `CDRA` = 10, ... `CDRE` = 14, `CDRH` = 17, `CDRJ` = 18,
-/// `CDRK` = 19, and so on; the letter `I` is not used).
+/// `CDRK` = 19, and so on; the letter `I` is not used by the program's
+/// own files).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Version(pub u16);
 
@@ -42,6 +43,11 @@ impl Version {
             b' ' => Some(Version(3)),
             b'1'..=b'9' => Some(Version((c - b'0') as u16)),
             b'A'..=b'H' => Some(Version(10 + (c - b'A') as u16)),
+            // `I` is skipped by the program's own files, but a converter
+            // wrote it in a version 18 file (its `vrsn` 1800) that the
+            // program opens: such a file was "not a CDR file" (#1238).
+            // Read as the version after `H`; `vrsn` decides.
+            b'I' => Some(Version(18)),
             b'J'..=b'O' => Some(Version(9 + (c - b'A') as u16)),
             b'P' | b'Q' => Some(Version(24)),
             b'R' | b'S' => Some(Version(25)),
@@ -671,9 +677,10 @@ mod tests {
         assert_eq!(Version::from_form_type(b"CDR "), Some(Version(3)));
         assert_eq!(Version::from_form_type(b"CDRD"), Some(Version(13)));
         assert_eq!(Version::from_form_type(b"CDRH"), Some(Version(17)));
-        // `I` is not used; `J` is version 18 and `K` is 19.
-        assert_eq!(Version::from_form_type(b"CDRI"), None);
+        // `I` is not used by the program's files; one a converter wrote
+        // reads as 18, as `J` (#1238), and `K` is 19.
         assert_eq!(Version::from_form_type(b"CDRJ"), Some(Version(18)));
+        assert_eq!(Version::from_form_type(b"CDRI"), Some(Version(18)));
         assert_eq!(Version::from_form_type(b"CDRN"), Some(Version(22)));
         // Files saved in each version from 23 to 27 (and two updates).
         assert_eq!(Version::from_form_type(b"CDRO"), Some(Version(23)));

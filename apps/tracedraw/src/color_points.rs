@@ -134,13 +134,26 @@ impl App {
     /// it; the changes of one picker drag (`begun`) join one undo step
     /// "Colour Point" (#5128).
     pub fn set_color_point_color(&mut self, c: Color, begun: bool) -> bool {
+        self.edit_color_point(begun, |stop| stop.color = c)
+    }
+
+    /// The transparency set in the chosen colour point's bar, as the
+    /// point's opacity (1 opaque, 0 clear); the changes of one drag
+    /// (`begun`) join one undo step, as a picked colour's do (#6953).
+    pub fn set_color_point_opacity(&mut self, opacity: f32, begun: bool) -> bool {
+        self.edit_color_point(begun, |stop| stop.opacity = opacity.clamp(0.0, 1.0))
+    }
+
+    /// Change the chosen colour point's stop in an undo step "Colour
+    /// Point", joined to the one before while `begun`.
+    fn edit_color_point(&mut self, begun: bool, edit: impl FnOnce(&mut Stop)) -> bool {
         let Some((id, i)) = self.selected_color_point() else {
             return false;
         };
         let Some(mut f) = self.doc().find_shape(id).and_then(points_fill).cloned() else {
             return false;
         };
-        f.stops[i].color = c;
+        edit(&mut f.stops[i]);
         let cmd = Command::SetFill {
             shapes: vec![id],
             fill: Fill::Fountain(f),
@@ -314,8 +327,11 @@ pub const CHOSEN_STOP: &str = "chosen_fill_stop";
 
 /// The chosen colour point's bar: a swatch under the point that opens the
 /// colour picker, as the colour nodes of a gradient's line have (#5128),
-/// so a point just added or picked is coloured where it is. Hidden while
-/// something is dragged. The edits of one picker drag are one undo step.
+/// so a point just added or picked is coloured where it is. The picker
+/// holds the point's transparency too, and a slider beside the swatch
+/// sets it as on a node's bar, unless Options asks for the picker's alone
+/// (#6953). Hidden while something is dragged. The edits of one drag are
+/// one undo step.
 pub fn point_bar(app: &mut App, ui: &mut egui::Ui) {
     // The colour node or point chosen on the drawing, so the Properties
     // list of the gradient's colours marks its row (#5128).
@@ -340,11 +356,14 @@ pub fn point_bar(app: &mut App, ui: &mut egui::Ui) {
         return;
     };
     let mut color = f.stops[i].color;
+    let mut transparency = ((1.0 - f64::from(f.stops[i].opacity)) * 100.0).round();
+    let own_slider = crate::fill_tool::node_bar_own_slider(app, false);
     let at = app.view.to_screen(at);
     let bar = egui::Id::new("color_point_bar");
     let down = ui.input(|inp| inp.pointer.any_down());
     let begun = down && ui.data(|d| d.get_temp::<bool>(bar).unwrap_or(false));
-    let mut changed = false;
+    let mut changed_color = false;
+    let mut changed_opacity = false;
     egui::Area::new(bar)
         .order(egui::Order::Foreground)
         .fixed_pos(at + egui::vec2(-10.0, 12.0))
@@ -352,11 +371,36 @@ pub fn point_bar(app: &mut App, ui: &mut egui::Ui) {
             egui::Frame::popup(ui.style())
                 .inner_margin(egui::Margin::symmetric(4, 2))
                 .show(ui, |ui| {
-                    changed = crate::ui::color_picker::color_button(ui, &mut color);
+                    ui.horizontal(|ui| {
+                        (changed_color, changed_opacity) =
+                            crate::ui::color_picker::color_button_with_transparency(
+                                ui,
+                                &mut color,
+                                &mut transparency,
+                            );
+                        if !own_slider {
+                            return;
+                        }
+                        ui.label(
+                            egui::RichText::new(crate::i18n::tr("toolbar.node_transparency"))
+                                .size(11.0),
+                        );
+                        changed_opacity |= ui
+                            .add(
+                                crate::ui::Slider::new(&mut transparency, 0.0..=100.0)
+                                    .suffix(" %")
+                                    .fixed_decimals(0)
+                                    .width(crate::fill_tool::NODE_BAR_RAIL),
+                            )
+                            .changed();
+                    });
                 });
         });
-    if changed {
+    if changed_color {
         app.set_color_point_color(color, begun);
+        ui.data_mut(|d| d.insert_temp(bar, down));
+    } else if changed_opacity {
+        app.set_color_point_opacity((1.0 - transparency / 100.0) as f32, begun);
         ui.data_mut(|d| d.insert_temp(bar, down));
     } else if !down {
         ui.data_mut(|d| d.insert_temp(bar, false));
@@ -471,6 +515,26 @@ mod tests {
         assert!(app.set_color_point_color(red, true));
         assert_eq!(app.engine.undo_len(), steps + 1);
         assert_eq!(fountain(&app, id).stops[2].color.to_rgb8(), [255, 0, 0]);
+    }
+
+    /// #6953: the point's bar sets its transparency; the changes of one
+    /// drag are one undo step and the colour stays.
+    #[test]
+    fn the_point_bar_sets_the_points_transparency_in_one_step() {
+        let mut app = App::headless();
+        let id = points_square(&mut app);
+        assert!(!app.set_color_point_opacity(0.5, false), "none chosen");
+        app.selected_effect_node = Some((id, MESH_NODE_BASE));
+        let steps = app.engine.undo_len();
+        assert!(app.set_color_point_opacity(0.8, false));
+        assert!(app.set_color_point_opacity(0.25, true));
+        assert_eq!(app.engine.undo_len(), steps + 1);
+        let f = fountain(&app, id);
+        assert_eq!(f.stops[0].opacity, 0.25);
+        assert_eq!(f.stops[0].color, Color::BLACK);
+        assert_eq!(f.stops[1].opacity, 1.0);
+        app.undo();
+        assert_eq!(fountain(&app, id).stops[0].opacity, 1.0);
     }
 
     /// #3947: the chosen point's spread is set from the bar (one undo

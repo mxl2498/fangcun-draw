@@ -1094,6 +1094,48 @@ fn a_line_break_inside_a_paragraph_round_trips() {
     }
 }
 
+/// A run's baseline shift, horizontal shift and angle, and the text's
+/// character and word spacing, survive saving from version 16: they went
+/// out as 0 and as the defaults (#6940, #6942, #6938).
+#[test]
+fn character_shifts_angles_and_spacings_round_trip_from_version_16() {
+    let mut doc = doc_with(Vec::new());
+    let mut ids = doc.ids().clone();
+    let mut raised = TextSpan::new(".99", "Arial", 12.0);
+    raised.baseline_shift_pt = 4.5;
+    let mut turned = TextSpan::new("x", "Arial", 12.0);
+    turned.angle_deg = 10.0;
+    turned.offset_x_pct = 20.0;
+    let mut t = text_shape(
+        &mut ids,
+        vec![TextSpan::new("Price $18", "Arial", 12.0), raised, turned],
+        TextAlign::Left,
+    );
+    if let ShapeKind::Text { para, .. } = &mut t.kind {
+        para.char_spacing_pct = 12.0;
+        para.word_spacing_pct = 130.0;
+    }
+    doc.pages[0].layers[0].shapes = vec![t];
+    doc.set_ids(ids);
+    for v in versions().filter(|v| *v >= 16) {
+        let (back, rep) =
+            crate::open_bytes(&document_to_cdr_version(&doc, v), "back").expect("reads back");
+        let ShapeKind::Text { spans, para, .. } = &back.pages[0].layers[0].shapes[0].kind else {
+            panic!("{v}: {:?}", rep.warnings);
+        };
+        let of = |text: &str| spans.iter().find(|s| s.text == text).cloned();
+        let raised = of(".99").unwrap_or_else(|| panic!("{v}: {spans:?}"));
+        assert!((raised.baseline_shift_pt - 4.5).abs() < 0.1, "{v}: {raised:?}");
+        let turned = of("x").unwrap_or_else(|| panic!("{v}: {spans:?}"));
+        assert!((turned.angle_deg - 10.0).abs() < 1e-3, "{v}: {turned:?}");
+        assert!((turned.offset_x_pct - 20.0).abs() < 1e-6, "{v}: {turned:?}");
+        let plain = of("Price $18").unwrap_or_else(|| panic!("{v}: {spans:?}"));
+        assert!(plain.baseline_shift_pt.abs() < 1e-9 && plain.angle_deg.abs() < 1e-9);
+        assert!((para.char_spacing_pct - 12.0).abs() < 1e-6, "{v}: {para:?}");
+        assert!((para.word_spacing_pct - 130.0).abs() < 1e-6, "{v}: {para:?}");
+    }
+}
+
 /// Paragraphs of one text with alignments of their own keep them in
 /// every version.
 #[test]

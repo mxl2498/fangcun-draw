@@ -36,6 +36,14 @@ struct Sub {
     closing_line: bool,
 }
 
+/// How far an arc may turn from its sides, and its pieces from each
+/// other, and still be a rounded corner. Curves drawn elsewhere and
+/// imported, or letters made into curves, keep their numbers to a few
+/// decimals, so their rounded corners meet their sides a few tenths of a
+/// degree off: they were not found, and their nodes were taken for sharp
+/// corners that rounding cut into the curve (#6924).
+const KINK: f64 = 1.0 * std::f64::consts::PI / 180.0;
+
 fn subpaths(path: &BezPath) -> Vec<Sub> {
     let path = crate::nodes::normalize(path);
     let mut out: Vec<Sub> = Vec::new();
@@ -651,10 +659,12 @@ pub fn corners(path: &BezPath) -> Vec<Corner> {
 /// [`fillets`]), the curve read once.
 pub fn corners_and_fillets(path: &BezPath) -> (Vec<Corner>, Vec<Fillet>) {
     let subs = subpaths(path);
-    (
-        corners_of(&subs),
-        fillets_at(&subs).into_iter().map(|f| f.fillet).collect(),
-    )
+    let rounded: Vec<Fillet> = fillets_at(&subs).into_iter().map(|f| f.fillet).collect();
+    // The nodes of a rounded corner are no sharp corners of their own,
+    // where its arc meets a side a little off (#6924).
+    let mut sharp = corners_of(&subs);
+    sharp.retain(|k| !rounded.iter().any(|f| f.nodes.contains(&k.node)));
+    (sharp, rounded)
 }
 
 fn corners_of(subs: &[Sub]) -> Vec<Corner> {
@@ -1296,7 +1306,7 @@ fn round_side(
         return None;
     }
     // The side from the fillet away, until it has turned enough.
-    const SMOOTH: f64 = 1.0 - 1e-6;
+    let smooth = KINK.cos();
     let mut run = vec![k];
     let mut turned = turn(start_dir(seg)?, end_dir(seg)?).abs();
     while turned < 0.5 && run.len() < 4 {
@@ -1317,7 +1327,7 @@ fn round_side(
         }
         let (a, b) = if at_end { (next, cur) } else { (cur, next) };
         let (sa, sb) = (&sub.segs[a].0, &sub.segs[b].0);
-        if matches!(sub.segs[next].0, PathSeg::Line(_)) || end_dir(sa)?.dot(start_dir(sb)?) < SMOOTH
+        if matches!(sub.segs[next].0, PathSeg::Line(_)) || end_dir(sa)?.dot(start_dir(sb)?) < smooth
         {
             break;
         }
@@ -1367,15 +1377,15 @@ fn curved_fillet_of(
     let (s_in, s_out) = (&sub.segs[side_in].0, &sub.segs[side_out].0);
     let d_in = end_dir(s_in)?;
     let d_out = start_dir(s_out)?;
-    const SMOOTH: f64 = 1.0 - 1e-6;
+    let smooth = KINK.cos();
     let segs: Vec<&PathSeg> = arc.iter().map(|j| &sub.segs[*j].0).collect();
     let first = segs.first()?;
     let last = segs.last()?;
-    if start_dir(first)?.dot(d_in) < SMOOTH || end_dir(last)?.dot(d_out) < SMOOTH {
+    if start_dir(first)?.dot(d_in) < smooth || end_dir(last)?.dot(d_out) < smooth {
         return None;
     }
     for w in segs.windows(2) {
-        if end_dir(w[0])?.dot(start_dir(w[1])?) < SMOOTH {
+        if end_dir(w[0])?.dot(start_dir(w[1])?) < smooth {
             return None;
         }
     }
@@ -1387,7 +1397,7 @@ fn curved_fillet_of(
     for s in &segs {
         turned += turn(start_dir(s)?, end_dir(s)?);
     }
-    if (turned - sweep).abs() > 1e-3 {
+    if (turned - sweep).abs() > 2.0 * KINK {
         return None;
     }
     // The circle through both ends of the arc, tangent to the sides
@@ -1399,7 +1409,7 @@ fn curved_fillet_of(
         return None;
     }
     let center = p0 + normal_of(d_in, side) * radius;
-    let tol = 2e-3 * radius + 1e-7;
+    let tol = 1e-2 * radius + 1e-7;
     for s in &segs {
         for t in [0.0, 0.25, 0.5, 0.75, 1.0] {
             if ((s.eval(t) - center).hypot() - radius).abs() > tol {
@@ -1610,15 +1620,15 @@ fn fillet_of(sub: &Sub, side_in: usize, arc: &[usize], side_out: usize) -> Optio
         return None;
     }
     // Smooth all along: the arc leaves and meets the sides along them.
-    const SMOOTH: f64 = 1.0 - 1e-6;
+    let smooth = KINK.cos();
     let segs: Vec<&PathSeg> = arc.iter().map(|j| &sub.segs[*j].0).collect();
     let first = segs.first()?;
     let last = segs.last()?;
-    if start_dir(first)?.dot(d_in) < SMOOTH || end_dir(last)?.dot(d_out) < SMOOTH {
+    if start_dir(first)?.dot(d_in) < smooth || end_dir(last)?.dot(d_out) < smooth {
         return None;
     }
     for w in segs.windows(2) {
-        if end_dir(w[0])?.dot(start_dir(w[1])?) < SMOOTH {
+        if end_dir(w[0])?.dot(start_dir(w[1])?) < smooth {
             return None;
         }
     }
@@ -1645,7 +1655,7 @@ fn fillet_of(sub: &Sub, side_in: usize, arc: &[usize], side_out: usize) -> Optio
     for s in &segs {
         turned += turn(start_dir(s)?, end_dir(s)?);
     }
-    if (turned - sweep).abs() > 1e-3 {
+    if (turned - sweep).abs() > 2.0 * KINK {
         return None;
     }
     let normal = if sweep >= 0.0 {
@@ -1654,7 +1664,7 @@ fn fillet_of(sub: &Sub, side_in: usize, arc: &[usize], side_out: usize) -> Optio
         Vec2::new(d_in.y, -d_in.x)
     };
     let center = p0 + normal * radius;
-    let tol = 2e-3 * radius + 1e-7;
+    let tol = 1e-2 * radius + 1e-7;
     for s in &segs {
         for t in [0.0, 0.25, 0.5, 0.75, 1.0] {
             if ((s.eval(t) - center).hypot() - radius).abs() > tol {
@@ -2077,6 +2087,41 @@ mod tests {
         assert_eq!(n, 2);
         let (_, n) = cut_corners(&p, CornerCut::Fillet(50.0), None);
         assert_eq!(n, 0);
+    }
+
+    /// #6924: a rounded rectangle as curves imported from elsewhere
+    /// come: its sides cubics that run straight, its quarter arcs meeting
+    /// them a few tenths of a degree off. Its rounded corners are found,
+    /// their nodes are no sharp corners of their own, and taking them off
+    /// gives the square back.
+    #[test]
+    fn rounded_corners_meeting_their_sides_a_little_off_are_found() {
+        let (r, w) = (1.0, 10.0);
+        let k = 0.5523 * r;
+        // How far off each arc leaves its side: 0.4 degrees.
+        let off = 0.4f64.to_radians().tan() * k;
+        let mut p = BezPath::new();
+        p.move_to((r, 0.0));
+        let straight = |p: &mut BezPath, a: Point, b: Point| {
+            p.curve_to(a.lerp(b, 0.3), a.lerp(b, 0.7), b);
+        };
+        straight(&mut p, Point::new(r, 0.0), Point::new(w - r, 0.0));
+        p.curve_to((w - r + k, off), (w, r - k), (w, r));
+        straight(&mut p, Point::new(w, r), Point::new(w, w - r));
+        p.curve_to((w - off, w - r + k), (w - r + k, w), (w - r, w));
+        straight(&mut p, Point::new(w - r, w), Point::new(r, w));
+        p.curve_to((r - k, w - off), (0.0, w - r + k), (0.0, w - r));
+        straight(&mut p, Point::new(0.0, w - r), Point::new(0.0, r));
+        p.curve_to((off, r - k), (r - k, 0.0), (r, 0.0));
+        p.close_path();
+        let (sharp, rounded) = corners_and_fillets(&p);
+        assert_eq!(rounded.len(), 4, "{rounded:?}");
+        for f in &rounded {
+            assert!((f.radius - r).abs() < 0.02, "{}", f.radius);
+        }
+        assert!(sharp.is_empty(), "{sharp:?}");
+        let (square, _) = unround(&p, None);
+        assert!((square.area().abs() - w * w).abs() < 0.05, "{}", square.area());
     }
 
     /// How far each corner rounds on its own: a square's corner with

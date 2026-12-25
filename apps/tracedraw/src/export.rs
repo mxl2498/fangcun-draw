@@ -164,8 +164,19 @@ fn selection_shape_bounds(app: &App, shape: &Shape) -> Rect {
 
 /// How far the outline of `s`, or of any object inside it (a group's),
 /// reaches past its path on the page ([`crate::interaction::outline_reach`]).
+/// An outline drawn inside a closed path reaches nowhere past it: the
+/// object keeps its size, so a rectangle of 3120 by 1200 px with an 8 px
+/// outline inside exports at 3120 by 1200 px, not with 8 px more on every
+/// side (#6962).
 fn outline_reach_within(s: &tracedraw_core::Shape, to_page: Affine) -> f64 {
-    let own = crate::interaction::outline_reach(s, to_page);
+    let inside = s.stroke.as_ref().is_some_and(|st| {
+        matches!(st.position, tracedraw_core::OutlinePosition::Inside) && st.widths.is_empty()
+    }) && !matches!(s.kind, ShapeKind::Path { closed: false, .. });
+    let own = if inside {
+        0.0
+    } else {
+        crate::interaction::outline_reach(s, to_page)
+    };
     match &s.kind {
         ShapeKind::Group { children } => children
             .iter()
@@ -9305,6 +9316,52 @@ mod tests {
             near(grouped.x0, 9.0) && near(grouped.x1, 41.0),
             "{grouped:?}"
         );
+    }
+
+    /// A rectangle with its outline drawn inside exported alone: the
+    /// export is the rectangle's size, the outline lying within it; it was
+    /// taken as reaching the whole outline width past the path, so a
+    /// rectangle of 3120 by 1200 px with an 8 px outline inside came out
+    /// 3136 by 1216 px (#6962). Outside, the whole width still counts.
+    #[test]
+    fn an_outline_inside_adds_nothing_to_a_selection_exported_alone() {
+        use tracedraw_core::{Color, OutlinePosition, Stroke};
+        for (pos, reach) in [
+            (OutlinePosition::Inside, 0.0),
+            (OutlinePosition::Center, 1.0),
+            (OutlinePosition::Outside, 2.0),
+        ] {
+            let mut app = App::headless();
+            let layer = app.active_layer().expect("layer");
+            let id = app.engine.new_shape_id();
+            let mut s = tracedraw_core::Shape::new(
+                id,
+                ShapeKind::Rect {
+                    rect: tracedraw_core::Rect::new(10.0, 10.0, 40.0, 30.0),
+                    radius: 0.0,
+                    corners: None,
+                },
+            );
+            let mut st = Stroke::new(Color::rgb8(0, 0, 255), 2.0);
+            st.position = pos;
+            s.stroke = Some(st);
+            app.run(Command::AddShape { layer, shape: s });
+            app.selection = vec![id];
+            let st = ExportState {
+                selection_only: true,
+                ..ExportState::default()
+            };
+            let (_, bounds) = export_document(&app, &st);
+            let want = tracedraw_core::Rect::new(10.0, 10.0, 40.0, 30.0).inflate(reach, reach);
+            let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
+            assert!(
+                near(bounds.x0, want.x0)
+                    && near(bounds.y0, want.y0)
+                    && near(bounds.x1, want.x1)
+                    && near(bounds.y1, want.y1),
+                "{pos:?}: {bounds:?}"
+            );
+        }
     }
 
     /// Selected objects exported alone keep their spot inks: a PDF of the

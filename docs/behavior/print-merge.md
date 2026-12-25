@@ -56,7 +56,10 @@ until #3183, `ui::dialogs::tests::the_data_merge_dialog_goes_on_with_continue`).
   `ui::dialogs::tests::the_merge_dialog_adds_a_random_number_field`). A
   sequence (start, step, digits, text before) is the Number type.
 - Configure Columns shows each field's name (edited in place), type,
-  counter settings and the x that removes it.
+  counter settings and the x that removes it. Removing the last field
+  removes the records too, so the next column added makes its own number
+  of them (#6956,
+  `print_merge::tests::deleting_the_last_column_forgets_the_record_count`).
 - View Single Record shows the current record as a form; View All
   Records goes back to the grid, where a click on a record's number makes
   it the current one.

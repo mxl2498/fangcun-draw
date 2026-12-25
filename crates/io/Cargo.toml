@@ -17,6 +17,9 @@ base64 = "0.22"
 flate2 = "1"
 # Fax-compressed (CCITT) pictures in PDF files (#4644).
 fax = "0.2"
+# JBIG2-compressed black and white pictures in PDF files, as scanners
+# write them (#6955).
+hayro-jbig2 = { version = "0.5", default-features = false, features = ["std"] }
 tiny-skia.workspace = true
 usvg = { version = "0.48", default-features = false }
 lopdf = { version = "0.46", default-features = false }

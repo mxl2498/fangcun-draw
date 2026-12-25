@@ -1981,12 +1981,32 @@ impl App {
             .filter(|s| matches!(s.kind, ShapeKind::ClipFrame { .. }))
             .map(|s| s.id)
             .collect();
+        // The contents come out selected, ready to move or edit; the
+        // empty frame kept the selection, so an arrow key moved it and
+        // left the contents behind (#6944).
+        let contents: Vec<ShapeId> = clips
+            .iter()
+            .filter_map(|c| match self.doc().find_shape(*c).map(|s| &s.kind) {
+                Some(ShapeKind::ClipFrame { contents, .. }) => {
+                    Some(contents.iter().map(|s| s.id).collect::<Vec<_>>())
+                }
+                _ => None,
+            })
+            .flatten()
+            .collect();
         for clip in clips {
             if self.settings.extract_frees_frame {
                 self.extract_freeing_frame(clip);
             } else {
                 self.extract_keeping_frame(clip);
             }
+        }
+        let out: Vec<ShapeId> = contents
+            .into_iter()
+            .filter(|id| self.doc().find_shape(*id).is_some())
+            .collect();
+        if !out.is_empty() {
+            self.select(out);
         }
     }
 

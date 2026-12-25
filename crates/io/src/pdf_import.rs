@@ -3452,6 +3452,61 @@ impl<'a> Importer<'a> {
         Some(out)
     }
 
+    /// The samples of a JBIG2-compressed picture (JBIG2Decode, as
+    /// scanners write black and white pages), one bit a pixel, rows padded
+    /// to whole bytes, 0 black and 1 white as the filter gives them; the
+    /// shared symbols of `JBIG2Globals` are read first when the file has
+    /// them. Before, the filter was not read and every page of a scanned
+    /// file came in empty (#6955). Filters before it are undone first.
+    fn jbig2_samples(&self, stream: &Stream, filters: &[Vec<u8>], w: u32, h: u32) -> Option<Vec<u8>> {
+        let d = &stream.dict;
+        let data = if filters.len() > 1 {
+            let mut tmp = stream.clone();
+            tmp.dict.set(
+                "Filter",
+                Object::Array(
+                    filters[..filters.len() - 1]
+                        .iter()
+                        .map(|f| Object::Name(f.clone()))
+                        .collect(),
+                ),
+            );
+            tmp.dict.remove(b"DecodeParms");
+            tmp.decompressed_content().ok()?
+        } else {
+            stream.content.clone()
+        };
+        let parms = match self.get(d, b"DecodeParms") {
+            Some(Object::Dictionary(p)) => Some(p),
+            Some(Object::Array(a)) => a.last().and_then(|o| self.deref(o).as_dict().ok()),
+            _ => None,
+        };
+        let settings = hayro_jbig2::DecodeSettings::default();
+        let globals = parms
+            .and_then(|p| self.get(p, b"JBIG2Globals"))
+            .and_then(|o| o.as_stream().ok())
+            .and_then(|g| g.decompressed_content().ok().or_else(|| Some(g.content.clone())))
+            .and_then(|g| hayro_jbig2::Globals::new(&g, &settings).ok());
+        let page = hayro_jbig2::Page::new_embedded(&data, globals.as_ref(), &settings).ok()?;
+        let bitmap = page.decode().ok()?;
+        let gray = bitmap.data_u8().ok()?;
+        let (bw, bh) = (bitmap.width() as usize, bitmap.height() as usize);
+        let row = (w as usize).div_ceil(8);
+        let mut out: Vec<u8> = Vec::new();
+        out.try_reserve_exact(row.checked_mul(h as usize)?).ok()?;
+        // White where the page is smaller than the picture says.
+        out.resize(row * h as usize, 0xff);
+        for y in 0..bh.min(h as usize) {
+            let line = &mut out[y * row..(y + 1) * row];
+            for x in 0..bw.min(w as usize) {
+                if gray[y * bw + x] < 128 {
+                    line[x / 8] &= !(0x80 >> (x % 8));
+                }
+            }
+        }
+        Some(out)
+    }
+
     /// An image XObject's RGBA pixels and size, as [`Self::decode_image`]
     /// gives them before they are put into a PNG.
     fn decode_pixels(&mut self, stream: &Stream) -> Option<(Vec<u8>, u32, u32)> {
@@ -3641,6 +3696,14 @@ impl<'a> Importer<'a> {
                                 Some(d) => d,
                                 None => {
                                     self.warn("fax-compressed (CCITT) image not decoded; skipped");
+                                    return None;
+                                }
+                            }
+                        } else if last == b"JBIG2Decode" {
+                            match self.jbig2_samples(stream, &filters, w, h) {
+                                Some(d) => d,
+                                None => {
+                                    self.warn("JBIG2-compressed image not decoded; skipped");
                                     return None;
                                 }
                             }
@@ -9623,6 +9686,58 @@ mod tests {
         let px = read("/BlackIs1 true");
         assert_eq!(&px[..8], &[0, 0, 0, 0, 255, 255, 255, 255]);
         assert!(px[8..].iter().all(|v| *v == 255), "{px:?}");
+    }
+
+    /// A JBIG2-compressed black and white picture, as a scanner stores a
+    /// page (#6955: 92 pages of handwriting that all came in empty). The
+    /// picture: 8 x 2, the first row white then black, the second black,
+    /// as one page of a page information segment and a generic region
+    /// coded like a Group 4 fax.
+    #[test]
+    fn jbig2_compressed_pictures_are_read() {
+        let g4: &[u8] = &[0x36, 0xc9, 0xa8, 0xa0, 0x02, 0x00, 0x20];
+        let be = |v: u32| v.to_be_bytes();
+        let mut data = Vec::new();
+        // Page information: segment 0, type 48, page 1, 19 bytes.
+        data.extend_from_slice(&be(0));
+        data.extend_from_slice(&[48, 0, 1]);
+        data.extend_from_slice(&be(19));
+        for v in [8, 2, 0, 0] {
+            data.extend_from_slice(&be(v));
+        }
+        data.extend_from_slice(&[0, 0, 0]);
+        // Immediate lossless generic region, coded MMR: segment 1, type 38.
+        data.extend_from_slice(&be(1));
+        data.extend_from_slice(&[38, 0, 1]);
+        data.extend_from_slice(&be(18 + g4.len() as u32));
+        for v in [8, 2, 0, 0] {
+            data.extend_from_slice(&be(v));
+        }
+        data.extend_from_slice(&[0, 1]);
+        data.extend_from_slice(g4);
+        let mut image = format!(
+            "<< /Type /XObject /Subtype /Image /Width 8 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /JBIG2Decode /Length {} >>\nstream\n",
+            data.len()
+        )
+        .into_bytes();
+        image.extend_from_slice(&data);
+        image.extend_from_slice(b"\nendstream");
+        let bytes = pdf_bin(&[
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R /Resources << /XObject << /Im1 5 0 R >> >> >>".to_vec(),
+            stream("", "q 80 0 0 20 10 10 cm /Im1 Do Q").into_bytes(),
+            image,
+        ]);
+        let mut ids = IdSource::default();
+        let imp = parse(&bytes, &mut ids).expect("parse");
+        let ShapeKind::Bitmap { png, .. } = &imp.pages[0].shapes[0].kind else {
+            panic!("{:?} {:?}", imp.pages[0].shapes.first().map(|s| &s.kind), imp.warnings);
+        };
+        let pm = tiny_skia::Pixmap::decode_png(png).expect("png");
+        let px: Vec<u8> = pm.pixels().iter().map(|p| p.red()).collect();
+        assert_eq!(&px[..8], &[255, 255, 255, 255, 0, 0, 0, 0]);
+        assert!(px[8..].iter().all(|v| *v == 0), "{px:?}");
     }
 
     /// A one-page PDF drawing the CMYK JPEG `jpeg` (8 x 8 pixels) with
