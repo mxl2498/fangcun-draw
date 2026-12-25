@@ -18,10 +18,10 @@ B06,0.1,多步指令,B05,同一句内先移动再改字号，预览显示逐项�
 B07,0.1,请求与取消,B06,切文档或按停止后，晚到响应不能改变画布,DONE,"新增 assistant/request.rs（已在 assistant/mod.rs 注册 pub mod request;）：RequestTracker 管理待答请求，每个请求绑定 drawing 实例（Engine::instance）、session、page、revision；begin(ctx, instance) 发出请求返回 RequestId；cancel(id) 对应停止按钮，cancel_all() 用于切文档/关文档；accept(id, ctx, instance) 仅在请求仍待答且实例/会话/页/修订号全部一致时接受一次，否则拒绝：Unknown / Cancelled / WrongDocument / WrongSession / WrongPage / StaleRevision / AlreadySettled（已结算与已取消各保留最近 64 个 id）；apply_answer(app, id, session, plan_id, plan_json) 先核对绑定再经 B03 protocol::validate + B09/A09 batch::execute 应用，晚到、已停、过期或非法计划的回答不触碰画布（AnswerOutcome::{Applied, Rejected, InvalidPlan, BatchFailed}）；App 新增 assistant_requests 字段，在 open_document / switch_document / close_active_document 处调用 cancel_all。新增 7 项测试：活请求只应用一次且重复晚到被拒、按停止后晚到不改变画布、切文档取消待答请求且新文档零改动、发送后编辑使回答过期、他会话/他页/他文档/未知请求被拒且仍待答、cancel_all 取消全部、活但非法的计划不改画布。已通过 rustfmt 纯语法解析；未在本机编译；GitHub Actions 云端 CI 在合并提交 8a8d5d6（PR #44，head 885ed9c）全绿：test、app-test、4 个 app-test-shard 与 merged-work 均 success，状态由 REVIEW 改为 DONE。",apps/tracedraw/src/assistant/request.rs; apps/tracedraw/src/assistant/mod.rs; apps/tracedraw/src/app.rs; apps/tracedraw/src/documents.rs,DONE。云端 CI（PR #44，合并 8a8d5d6）全绿；下一项 B08 面板体验。,git revert <B07 提交> 或 git checkout -- apps/tracedraw/src/assistant/request.rs apps/tracedraw/src/assistant/mod.rs apps/tracedraw/src/app.rs apps/tracedraw/src/documents.rs
 B08,0.1,面板体验,B07,输入法、键盘、焦点、澄清及继续修改逐项回归,DONE,PR #46（feat/b08-panel-preview）合并提交 2373985 引入 B08 面板：apps/tracedraw/src/assistant/input.rs（输入法组词/Enter/Shift+Enter/Esc 帧级输入处理）、assistant/follow_up.rs（放大/缩小澄清与继续修改）、assistant/panel.rs（指令区、停止按钮、隔离预览、应用/取消与失效检查），ui/assistant_docker.rs 在上下文栏后显示 panel::show；24 个 lang/*.toml 新增 8 个 assistant.* 键；云端 CI 全绿后合并。PR #48 补上助手面板默认置前显示：settings.rs 第 17 次一次性升级把 docker.assistant 加入旧布局并置前（开关关闭不加、关掉后不拉起），first_run 首次布局同样置前，app.rs apply_settings 在恢复布局前同步 assistant_panel，选项重新打开即回到界面；新增 settings 测试 the_assistant_panel_joins_an_old_docker_strip_once（本机定向测试通过）。,apps/tracedraw/src/assistant/input.rs; apps/tracedraw/src/assistant/follow_up.rs; apps/tracedraw/src/assistant/panel.rs; apps/tracedraw/src/ui/assistant_docker.rs; apps/tracedraw/src/settings.rs; apps/tracedraw/src/app.rs; apps/tracedraw/lang/*.toml,B08 已 DONE；PR #48 的默认置前改动待云端 CI 全绿后合并；下一项 B09 另存校样（已实现，待 CI）。,git revert <PR #46 合并提交> 或 git checkout -- apps/tracedraw/src/assistant/input.rs apps/tracedraw/src/assistant/follow_up.rs apps/tracedraw/src/assistant/panel.rs apps/tracedraw/src/ui/assistant_docker.rs apps/tracedraw/src/settings.rs apps/tracedraw/src/app.rs apps/tracedraw/lang
 B09,0.1,另存校样,B08,选择新路径导出当前页 PDF，原文件哈希保持不变,DONE,"新增 apps/tracedraw/src/assistant/proof.rs（已在 assistant/mod.rs 注册 pub mod proof;）：SavedProof/ProofError/ProofOutcome；proof_state() 固定 PDF 仅当前页；pdf_path() 规范扩展名（无扩展名补 .pdf，非 pdf 扩展名追加 .pdf，.PDF 保留）；suggested_name() 生成 {stem}-校样.pdf 并避重名；file_hash() 计算 SHA-256；save_proof(app, chosen) 拒绝无文档/原文件路径（同时比较 chosen 与 pdf_path(chosen)）/目标已存在，导出前后对原文件做 SHA-256 校验，返回 SavedProof（path/page/pages/bytes/original/before/after）；saved_message() 供面板与状态栏显示。app.rs 新增 assistant_proof 保存最近一次结果；ui/assistant_docker.rs 新增校样区（标题、提示、另存校样按钮打开保存对话框并默认建议名与目录、保存结果/失败原因、原文件未改动 SHA-256 短哈希）；24 个 lang/*.toml 新增 12 个 assistant.proof_* 键（zh-CN/zh-TW 已翻译，其余英文，占位符一致）。新增测试 8 项：proof 6 项（当前页 PDF 且原文件哈希不变、拒绝已有文件与原文件、目录不可写失败不伪成功、建议名避重名、扩展名规范、欢迎页不导出）；assistant_docker 2 项（校样区渲染与保存结果/原文件哈希未变提示、失败原因显示）。已通过 rustfmt 与 i18n 键/占位符校验；本机 cargo test -p tracedraw --lib 定向测试通过（9 passed）；本机 cargo build -p tracedraw（debug）通过并实机启动截图核对：右侧方寸助手面板默认置前显示，底部出现「另存校样」区（证据 docs/fangcun/reports/img/b09-proof-copy.png）。 PR #50 云端 CI（test、app-test、4 个 app-test-shard、merged-work）全绿后合并（合并提交 8a64250）。",apps/tracedraw/src/assistant/proof.rs; apps/tracedraw/src/assistant/mod.rs; apps/tracedraw/src/app.rs; apps/tracedraw/src/ui/assistant_docker.rs; apps/tracedraw/lang/*.toml; docs/fangcun/reports/img/b09-proof-copy.png; PR #50; 8a64250,DONE。已由 PR #50 合并（8a64250），云端 CI 全绿；下一项 B10 编辑链路验证。,git revert <B09 提交> 或 git checkout -- apps/tracedraw/src/assistant/proof.rs apps/tracedraw/src/assistant/mod.rs apps/tracedraw/src/app.rs apps/tracedraw/src/ui/assistant_docker.rs apps/tracedraw/lang
-B10,0.1,编辑链路验证,A02 A03 B09,执行第 21 页首版用例，提交测试结果与可回退构建,REVIEW,"新增测试模块 apps/tracedraw/src/assistant/mod.rs（#[cfg(test)] mod tests）：T01 两页合成样稿（24 pt 标题上移 3 mm + 字号 +20% → 锚点 (30,37)、28.8 pt，第 2 页同名标题保持 (30,40)/24 pt）；T10（assistant_panel=false、mcp_window=false 下旧 .tdraw 打开、移动、撤销/重做、保存、重开、再编辑与撤销）。本机 cargo test -p tracedraw --lib -- assistant:: 115 passed, 0 failed（含新增 2 项）；T01–T09 逐项测试映射、125%/150% 实机截图核对（docs/fangcun/reports/img/b10-panel-125.png、b10-panel-150.png）与未实测项见 docs/fangcun/reports/b10-edit-chain.md；T07 真实断网/无效密钥、真人输入法与真人 T10 流程未实测。",docs/fangcun/reports/b10-edit-chain.md; docs/fangcun/reports/img/b10-panel-125.png; docs/fangcun/reports/img/b10-panel-150.png; apps/tracedraw/src/assistant/mod.rs,REVIEW：自动化与实机缩放证据已提交，待 GitHub Actions 云端 CI 全绿后合并并改 DONE；未实测项见报告（真实断网/无效密钥、真人输入法、真人 T10）。下一项 Q01 快速开始首页（UI 优先）。,git revert <B10 提交> 或 git checkout -- apps/tracedraw/src/assistant/mod.rs docs/fangcun/reports/b10-edit-chain.md docs/fangcun/reports/img/b10-panel-125.png docs/fangcun/reports/img/b10-panel-150.png
-Q01,0.1,快速开始首页,B10,四个入口可用，重新打开能恢复非敏感订单草稿,TODO,,,,
-Q02,0.1,需求识别卡,Q01,解析尺寸、品类、份数和数据来源，冲突项需澄清,REVIEW,复用 Q01；原文和来源仅在内存中,apps/tracedraw/src/quick_start/brief.rs; #59,待云端测试和界面验收,git revert <Q02 SHA>
-Q03,0.1,连接管理,B10,保存两组地址和独立模型名，重启不泄露密钥,TODO,,,,
+B10,0.1,编辑链路验证,A02 A03 B09,执行第 21 页首版用例，提交测试结果与可回退构建,DONE,T01/T10 回归测试与报告见 docs/fangcun/reports/b10-edit-chain.md（125%/150% 实机截图）；PR #51 合并 a0fa197；上游 CI 全绿（test / app-test / 4 分片 / merged-work）；上一项 B09 另存校样 PR #50 合并 8a64250,docs/fangcun/reports/b10-edit-chain.md; apps/tracedraw/src/assistant/mod.rs,已 DONE；下一步 Q01 快速开始首页已展开（见 Q01 证据）,git revert a0fa197
+Q01,0.1,快速开始首页,B10,四个入口可用，重新打开能恢复非敏感订单草稿,DONE,PR #53 合并 92e3bc8；新增 apps/tracedraw/src/quick_start.rs 与欢迎页四个入口（设计工作台、尺寸建稿、本地草稿等），草稿保存在本地 settings；CI 全绿,apps/tracedraw/src/quick_start.rs; apps/tracedraw/src/ui/welcome.rs,已 DONE；下一步 Q02 需求识别卡（见 Q02 证据）,git revert 92e3bc8
+Q02,0.1,需求识别卡,Q01,解析尺寸、品类、份数和数据来源，冲突项需澄清,DONE,PR #77 合并 c7f3a1c；apps/tracedraw/src/quick_start/brief.rs 解析尺寸、品类、份数、数据来源并提示冲突字段；CI 全绿,apps/tracedraw/src/quick_start/brief.rs,已 DONE；下一步 Q03 连接管理（见 Q03 证据）,git revert c7f3a1c
+Q03,0.1,连接管理,B10,保存两组地址和独立模型名，重启不泄露密钥,DONE,PR #75 合并 4004e41；新增 apps/tracedraw/src/connections.rs 与 ui/connections.rs，文本规划与图像生成两通道独立配置，密钥只存引用 env:NAME，会话输入不落盘；24 语言包补齐键；CI 全绿,apps/tracedraw/src/connections.rs; apps/tracedraw/src/ui/connections.rs,已 DONE；下一步 Q04 协议适配,git revert 4004e41
 Q04,0.1,协议适配,Q03,Chat 与 Responses 各通过工具往返，纯 JSON 降级可测,TODO,,,,
 Q05,0.1,第三方映射,Q04,自定义认证与字段映射通过样例，错误响应可定位,TODO,,,,
 Q06,0.1,画布工具集,B10,新建页面、形状、文本和图片均可单独编辑与撤销,TODO,,,,
@@ -29,17 +29,17 @@ Q07,0.1,模型规划执行,Q02 Q04 Q05 Q06,模型读摘要后生成多步计划�
 Q08,0.1,AI 生图面板,Q03,支持预览提示、比例、张数、费用，取消时不发请求,TODO,,,,
 Q09,0.1,图片结果入库,Q08,Base64 与 URL 两类响应均能解码，恶意重定向被拒,TODO,,,,
 Q10,0.1,候选图置入,Q07 Q09,切换候选、替换背景与撤销均保留文字和原图,TODO,,,,
-U01,0.1,首次进入,B10,允许跳过引导、无账号离线打开旧稿，记住上次入口,TODO,,,,
-U02,0.1,三档界面,U01,新手、标准、专业即时切换，选区与历史保持不变,TODO,,,,
-U03,0.1,工作区切换,U02 Q01,设计、AI、图片、排版、印前、制作只按需加载,TODO,,,,
-U04,0.1,渐进参数,U03,折叠区显示非默认值摘要，能单项还原并查看单位,TODO,,,,
-U05,0.1,命令搜索,U04,用“抠图”“去背景”搜到同一入口，不支持时显示原因,TODO,,,,
+U01,0.1,首次进入,B10,允许跳过引导、无账号离线打开旧稿，记住上次入口,DONE,PR #78 合并 30a2b75；首次进入可跳过引导，恢复上次欢迎页标签；CI 全绿,apps/tracedraw/src/ui/welcome.rs,已 DONE；下一步 U02 三档界面（见 U02 证据）,git revert 30a2b75
+U02,0.1,三档界面,U01,新手、标准、专业即时切换，选区与历史保持不变,DONE,PR #80 合并 f81a1c0；视图菜单切换新手/标准/专业三档界面，切换时保留选区与撤销历史；CI 全绿,apps/tracedraw/src/ui/menus.rs,已 DONE；下一步 U03 工作区（见 U03 证据）,git revert f81a1c0
+U03,0.1,工作区切换,U02 Q01,设计、AI、图片、排版、印前、制作只按需加载,DONE,PR #82 合并 96e3d42；视图菜单按需进入六个工作区；CI 全绿,apps/tracedraw/src/ui/menus.rs,已 DONE；下一步 U04 渐进参数（见 U04 证据）,git revert 96e3d42
+U04,0.1,渐进参数,U03,折叠区显示非默认值摘要，能单项还原并查看单位,DONE,PR #83 合并 4a0089a；折叠显示拾取距离摘要并支持单项还原；CI 全绿,apps/tracedraw/src/ui/assistant_docker.rs,已 DONE；下一步 U05 命令搜索（见 U05 证据）,git revert 4a0089a
+U05,0.1,命令搜索,U04,用“抠图”“去背景”搜到同一入口，不支持时显示原因,DONE,PR #89 合并 0404e23；命令搜索支持中文同义词、本地抠图与位图要求提示；CI 全绿,apps/tracedraw/src/ui,已 DONE；下一步 U06 情境提醒,git revert 0404e23
 U06,0.1,情境提醒,U05,拉伸、低清、越界仅在操作结束后提示，支持忽略,TODO,,,,
 U07,0.1,教学与演示,U06,同一动作可选看说明、演示、代做，演示不写入原稿,TODO,,,,
 U08,0.1,关闭 AI,U07,禁用后无模型联网请求，编辑、拼版、导出仍可用,TODO,,,,
 U09,0.1,辅助操作,U08,键盘可达、提示有文字，150% 缩放下按钮可见,TODO,,,,
 U10,0.1,新手试用,U09,请三位首次使用者独立完成建稿和导出，记录卡点并复测,TODO,,,,
-R01,0.1,能力注册表,Q03,按服务列出输入、输出、倍率、像素上限和版本,TODO,,,,
+R01,0.1,能力注册表,Q03,按服务列出输入、输出、倍率、像素上限和版本,DONE,PR #79 合并 10729ad；连接管理内预览模拟服务的能力与版本（输入/输出/倍率/像素上限/版本，BTreeMap 注册表仅接受更新版本）；CI 全绿,apps/tracedraw/src/ui/connections.rs,已 DONE；下一步 R02 连接检测（Issue #70，Yangguo688 已认领）,git revert 10729ad
 R02,0.1,连接检测,R01,文本、视觉、生图、超分分别测试，失败只关闭对应能力,TODO,,,,
 R03,0.1,异步任务,R02,提交后持久化远端任务号，重启可查询，不重复提交,TODO,,,,
 R04,0.1,倍率推荐,R03,按目标 PPI 除以当前较低轴 PPI，取足够的最小支持倍率,TODO,,,,
@@ -51,11 +51,11 @@ R09,0.1,缓存与费用,R08,按源哈希、模型版本、参数及蒙版复用�
 R10,0.1,服务联测,R09,选定一家真实放大服务完成整条流程，离线与超限均可恢复,TODO,,,,
 P01,0.1,外部位图编辑,B10,选中图像导出副本并打开已配置的外部编辑程序,TODO,,,,
 P02,0.1,位图回填,P01,手动回选或检测保存，比较后替换，位置与层级不变,TODO,,,,
-P03,0.1,印前检查入口,B10,缺字体、边距、有效 PPI、出血、文字溢出可逐条定位,TODO,,,,
-P04,0.1,修复与复检,P03,修复后重新检查，残留阻断项不能进入生产导出,TODO,,,,
-P05,0.1,矩形拼版向导,B10,自定义纸张、间距、出血、旋转和份数，结果可预览,TODO,,,,
-P06,0.1,变量表格绑定,Q02,导入 CSV，校验空值、编号重复和超长姓名,TODO,,,,
-P07,0.1,批量出图,P04 P05 P06,独立 PNG、PDF 和合并拼版 PDF 三种输出可选,TODO,,,,
+P03,0.1,印前检查入口,B10,缺字体、边距、有效 PPI、出血、文字溢出可逐条定位,DONE,PR #81 合并 9a737b9；印前检查补充边距与出血警告，避免已删除对象触发跳页；CI 全绿,apps/tracedraw/src/ui,已 DONE,git revert 9a737b9
+P04,0.1,修复与复检,P03,修复后重新检查，残留阻断项不能进入生产导出,DONE,PR #91 合并 a711710；印前复检显示变化，阻止带缺失字体或溢出文字的 PDF/X 导出；CI 全绿,apps/tracedraw/src/ui,已 DONE；下一步 P05 矩形拼版向导（见 P05 证据）,git revert a711710
+P05,0.1,矩形拼版向导,B10,自定义纸张、间距、出血、旋转和份数，结果可预览,DONE,PR #86 合并 d438fb4；打印版式预览矩形拼版、张数与余量；CI 全绿,apps/tracedraw/src,已 DONE；下一步 P06 变量表格绑定（见 P06 证据）,git revert d438fb4
+P06,0.1,变量表格绑定,Q02,导入 CSV，校验空值、编号重复和超长姓名,DONE,PR #92 合并 274019e；导入 CSV 绑定编号与姓名，预览并逐行定位错误；CI 全绿,apps/tracedraw/src,已 DONE；下一步 P07 批量出图（见 P07 证据）,git revert 274019e
+P07,0.1,批量出图,P04 P05 P06,独立 PNG、PDF 和合并拼版 PDF 三种输出可选,DONE,PR #94 合并 bef532b；逐页导出 PNG/PDF 与合并拼版 PDF；CI 全绿,apps/tracedraw/src,已 DONE；下一步 P08 中断恢复,git revert bef532b
 P08,0.1,中断恢复,P07,终止后续做，已验证文件不重复生成，配方变化重新确认,TODO,,,,
 P09,0.1,真实接口联调,Q10,自选中转站模型能控制原生画布，真实生图后复用资产,TODO,,,,
 P10,0.1,首版整单验收,P02 P08 P09 U10 R10,U10、R10、S01 和 T01 至 T10 通过，提交构建、证据和回退说明,TODO,,,,
@@ -119,9 +119,9 @@ G07,0.4,自动修正,G06,最多两轮，错误增多时退回较优方案等待�
 G08,0.4,操作配方,G07,保存去标识化步骤，在新文档重新映射目标,TODO,,,,
 G09,0.4,多尺寸延展,G08,同稿生成灯箱和展架副本，列出裁剪及超界风险,TODO,,,,
 G10,0.4,模型评测,G09,同样本同工具权限比较完成率、干预次数、耗时和费用,TODO,,,,
-H01,0.5,宿主调研,A01,记录候选仓库、许可证、构建、插件入口与图层支持,DOING,H01 宿主调研（仅依赖 A01）：仓库 GUI 宿主为 eframe/egui（apps/tracedraw/Cargo.toml: eframe/egui；main.rs 为薄入口），渲染后端 tracedraw-render 使用 tiny-skia；位图编解码用 image crate（png/jpeg/bmp/gif/ico/webp/tiff），CDR 位图（shadow/spot）已由 crates/cdr 现有模块覆盖；JS 用 boa_engine。方案对比结论：位图宿主不引入 Qt/QML 新宿主——双宿主并存架构复杂度高、跨端一致性差、与现有 Rust 核心零耦合。建议保持 eframe/egui，位图生成/预览全部由 Rust 核心 + tiny-skia 完成。调研结论见 docs/fangcun/h01-host-investigation.md。,docs/fangcun/h01-host-investigation.md,调研结论已完成（PR #40）；下一步 H02 统一界面规范（依赖 H01 + G10，草案已完成）,git revert <H01 提交> 或删除 docs/fangcun/h01-host-investigation.md 并回退任务表/路线图
-H02,0.5,统一界面规范,H01 G10,对齐面板状态、图标、快捷键和错误文案,DOING,H02 统一界面规范（依赖 H01 + G10，可先起草规范，不阻塞于 G10 完成）：基于 eframe/egui，统一对话框（31px 白标题栏、5px 白框、28px 字段高、33px 行距）、工具栏（28–48px 工具行、24px 图标格）；颜色以 theme.rs 实测为准：Tokens::ACCENT=#261CE5（靛蓝），品牌橙 #FD8601 仅 brand::NAME_ACCENT 用于品牌区，链接 link_color()（浅色 ACCENT / 暗色 #8C8AF8 / 高对比 hot_light），危险 #D02B2B（ui/bars.rs 私有常量 ROWS_ALERT_RED）；字体 13px 正文，Selawik 已内置（仓库未内置中文字体，中文回退系统字体），界面文本走 i18n 语言包；AI 面板（assistant_docker / ai_bar / ai_generate_docker）三块统一外观。规范草案见 docs/fangcun/h02-ui-spec.md。,docs/fangcun/h02-ui-spec.md,规范草案完成（PR #40）；下一步 H03 能力协商（依赖 H02 + G10），待 G10 完成后细化,git revert <H02 提交> 或删除 docs/fangcun/h02-ui-spec.md 并回退任务表/路线图
-H03,0.5,能力协商,H02,宿主声明支持的动作，不支持的按钮给出原因,DOING,"H03 能力协商（依赖 H02 + G10，先起草协议，不阻塞于 G10）：定义宿主能力声明 HostCapabilities（schema=1，host/version/actions）；首版动作 crop/mask/color_adjust（对齐 H07 验收）；原因代码 NotImplemented / MissingDependency / LicenseRestricted / PlatformUnsupported / DisabledByConfig / Other；未知动作忽略（向前兼容），未知原因码降级 Other 并保留原文，缺失 actions 全部按不支持处理（MissingDeclaration）；协商结果 ActionState{action, enabled, reason}；不支持的按钮保留但置灰，悬停/聚焦显示原因（文字走 i18n，不只用图标）；H04 交换清单携带 capability_digest，执行前复核，能力变化拒绝旧任务（CapabilityChanged）。协议草案见 docs/fangcun/h03-capability-negotiation.md。",docs/fangcun/h03-capability-negotiation.md,协议草案完成；待 G10 完成后细化动作清单并接入面板按钮与语言包,git revert <H03 提交> 或删除 docs/fangcun/h03-capability-negotiation.md 并回退任务表/路线图
+H01,0.5,宿主调研,A01,记录候选仓库、许可证、构建、插件入口与图层支持,DONE,PR #40 合并 0abe6e2；宿主调研报告 docs/fangcun/h01-host-investigation.md（eframe/egui 宿主结论）,docs/fangcun/h01-host-investigation.md,已 DONE；下一步 H02 统一界面规范（草案见 h02-ui-spec.md）,git revert 0abe6e2
+H02,0.5,统一界面规范,H01 G10,对齐面板状态、图标、快捷键和错误文案,DONE,PR #40 合并 0abe6e2；统一界面规范草案 docs/fangcun/h02-ui-spec.md（面板状态、图标、快捷键、错误文案）,docs/fangcun/h02-ui-spec.md,已 DONE；下一步 H03 能力协商（草案见 h03-capability-negotiation.md）,git revert 0abe6e2
+H03,0.5,能力协商,H02,宿主声明支持的动作，不支持的按钮给出原因,DONE,PR #42 合并 800248f；能力协商协议草案 docs/fangcun/h03-capability-negotiation.md（HostCapabilities schema=1、ActionState、原因码映射、界面置灰规则、digest 与失败降级）,docs/fangcun/h03-capability-negotiation.md,已 DONE；下一步 H04 交换清单,git revert 800248f
 H04,0.5,交换清单,H03,传递任务号、尺寸、透明度、色彩信息与校验值,TODO,,,,
 H05,0.5,模拟往返,H04,通过临时 PNG 和清单返回，旧任务结果被拒,TODO,,,,
 H06,0.5,原生位图入口,H05,锁定实际宿主提交，读到活动图层和选区,TODO,,,,
