@@ -1064,6 +1064,7 @@ fn menu_pic(key: &str) -> Option<crate::ui::propbar::Pic> {
         "menu.bitmaps.edit_bitmap" | "menu.bitmaps.edit_bitmap_with" | "menu.tools.image_editor" => {
             Pic::EditBitmap
         }
+        "menu.bitmaps.edit_copy" => Pic::EditBitmap,
         "menu.bitmaps.crop_bitmap" => Pic::CropBitmap,
         "menu.bitmaps.crop_to_frame" => Pic::CropBitmap,
         "menu.bitmaps.resample" => Pic::Resample,
@@ -1853,7 +1854,7 @@ pub(crate) mod replay {
 
     /// Items that would block on a native file chooser, start another
     /// program (an editor or the web browser) or close the window.
-    const SKIP: [&str; 26] = [
+    const SKIP: [&str; 27] = [
         "menu.tools.plugin_install",
         "menu.object.insert_object_add",
         "menu.object.insert_object_file",
@@ -1875,6 +1876,7 @@ pub(crate) mod replay {
         "menu.file.exit",
         "menu.bitmaps.edit_bitmap",
         "menu.bitmaps.edit_bitmap_with",
+        "menu.bitmaps.edit_copy",
         "menu.tools.scripts_run",
         "menu.window.palette_open",
         "menu.window.palette_import_library",
@@ -5864,6 +5866,10 @@ fn bitmaps_menu(app: &mut App, ui: &mut Ui) {
         )
     {
         app.edit_bitmap_with();
+    }
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    if item(ui, "menu.bitmaps.edit_copy", "", crate::bitmap_copy::available(app)) {
+        crate::bitmap_copy::start(app);
     }
     // The picture's pixels edited in place, in the drawing window.
     if item(

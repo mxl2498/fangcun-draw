@@ -12434,6 +12434,7 @@ effects.edit_desc = "Malfermi la panelon, kiu agordas ĉi tiun efekton." # mt
 layer_fx.combine_front_cut_desc = "La supra objekto kun la aliaj eltranĉitaj el ĝi." # mt
 docker.shaping_live = "Teni viva" # mt
 docker.shaping_live_desc = "Kunfandi, Komunaĵo kaj la du Minus-operacioj faras vivan kombinon: la objektoj restas kiel ili estas en grupo, ankoraŭ moveblaj kaj redakteblaj, kaj la grupo montras la rezulton. Forigi la efekton de la grupo redonas la objektojn." # mt
+menu.bitmaps.edit_copy = "Redakti kopion de bildo..."
 menu.bitmaps.edit_bitmap_with = "Redakti rastruman bildon per..." # mt
 fx_panel.title = "Agordoj de la efekto" # mt
 fx_panel.effect = "Efekto" # mt

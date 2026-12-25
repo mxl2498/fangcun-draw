@@ -12437,6 +12437,7 @@ effects.edit_desc = "Ouvrir le panneau qui règle cet effet." # mt
 layer_fx.combine_front_cut_desc = "L'objet du dessus, les autres découpés dedans." # mt
 docker.shaping_live = "Garder en direct" # mt
 docker.shaping_live_desc = "Souder, Intersection et les deux opérations Moins créent une combinaison en direct : les objets restent tels quels dans un groupe, toujours déplaçables et modifiables, et le groupe montre le résultat. Retirer l'effet du groupe rend les objets." # mt
+menu.bitmaps.edit_copy = "Modifier une copie de l’image..."
 menu.bitmaps.edit_bitmap_with = "Modifier l'image avec..." # mt
 fx_panel.title = "Réglages de l'effet" # mt
 fx_panel.effect = "Effet" # mt

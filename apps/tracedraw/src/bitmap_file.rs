@@ -2022,6 +2022,25 @@ mod tests {
         .expect("bitmap")
     }
 
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    #[test]
+    fn manual_copy_needs_one_bitmap_and_failed_launch_never_links_it() {
+        let mut app = App::headless();
+        assert!(!crate::bitmap_copy::available(&app));
+        let id = rgb_picture(&mut app);
+        let other = rgb_picture(&mut app);
+        app.select(vec![id, other]);
+        assert!(!crate::bitmap_copy::available(&app));
+        app.select(vec![id]);
+        assert!(crate::bitmap_copy::available(&app));
+        app.settings.bitmap_editor = "/no such editor/p01 missing".into();
+        let revision = app.engine.revision();
+        crate::bitmap_copy::start(&mut app);
+        assert_eq!(revision, app.engine.revision());
+        assert!(app.bitmap_link(id).is_none());
+        assert!(app.status.contains("p01 missing"));
+    }
+
     /// Edit Bitmap With (#4273): the program picked becomes the image
     /// editor Edit Bitmap uses, and the picture is written out and
     /// linked, so the editor's save comes back by itself.

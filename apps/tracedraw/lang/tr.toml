@@ -12437,6 +12437,7 @@ effects.edit_desc = "Bu efekti ayarlayan paneli açın." # mt
 layer_fx.combine_front_cut_desc = "Diğerleri içinden kesilmiş en üstteki nesne." # mt
 docker.shaping_live = "Canlı tut" # mt
 docker.shaping_live_desc = "Kaynak, Kesişim ve iki Eksi işlemi canlı bir birleşim oluşturur: nesneler bir grubun içinde olduğu gibi kalır, hâlâ taşınabilir ve düzenlenebilir, grup ise sonucu gösterir. Efekti gruptan kaldırmak nesneleri geri verir." # mt
+menu.bitmaps.edit_copy = "Görsel kopyasını düzenle..."
 menu.bitmaps.edit_bitmap_with = "Bitmap'i Şununla Düzenle..." # mt
 fx_panel.title = "Efekt ayarları" # mt
 fx_panel.effect = "Efekt" # mt
