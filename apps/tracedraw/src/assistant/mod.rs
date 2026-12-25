@@ -39,6 +39,7 @@ pub mod outbound;
 pub mod panel;
 pub mod panel_input;
 pub mod preview;
+pub mod reminder;
 pub mod proof;
 pub mod protocol;
 pub mod provider;
