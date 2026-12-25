@@ -78,6 +78,8 @@ mod documents;
 mod drag_chatter;
 mod drawing_scale;
 mod drop_files;
+#[cfg(test)]
+mod q06_canvas_tools_tests;
 mod draw_inside;
 mod line_profile;
 mod magnific;
