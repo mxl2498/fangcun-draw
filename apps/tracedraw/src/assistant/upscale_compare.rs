@@ -1,5 +1,8 @@
 use super::nondestruct_edit::Bitmap;
 
+#[path = "upscale_compare_panel.rs"]
+pub mod panel;
+
 #[derive(Clone, Copy)]
 pub enum Detail {
     Text,

@@ -62,6 +62,7 @@ pub mod panel;
 pub mod panel_input;
 pub mod planner;
 pub mod preview;
+pub mod upscale_compare;
 pub mod reminder;
 pub mod proof;
 pub mod protocol;
@@ -72,7 +73,6 @@ pub mod snapshot;
 pub mod style;
 pub mod teaching;
 pub mod tool_registry;
-pub mod upscale_compare;
 pub mod upscale_job;
 
 #[cfg(test)]
