@@ -1100,6 +1100,9 @@ pub fn publish(app: &App, st: &PublishState, path: &Path) -> Result<String, Stri
     if doc.pages.is_empty() {
         return Err(tr("publish.need_pages"));
     }
+    if st.prefs.standard() != PdfStandard::None {
+        crate::preflight::ensure_production_ready(&doc, &crate::preflight::missing_for(app, &doc))?;
+    }
     let tz = crate::time_tracker::local_zone();
     let when = crate::time_tracker::date_time(crate::time_tracker::unix_now(), &tz);
     let mut opts = st.options_for(
@@ -1920,6 +1923,67 @@ mod tests {
         doc.pages.push(second);
         app.open_document(doc, None);
         app
+    }
+
+    #[test]
+    fn production_rechecks_both_pdf_paths_but_allows_saving_and_proofs() {
+        let mut app = App::headless();
+        let families = ["P04 Missing One", "P04 Missing Two"];
+        for (i, family) in families.iter().enumerate() {
+            app.new_shape(tracedraw_core::document::ShapeKind::Text {
+                spans: vec![tracedraw_core::TextSpan::new("Proof", *family, 18.0)],
+                origin: tracedraw_core::geometry::Point::new(10.0, 20.0 + 15.0 * i as f64),
+                frame: None,
+                align: tracedraw_core::TextAlign::Left,
+                para: Default::default(),
+                on_path: None,
+            })
+            .expect("sample text");
+        }
+        let dir = std::env::temp_dir().join(format!("tracedraw-p04-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("press.pdf");
+        let proof = dir.join("proof.pdf");
+        let drawing = dir.join("original.tdraw");
+        std::fs::write(&path, b"previous output").unwrap();
+        let mut publish_state = PublishState::new(&app);
+        let mut export_state = ExportState {
+            format: 1,
+            ..Default::default()
+        };
+        // Simulate the two families becoming available one at a time.
+        // Both entry points must recheck, without opening the issue list.
+        for remaining in [2, 1, 0] {
+            if remaining < 2 {
+                app.font_families.push(families[remaining].to_string());
+            }
+            publish_state.prefs.standard = 3;
+            export_state.pdf_standard = 1;
+            if remaining == 0 {
+                publish(&app, &publish_state, &path).expect("publish PDF/X-4");
+                assert!(std::fs::read(&path).unwrap().starts_with(b"%PDF"));
+                std::fs::remove_file(&path).unwrap();
+                crate::export::export(&mut app, &path, &export_state).expect("export PDF/X-1a");
+                assert!(std::fs::read(&path).unwrap().starts_with(b"%PDF"));
+                break;
+            }
+            assert!(publish(&app, &publish_state, &path).is_err());
+            assert_eq!(std::fs::read(&path).unwrap(), b"previous output");
+            assert!(crate::export::export(&mut app, &path, &export_state).is_err());
+            assert_eq!(std::fs::read(&path).unwrap(), b"previous output");
+            if remaining == 2 {
+                publish_state.prefs.standard = 0;
+                export_state.pdf_standard = 0;
+                publish(&app, &publish_state, &proof).expect("publish proof");
+                assert!(std::fs::read(&proof).unwrap().starts_with(b"%PDF"));
+                std::fs::remove_file(&proof).unwrap();
+                crate::export::export(&mut app, &proof, &export_state).expect("export proof");
+                assert!(std::fs::read(&proof).unwrap().starts_with(b"%PDF"));
+                app.save_to(drawing.clone());
+                assert!(std::fs::metadata(&drawing).unwrap().len() > 0);
+            }
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// All printers' marks ticks every mark and unticks them all; bleed

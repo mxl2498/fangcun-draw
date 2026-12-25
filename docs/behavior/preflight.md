@@ -12,6 +12,22 @@ printed or sent to a print shop (`preflight.rs`, dialog in
   "No issues found"; Show Issues... closes it and opens the list. The
   checks run once when the Print dialog opens.
 
+## Recheck before production (P04)
+
+Missing fonts and overflowing text are mandatory checks. Check Again
+reports resolved and new issues for the same drawing and check settings.
+Correct the objects in the editor or install the fonts, then recheck.
+Only PDF/X production output is gated. Both Publish to PDF and the export
+worker recheck the output pages before writing, even with no dialog open.
+
+1. Make two text objects with different unavailable fonts. Keep an existing
+   output file. PDF/X must leave its bytes intact. Save the drawing and a
+   regular proof PDF to separate paths.
+2. Restore one font. Recheck: one resolved, one blocker left. Both PDF/X
+   paths still refuse to write.
+3. Restore the other font. Recheck and export again. A small-text warning
+   alone should not prevent PDF/X output.
+
 ## Checks
 
 | Check | Kind | What it finds |

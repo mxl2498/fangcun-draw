@@ -319,6 +319,9 @@ pub fn export(app: &mut App, path: &Path, st: &ExportState) -> Result<String, St
 /// and everything of the program they need, so that the files can be
 /// made and written on a worker thread ([`ExportWork::run`]).
 pub struct ExportWork {
+    /// PDF/X rechecks the exact output pages before writing any file.
+    /// Other exports, including proof PDFs, do not need a font snapshot.
+    production_fonts: Option<Vec<String>>,
     doc: Document,
     ext: &'static str,
     st: ExportState,
@@ -403,6 +406,8 @@ pub(crate) fn prepare_export_document(
     };
     ExportWork {
         profile,
+        production_fonts: (standard != tracedraw_io::pdf::PdfStandard::None)
+            .then(|| crate::preflight::missing_for(app, &doc)),
         condition: output_condition(app, &st.output_condition),
         doc,
         ext,
@@ -443,6 +448,9 @@ impl ExportWork {
     /// Make the files and write them, counting each one done in `done`;
     /// the status line's words.
     pub fn run(mut self, done: &std::sync::atomic::AtomicUsize) -> Result<String, String> {
+        if let Some(missing) = &self.production_fonts {
+            crate::preflight::ensure_production_ready(&self.doc, missing)?;
+        }
         if self.named_pages {
             return self.run_object_files(done);
         }

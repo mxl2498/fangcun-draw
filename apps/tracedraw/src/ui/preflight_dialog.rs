@@ -24,6 +24,8 @@ pub struct PreflightState {
     /// run.
     ran_with: Option<PreflightPrefs>,
     pub settings_open: bool,
+    compared: Option<(usize, usize)>,
+    drawing: Option<u64>,
 }
 
 /// A row of the list: the heading of a kind of issue, or one issue.
@@ -42,18 +44,17 @@ const OPEN_UP_TO: usize = 3;
 impl PreflightState {
     /// Run the checks again.
     pub fn refresh(&mut self, app: &App) {
-        let first = self.ran_with.is_none();
-        self.issues = issues_of(app);
-        self.ran_with = Some(app.settings.preflight.clone());
-        let n = self.issues.len();
-        self.open_issues.retain(|i| *i < n);
-        match self.selected {
-            Some(Row::Issue(i)) if i >= n => self.selected = None,
-            Some(Row::Inner(i, k)) if self.issues.get(i).is_none_or(|x| k >= x.inner.len()) => {
-                self.selected = None
-            }
-            _ => {}
+        let first = self.drawing != Some(app.engine.instance());
+        let next = issues_of(app);
+        self.compared = (!first && self.ran_with.as_ref() == Some(&app.settings.preflight))
+            .then(|| changes(&self.issues, &next));
+        if first || self.issues != next {
+            self.selected = None;
+            self.open_issues.clear();
         }
+        self.drawing = Some(app.engine.instance());
+        self.issues = next;
+        self.ran_with = Some(app.settings.preflight.clone());
         if first {
             self.open = Check::ALL
                 .into_iter()
@@ -134,7 +135,22 @@ pub fn issues_of(app: &App) -> Vec<Issue> {
     if !app.has_document() {
         return Vec::new();
     }
-    preflight::run(app.doc(), &app.missing_fonts, &app.settings.preflight)
+    let mut prefs = app.settings.preflight.clone();
+    prefs.set_runs(Check::MissingFont, true);
+    prefs.set_runs(Check::TextOverflow, true);
+    preflight::run(app.doc(), &preflight::missing_for(app, app.doc()), &prefs)
+}
+
+fn changes(before: &[Issue], after: &[Issue]) -> (usize, usize) {
+    let keys = |items: &[Issue]| {
+        items
+            .iter()
+            .map(|i| (i.check, i.page, i.shape, i.inner.clone(), i.detail.clone()))
+            .collect::<std::collections::HashSet<_>>()
+    };
+    let old = keys(before);
+    let new = keys(after);
+    (old.difference(&new).count(), new.difference(&old).count())
 }
 
 /// The one-line summary the Print dialog shows: the counts, or that all is
@@ -193,13 +209,27 @@ const ROW_H: f32 = 22.0;
 /// Column widths: icon, check, page, object, detail.
 const COLS: [f32; 5] = [24.0, 220.0, 56.0, 190.0, 110.0];
 
+fn recheck_summary(ui: &mut Ui, blocked: usize, compared: Option<(usize, usize)>) {
+    if blocked > 0 {
+        ui.strong(format!("{}: {}", tr("preflight.blocked"), blocked));
+    }
+    if let Some((gone, new)) = compared {
+        ui.label(trf(
+            "preflight.changes",
+            &[("gone", &gone.to_string()), ("new", &new.to_string())],
+        ));
+    }
+}
+
 /// Show the dialog; `close` is set when it should close.
 pub fn dialog(app: &mut App, ctx: &egui::Context, st: &mut PreflightState, close: &mut bool) {
     if !app.has_document() {
         *close = true;
         return;
     }
-    if st.ran_with.as_ref() != Some(&app.settings.preflight) {
+    if st.drawing != Some(app.engine.instance())
+        || st.ran_with.as_ref() != Some(&app.settings.preflight)
+    {
         st.refresh(app);
     }
     crate::ui::dialogs::window(ctx, tr("preflight.title")).show(ctx, |ui| {
@@ -220,6 +250,12 @@ pub fn dialog(app: &mut App, ctx: &egui::Context, st: &mut PreflightState, close
             ui.label(RichText::new(summary(&st.issues)).strong());
         });
         ui.add_space(2.0);
+        let blocked = st
+            .issues
+            .iter()
+            .filter(|i| preflight::blocks_production(i.check))
+            .count();
+        recheck_summary(ui, blocked, st.compared);
         issue_table(app, ui, st);
         // The hint for the picked issue.
         let check = match st.selected {
@@ -563,8 +599,12 @@ fn settings(app: &mut App, ui: &mut Ui) {
         .spacing([18.0, 4.0])
         .show(ui, |ui| {
             for (n, c) in Check::ALL.iter().enumerate() {
-                let mut on = prefs.runs(*c);
-                if ui.checkbox(&mut on, tr(&c.key())).changed() {
+                let required = preflight::blocks_production(*c);
+                let mut on = required || prefs.runs(*c);
+                if ui
+                    .add_enabled(!required, egui::Checkbox::new(&mut on, tr(&c.key())))
+                    .changed()
+                {
                     prefs.set_runs(*c, on);
                 }
                 if n % 2 == 1 {
@@ -640,6 +680,23 @@ fn settings(app: &mut App, ui: &mut Ui) {
 mod tests {
     use super::*;
     use tracedraw_core::{document::ShapeKind, geometry::Size, Document};
+
+    #[test]
+    fn recheck_compares_identity_even_when_counts_match() {
+        let a = Issue {
+            check: Check::MissingFont,
+            page: Some(0),
+            shape: None,
+            detail: "A".into(),
+            inner: Vec::new(),
+        };
+        let b = Issue {
+            detail: "B".into(),
+            ..a.clone()
+        };
+        assert_eq!(changes(&[a.clone()], &[b.clone()]), (1, 1));
+        assert_eq!(changes(&[a.clone(), b.clone()], &[b, a]), (0, 0));
+    }
 
     #[test]
     fn trim_warnings_follow_the_page_and_ignore_deleted_targets() {
