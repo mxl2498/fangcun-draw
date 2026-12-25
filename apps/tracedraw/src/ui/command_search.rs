@@ -20,6 +20,7 @@ use egui::{Key, Modifiers};
 
 /// The menu row that opens the box: not listed in it.
 pub const MENU_KEY: &str = "menu.help.search_commands";
+const LOCAL_CUTOUT: &str = "menu.bitmaps.remove_background_local";
 
 /// The width of the box, points.
 const WIDTH: f32 = 460.0;
@@ -336,6 +337,9 @@ fn words(text: &str) -> impl Iterator<Item = &str> {
 /// with a typing slip ("trasparency mode"); `None` when it does not
 /// match. The English name counts as the name.
 fn score(f: &Found, q: &str) -> Option<u8> {
+    if f.key == LOCAL_CUTOUT && matches!(q, "抠图" | "去背景" | "摳圖" | "去背") {
+        return Some(0);
+    }
     let names = [f.name_lc.as_str(), f.en_lc.as_str()];
     let names = || names.iter().filter(|n| !n.is_empty());
     if names().any(|n| n.starts_with(q)) {
@@ -642,6 +646,8 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     if app.command_search.entries.is_empty() {
         app.command_search.entries = gather(app, ctx);
     }
+    let has_bitmap = super::menus::bitmap_selected(app);
+    let blocked = |f: &Found| f.key == LOCAL_CUTOUT && !has_bitmap;
     let mut run: Option<Found> = None;
     let mut star_of: Option<String> = None;
     let favorites = app.settings.search_favorites.clone();
@@ -755,7 +761,12 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         if chosen && (up || down) {
                             resp.scroll_to_me(None);
                         }
-                        let text = ui.visuals().text_color();
+                        let reason = blocked(f).then(|| tr("aiimg.need_bitmap"));
+                        let text = if reason.is_some() {
+                            Tokens::text_dim()
+                        } else {
+                            ui.visuals().text_color()
+                        };
                         let left = rect.left() + 6.0;
                         ui.painter().text(
                             egui::pos2(left, rect.top() + 3.0),
@@ -767,7 +778,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         ui.painter().text(
                             egui::pos2(left, rect.bottom() - 3.0),
                             egui::Align2::LEFT_BOTTOM,
-                            &f.place,
+                            reason.as_ref().unwrap_or(&f.place),
                             egui::FontId::proportional(10.5),
                             Tokens::text_dim(),
                         );
@@ -865,7 +876,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     if modal.should_close() {
         app.command_search.close();
     }
-    if let Some(f) = run {
+    if let Some(f) = run.filter(|f| !blocked(f)) {
         app.command_search.close();
         remember(&mut app.settings.search_recent, f.id());
         match f.target {
@@ -1347,6 +1358,22 @@ mod tests {
         frame(&mut app, key(Key::P, Modifiers::COMMAND | Modifiers::SHIFT));
         frame(&mut app, Vec::new());
         assert!(app.command_search.open);
+        let recent = app.settings.search_recent.clone();
+        for query in ["抠图", "去背景", "摳圖", "去背"] {
+            let hits = keys(&app.command_search.entries, query);
+            assert_eq!(hits.first().map(String::as_str), Some(LOCAL_CUTOUT));
+            assert_eq!(hits.iter().filter(|k| k.as_str() == LOCAL_CUTOUT).count(), 1);
+        }
+        app.command_search.query = "抠图".into();
+        frame(&mut app, key(Key::ArrowDown, Modifiers::NONE));
+        frame(&mut app, key(Key::ArrowUp, Modifiers::NONE));
+        frame(&mut app, key(Key::Enter, Modifiers::NONE));
+        assert!(app.command_search.open && app.pending_command.is_none());
+        app.command_search.query = "不存在的虚构命令xyz987".into();
+        assert!(keys(&app.command_search.entries, &app.command_search.query).is_empty());
+        frame(&mut app, key(Key::Enter, Modifiers::NONE));
+        assert!(app.command_search.open && app.pending_command.is_none());
+        assert_eq!(app.settings.search_recent, recent);
         frame(&mut app, key(Key::Escape, Modifiers::NONE));
         assert!(!app.command_search.open, "Esc closes the box");
     }
