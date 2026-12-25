@@ -38,6 +38,8 @@ mod bg_remove;
 mod bg_subject;
 mod batch_output;
 mod bitmap_file;
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+mod bitmap_copy;
 mod bitmap_fx;
 mod bitmap_modes;
 mod blend_link;

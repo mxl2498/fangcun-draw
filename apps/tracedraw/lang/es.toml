@@ -12437,6 +12437,7 @@ effects.edit_desc = "Abrir el panel que ajusta este efecto." # mt
 layer_fx.combine_front_cut_desc = "El objeto superior con los demás recortados de él." # mt
 docker.shaping_live = "Mantener en vivo" # mt
 docker.shaping_live_desc = "Soldar, Intersección y las dos operaciones Menos crean una combinación en vivo: los objetos quedan como están dentro de un grupo, aún movibles y editables, y el grupo muestra el resultado. Quitar el efecto del grupo devuelve los objetos." # mt
+menu.bitmaps.edit_copy = "Editar copia de imagen..."
 menu.bitmaps.edit_bitmap_with = "Editar mapa de bits con..." # mt
 fx_panel.title = "Ajustes del efecto" # mt
 fx_panel.effect = "Efecto" # mt
