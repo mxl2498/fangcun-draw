@@ -7739,6 +7739,7 @@ fn link_gaps(st: &mut PrintState, across_changed: bool, down_changed: bool) {
 
 pub(crate) fn print_layout_fields(app: &App, ui: &mut Ui, st: &mut PrintState) {
     ui.strong(tr("print.layout"));
+    super::imposition_wizard::show(app, ui, st);
     ui.vertical(|ui| {
         ui.vertical(|ui| {
             egui::Grid::new("print_layout")
