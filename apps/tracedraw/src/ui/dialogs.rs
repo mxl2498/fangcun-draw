@@ -8373,7 +8373,8 @@ fn print_dialog(app: &mut App, ctx: &Context, st: &mut PrintState, close: &mut b
                 crate::files::FolderUse::ExportAssets.action(),
                 crate::files::FolderAction::PickFolder(_)
             ) {
-                ui.selectable_value(&mut st.tab, 7, tr("p07.title"));
+                ui.selectable_value(&mut st.tab, 7, tr("p07.title"))
+                    .rich_tip(crate::ui::tips::pair("p07.title", "p07.hint"));
             }
         });
         ui.separator();

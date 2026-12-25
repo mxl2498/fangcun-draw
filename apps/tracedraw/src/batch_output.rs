@@ -5,7 +5,7 @@ use crate::{
     app::App,
     files,
     i18n::tr,
-    ui::{btn_icons::Ib, dialogs::PrintState},
+    ui::{btn_icons::Ib, dialogs::PrintState, tips::RichTip},
 };
 use render::Mode;
 use std::sync::Arc;
@@ -95,7 +95,8 @@ fn choices(ui: &mut egui::Ui, mode: &mut Mode) {
             (Mode::Pdf, "p07.pdf"),
             (Mode::Sheets, "p07.sheets"),
         ] {
-            ui.radio_value(mode, value, tr(key));
+            ui.radio_value(mode, value, tr(key))
+                .rich_tip(crate::ui::tips::pair(key, "p07.hint"));
         }
     });
 }
@@ -120,7 +121,14 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui, st: &PrintState, close: &mu
         clear(ui.ctx());
         sample = None;
     }
-    if ui.add(Ib::new("menu.file.print_preview")).clicked() {
+    if ui
+        .add(Ib::new("menu.file.print_preview"))
+        .rich_tip(crate::ui::tips::pair(
+            "menu.file.print_preview",
+            "p07.preview",
+        ))
+        .clicked()
+    {
         clear(ui.ctx());
         sample = match proof(app, st, mode, ui.ctx()) {
             Ok(p) => {
@@ -152,6 +160,8 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui, st: &PrintState, close: &mu
                 sample.is_some(),
                 Ib::with_text("export_docker.export", tr("p07.export")),
             )
+            .rich_tip(crate::ui::tips::pair("p07.export", "p07.hint"))
+            .rich_disabled_tip(tr("p07.preview"))
             .clicked()
         {
             if let Some(p) = sample {
@@ -178,7 +188,11 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui, st: &PrintState, close: &mu
                 *close = true;
             }
         }
-        if ui.add(Ib::new("dialog.cancel")).clicked() {
+        if ui
+            .add(Ib::new("dialog.cancel"))
+            .rich_tip(crate::ui::tips::keyed("dialog.cancel"))
+            .clicked()
+        {
             *close = true;
         }
     });

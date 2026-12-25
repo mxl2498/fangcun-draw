@@ -52,8 +52,8 @@ pub(super) fn save(
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, file));
         }
     }
-    let task = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let task = web_time::SystemTime::now()
+        .duration_since(web_time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
     let mut report = "task,record,file,input_sha256,output_sha256,status\n".to_owned();
