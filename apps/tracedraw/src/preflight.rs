@@ -198,6 +198,35 @@ pub struct Issue {
     pub inner: Vec<ShapeId>,
 }
 
+pub fn blocks_production(check: Check) -> bool {
+    matches!(check, Check::MissingFont | Check::TextOverflow)
+}
+
+/// Resolve fonts for the current output, even after edits since the last check.
+pub fn missing_for(app: &crate::app::App, doc: &Document) -> Vec<String> {
+    doc.font_families_used()
+        .into_iter()
+        .filter(|f| !app.font_installed(f))
+        .collect()
+}
+
+pub fn ensure_production_ready(doc: &Document, missing_fonts: &[String]) -> Result<(), String> {
+    let mut prefs = PreflightPrefs::default();
+    for c in Check::ALL {
+        prefs.set_runs(c, blocks_production(c));
+    }
+    let issues = run(doc, missing_fonts, &prefs);
+    if let Some(issue) = issues.iter().find(|i| blocks_production(i.check)) {
+        return Err(format!(
+            "{}: {} ({})",
+            crate::i18n::tr("preflight.blocked"),
+            crate::i18n::tr(&issue.check.key()),
+            issues.len()
+        ));
+    }
+    Ok(())
+}
+
 /// Run the checks over `doc`. `missing_fonts` are the font families used
 /// in the drawing that are not installed.
 pub fn run(doc: &Document, missing_fonts: &[String], prefs: &PreflightPrefs) -> Vec<Issue> {
@@ -537,7 +566,7 @@ fn text_checks(
     if paragraph && ctx.prefs.runs(Check::TextOverflow) && next_frame(ctx.doc, s).is_none() {
         let overflows = crate::text_editing::layout_of_text_shape(s, Affine::IDENTITY)
             .map(|(l, _)| l.overflow)
-            .unwrap_or(false);
+            .unwrap_or(true);
         if overflows {
             ctx.issue(out, Check::TextOverflow, String::new());
         }
@@ -655,6 +684,19 @@ mod tests {
         add(&mut d, rect(10.0, 10.0, 20.0, 20.0));
         add(&mut d, text("Hello", 12.0));
         assert_eq!(run(&d, &[], &PreflightPrefs::default()), Vec::new());
+    }
+
+    #[test]
+    fn overflow_blocks_production_even_when_other_warnings_do_not() {
+        let mut d = doc();
+        add(&mut d, text("small", 4.0));
+        assert!(ensure_production_ready(&d, &[]).is_ok());
+        let mut paragraph = text("Line one\nLine two\nLine three", 24.0);
+        if let ShapeKind::Text { frame, .. } = &mut paragraph {
+            *frame = Some(Size::new(10.0, 2.0));
+        }
+        add(&mut d, paragraph);
+        assert!(ensure_production_ready(&d, &[]).is_err());
     }
 
     #[test]
