@@ -25,7 +25,8 @@
 //!   (a billed request's outcome is unknown and it must not be retried
 //!   automatically).
 //! - [`Secret`] never prints itself: its `Debug` and `Display` show
-//!   `***`, and [`redact_request`] strips the `Authorization` header from
+//!   `***`, and [`redact_request`] masks every request header except
+//!   `Content-Type` / `Accept` and strips the URL query string from
 //!   requests kept for display or replay, so neither logs nor the
 //!   interface can show the key.
 //! - [`parse_reply`] reads the answer of either protocol: text content
@@ -1163,18 +1164,34 @@ impl fmt::Display for MappingError {
     }
 }
 
-fn encode_query(value: &str) -> String {
+fn encode_with(value: &str, keep: &str, space_plus: bool) -> String {
     use std::fmt::Write;
     let mut encoded = String::new();
     for b in value.bytes() {
-        if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+        if b.is_ascii_alphanumeric() || keep.as_bytes().contains(&b) {
             encoded.push(char::from(b));
+        } else if space_plus && b == b' ' {
+            encoded.push('+');
         } else {
             let _ = write!(encoded, "%{b:02X}");
         }
     }
     encoded
 }
+
+fn encode_query(value: &str) -> String {
+    encode_with(value, "-._~", false)
+}
+
+fn encoded_needles(key: &str) -> [String; 3] {
+    [
+        encode_with(key, "-._~", false),
+        encode_with(key, "-_.!~*'()", false),
+        encode_with(key, "*-._", true),
+    ]
+}
+
+const MAX_DECODE_ROUNDS: usize = 6;
 
 fn json_unescape(text: &str) -> String {
     // Gateways may echo credentials through JSON string escapes such as \u002b.
@@ -1195,14 +1212,61 @@ fn json_unescape(text: &str) -> String {
             Some('r') => out.push('\r'),
             Some('t') => out.push('\t'),
             Some('u') => {
-                let hex: String = chars.by_ref().take(4).collect();
-                match u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
-                    Some(ch) if hex.len() == 4 => out.push(ch),
-                    _ => {
-                        out.push_str("\\u");
-                        out.push_str(&hex);
+                let mut hex = String::new();
+                for _ in 0..4 {
+                    match chars.peek().copied().filter(|c| c.is_ascii_hexdigit()) {
+                        Some(c) => {
+                            hex.push(c);
+                            chars.next();
+                        }
+                        None => break,
                     }
                 }
+                if hex.len() == 4 {
+                    if let Ok(unit) = u16::from_str_radix(&hex, 16) {
+                        if (0xD800..=0xDBFF).contains(&unit) {
+                            let mut lookahead = chars.clone();
+                            let low = match (lookahead.next(), lookahead.next()) {
+                                (Some('\\'), Some('u')) => {
+                                    let mut low_hex = String::new();
+                                    for _ in 0..4 {
+                                        match lookahead.peek().copied().filter(|c| c.is_ascii_hexdigit()) {
+                                            Some(c) => {
+                                                low_hex.push(c);
+                                                lookahead.next();
+                                            }
+                                            None => break,
+                                        }
+                                    }
+                                    if low_hex.len() == 4 {
+                                        u16::from_str_radix(&low_hex, 16)
+                                            .ok()
+                                            .filter(|u| (0xDC00..=0xDFFF).contains(u))
+                                    } else {
+                                        None
+                                    }
+                                }
+                                _ => None,
+                            };
+                            if let Some(low) = low {
+                                chars = lookahead;
+                                let code = 0x1_0000
+                                    + ((u32::from(unit) - 0xD800) << 10)
+                                    + (u32::from(low) - 0xDC00);
+                                if let Some(ch) = char::from_u32(code) {
+                                    out.push(ch);
+                                    continue;
+                                }
+                            }
+                        }
+                        if let Some(ch) = char::from_u32(u32::from(unit)) {
+                            out.push(ch);
+                            continue;
+                        }
+                    }
+                }
+                out.push_str("\\u");
+                out.push_str(&hex);
             }
             Some(other) => {
                 out.push('\\');
@@ -1212,6 +1276,37 @@ fn json_unescape(text: &str) -> String {
         }
     }
     out
+}
+
+fn hex_digit(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (hex_digit(bytes[i + 1]), hex_digit(bytes[i + 2])) {
+                out.push((hi << 4) | lo);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn decode_once(text: &str) -> String {
+    percent_decode(&json_unescape(text))
 }
 
 fn replace_ignore_ascii_case(text: &str, needle: &str, replacement: &str) -> String {
@@ -1234,26 +1329,61 @@ fn replace_ignore_ascii_case(text: &str, needle: &str, replacement: &str) -> Str
     out
 }
 
+fn contains_ignore_ascii_case(text: &str, needle: &str) -> bool {
+    !needle.is_empty() && text.to_ascii_lowercase().contains(&needle.to_ascii_lowercase())
+}
+
 fn mask_secret(text: &str, key: &str) -> String {
-    let encoded = encode_query(key);
-    let twice = encode_query(&encoded);
-    let masked = replace_ignore_ascii_case(text, &twice, "***");
-    let masked = replace_ignore_ascii_case(&masked, &encoded, "***");
-    masked.replace(key, "***")
+    if key.is_empty() {
+        return text.to_string();
+    }
+    // Mask before each decode so a credential crossing the truncation
+    // boundary is removed whether it arrived raw, escaped or re-encoded.
+    let needles = encoded_needles(key);
+    let mut current = text.to_string();
+    for _ in 0..=MAX_DECODE_ROUNDS {
+        let mut masked = current.replace(key, "***");
+        for needle in &needles {
+            masked = replace_ignore_ascii_case(&masked, needle, "***");
+        }
+        let next = decode_once(&masked);
+        if next == masked {
+            return masked;
+        }
+        current = next;
+    }
+    let mut masked = current.replace(key, "***");
+    for needle in &needles {
+        masked = replace_ignore_ascii_case(&masked, needle, "***");
+    }
+    masked
 }
 
 fn leaks_secret(text: &str, key: &str) -> bool {
-    let encoded = encode_query(key);
-    let twice = encode_query(&encoded);
-    let decoded = json_unescape(text);
-    [text, decoded.as_str()].iter().any(|candidate| {
-        candidate.contains(key)
-            || replace_ignore_ascii_case(candidate, &encoded, "").len() != candidate.len()
-            || replace_ignore_ascii_case(candidate, &twice, "").len() != candidate.len()
-    })
+    if key.is_empty() {
+        return false;
+    }
+    let needles = encoded_needles(key);
+    let mut current = text.to_string();
+    for _ in 0..=MAX_DECODE_ROUNDS {
+        if current.contains(key)
+            || needles.iter().any(|needle| contains_ignore_ascii_case(&current, needle))
+        {
+            return true;
+        }
+        let next = decode_once(&current);
+        if next == current {
+            break;
+        }
+        current = next;
+    }
+    false
 }
 
 fn valid_pointer(pointer: &str) -> bool {
+    if pointer.is_empty() {
+        return true;
+    }
     if !pointer.starts_with('/') {
         return false;
     }
@@ -1268,7 +1398,7 @@ fn valid_pointer(pointer: &str) -> bool {
 
 fn mapped_summary(body: &str, key: &str) -> String {
     // Mask before truncation so a credential crossing the boundary is not exposed.
-    let masked = mask_secret(&json_unescape(body), key);
+    let masked = mask_secret(body, key);
     let mut summary = String::new();
     let mut space = false;
     for c in masked.chars() {
