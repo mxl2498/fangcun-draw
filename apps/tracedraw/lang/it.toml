@@ -12438,6 +12438,7 @@ layer_fx.combine_front_cut_desc = "L'oggetto in alto con gli altri ritagliati da
 docker.shaping_live = "Mantieni dal vivo" # mt
 docker.shaping_live_desc = "Salda, Intersezione e le due operazioni Meno creano una combinazione dal vivo: gli oggetti restano come sono dentro un gruppo, ancora spostabili e modificabili, e il gruppo mostra il risultato. Togliere l'effetto dal gruppo restituisce gli oggetti." # mt
 menu.bitmaps.edit_copy = "Modifica copia immagine..."
+menu.bitmaps.apply_copy = "Confronta e applica copia..."
 menu.bitmaps.edit_bitmap_with = "Modifica bitmap con..." # mt
 fx_panel.title = "Impostazioni dell'effetto" # mt
 fx_panel.effect = "Effetto" # mt

@@ -12438,6 +12438,7 @@ layer_fx.combine_front_cut_desc = "ວັດຖຸເທິງສຸດ ທີ�
 docker.shaping_live = "ຮັກສາໄວ້ແບບສົດ" # mt
 docker.shaping_live_desc = "ການເຊື່ອມ, ການຕັດກັນ ແລະ ການລົບທັງສອງແບບ ສ້າງການລວມແບບສົດ: ວັດຖຸຢູ່ຄືເກົ່າພາຍໃນກຸ່ມ ຍັງຍ້າຍ ແລະ ແກ້ໄຂໄດ້ ແລະ ກຸ່ມສະແດງຜົນ. ການເອົາເອັບເຟັກອອກຈາກກຸ່ມຈະໄດ້ວັດຖຸຄືນ." # mt
 menu.bitmaps.edit_copy = "ແກ້ໄຂສຳເນົາຮູບ..."
+menu.bitmaps.apply_copy = "ປຽບທຽບ ແລະ ນຳໃຊ້ສຳເນົາ..."
 menu.bitmaps.edit_bitmap_with = "ແກ້ໄຂຮູບພາບດ້ວຍ..." # mt
 fx_panel.title = "ການຕັ້ງຄ່າເອັບເຟັກ" # mt
 fx_panel.effect = "ເອັບເຟັກ" # mt

@@ -12438,6 +12438,7 @@ layer_fx.combine_front_cut_desc = "Objek teratas dengan objek lain dipotong dari
 docker.shaping_live = "Tetap langsung" # mt
 docker.shaping_live_desc = "Las, Irisan, dan kedua operasi Kurang membuat gabungan langsung: objek tetap seperti adanya di dalam grup, masih bisa dipindah dan diedit, dan grup menampilkan hasilnya. Menghapus efek dari grup mengembalikan objeknya." # mt
 menu.bitmaps.edit_copy = "Edit salinan gambar..."
+menu.bitmaps.apply_copy = "Bandingkan dan terapkan salinan..."
 menu.bitmaps.edit_bitmap_with = "Edit Bitmap Dengan..." # mt
 fx_panel.title = "Pengaturan efek" # mt
 fx_panel.effect = "Efek" # mt

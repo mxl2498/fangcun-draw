@@ -442,6 +442,8 @@ pub fn root(app: &mut App, ui: &mut Ui) {
     app.advance_import_queue();
     // The next file dropped while an import was asking (#5883).
     app.advance_drop_queue();
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    crate::bitmap_return::show(app, ui.ctx());
     keynav::end_frame(ui.ctx());
     tab_focus::end(ui.ctx());
     // The steps a number field made one after another are one undo step.

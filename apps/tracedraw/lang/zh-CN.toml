@@ -12438,6 +12438,7 @@ layer_fx.combine_front_cut_desc = "最上层对象，从中剪去其他对象。
 docker.shaping_live = "保持实时" # mt
 docker.shaping_live_desc = "焊接、相交和两种“减去”操作会创建实时组合：对象原样保留在群组中，仍可移动和编辑，群组显示结果。从群组中移除效果即可取回对象。" # mt
 menu.bitmaps.edit_copy = "编辑位图副本..."
+menu.bitmaps.apply_copy = "比较并回填副本..."
 menu.bitmaps.edit_bitmap_with = "用其他程序编辑位图..." # mt
 fx_panel.title = "效果设置" # mt
 fx_panel.effect = "效果" # mt

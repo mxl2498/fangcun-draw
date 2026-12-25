@@ -1064,7 +1064,7 @@ fn menu_pic(key: &str) -> Option<crate::ui::propbar::Pic> {
         "menu.bitmaps.edit_bitmap" | "menu.bitmaps.edit_bitmap_with" | "menu.tools.image_editor" => {
             Pic::EditBitmap
         }
-        "menu.bitmaps.edit_copy" => Pic::EditBitmap,
+        "menu.bitmaps.edit_copy" | "menu.bitmaps.apply_copy" => Pic::EditBitmap,
         "menu.bitmaps.crop_bitmap" => Pic::CropBitmap,
         "menu.bitmaps.crop_to_frame" => Pic::CropBitmap,
         "menu.bitmaps.resample" => Pic::Resample,
@@ -5870,6 +5870,10 @@ fn bitmaps_menu(app: &mut App, ui: &mut Ui) {
     #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
     if item(ui, "menu.bitmaps.edit_copy", "", crate::bitmap_copy::available(app)) {
         crate::bitmap_copy::start(app);
+    }
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    if item(ui, "menu.bitmaps.apply_copy", "", app.bitmap_work.is_some()) {
+        crate::bitmap_return::compare(app, ui.ctx());
     }
     // The picture's pixels edited in place, in the drawing window.
     if item(

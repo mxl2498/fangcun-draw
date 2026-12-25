@@ -2467,6 +2467,8 @@ pub struct App {
     pub ai_image: crate::ai_image::ImageSession,
     /// Vectorize with AI: the key typed and the request on its way.
     pub ai_vectorize: crate::ai_vectorize::VectorizeSession,
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    pub(crate) bitmap_work: Option<crate::bitmap_return::Work>,
     pub assistant_reminder: Option<crate::assistant::reminder::Reminder>,
     /// The Fangcun Assistant's local exact-move form (A07).
     pub assistant_move: crate::assistant::movement::MoveForm,
@@ -4443,6 +4445,8 @@ impl App {
             ai: Default::default(),
             ai_image: Default::default(),
             ai_vectorize: Default::default(),
+            #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+            bitmap_work: None,
             assistant_reminder: None,
             assistant_move: Default::default(),
             assistant_preview: None,

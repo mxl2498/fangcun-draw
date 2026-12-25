@@ -12438,6 +12438,7 @@ layer_fx.combine_front_cut_desc = "Das oberste Objekt, aus dem die anderen ausge
 docker.shaping_live = "Live behalten" # mt
 docker.shaping_live_desc = "Verschmelzen, Schnittmenge und die beiden Minus-Vorgänge erzeugen eine Live-Kombination: Die Objekte bleiben unverändert in einer Gruppe, weiterhin verschieb- und bearbeitbar, und die Gruppe zeigt das Ergebnis. Wird der Effekt von der Gruppe entfernt, kommen die Objekte zurück." # mt
 menu.bitmaps.edit_copy = "Bildkopie bearbeiten..."
+menu.bitmaps.apply_copy = "Kopie vergleichen und übernehmen..."
 menu.bitmaps.edit_bitmap_with = "Bitmap bearbeiten mit..." # mt
 fx_panel.title = "Effekteinstellungen" # mt
 fx_panel.effect = "Effekt" # mt

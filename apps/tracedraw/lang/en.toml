@@ -12468,6 +12468,7 @@ layer_fx.combine_front_cut_desc = "The top object with the others cut out of it.
 docker.shaping_live = "Keep live"
 docker.shaping_live_desc = "Weld, Intersect and the two Minus operations make a live combine: the objects stay as they are inside a group, still movable and editable, and the group shows the result. Removing the effect from the group gives the objects back."
 menu.bitmaps.edit_copy = "Edit Bitmap Copy..."
+menu.bitmaps.apply_copy = "Compare and Apply Copy..."
 menu.bitmaps.edit_bitmap_with = "Edit Bitmap With..."
 fx_panel.title = "Effect settings"
 fx_panel.effect = "Effect"

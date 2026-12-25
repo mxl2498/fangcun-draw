@@ -12467,6 +12467,7 @@ layer_fx.combine_front_cut_desc = "다른 개체 모양을 잘라낸 맨 위 개
 docker.shaping_live = "라이브 유지"
 docker.shaping_live_desc = "용접, 교차 및 두 가지 빼기 작업으로 라이브 결합을 만듭니다. 개체는 그룹 안에서 그대로 유지되어 계속 이동 및 편집할 수 있으며, 그룹에 결과가 표시됩니다. 그룹에서 효과를 제거하면 개체가 원래대로 돌아옵니다."
 menu.bitmaps.edit_copy = "비트맵 복사본 편집..."
+menu.bitmaps.apply_copy = "복사본 비교 및 적용..."
 menu.bitmaps.edit_bitmap_with = "다음으로 비트맵 편집..."
 fx_panel.title = "효과 설정"
 fx_panel.effect = "효과"

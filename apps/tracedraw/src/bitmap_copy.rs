@@ -43,6 +43,7 @@ fn launch(app: &mut App, target: SelectionSnapshot, editor: String) {
         crate::export::open_in_editor,
     ) {
         Ok(path) => {
+            app.bitmap_work = Some(crate::bitmap_return::Work::new(target, path.clone()));
             app.settings.bitmap_editor = editor;
             app.status = trf("status.exported", &[("path", &path.display().to_string())]);
         }

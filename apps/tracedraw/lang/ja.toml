@@ -12438,6 +12438,7 @@ layer_fx.combine_front_cut_desc = "一番上のオブジェクトから他のオ
 docker.shaping_live = "ライブのまま" # mt
 docker.shaping_live_desc = "結合、交差、2 つの「マイナス」操作でライブの組み合わせを作ります。オブジェクトはグループ内でそのまま残り、移動も編集もでき、グループが結果を表示します。グループから効果を外すとオブジェクトが戻ります。" # mt
 menu.bitmaps.edit_copy = "ビットマップのコピーを編集..."
+menu.bitmaps.apply_copy = "コピーを比較して適用..."
 menu.bitmaps.edit_bitmap_with = "ビットマップを編集するアプリ..." # mt
 fx_panel.title = "効果の設定" # mt
 fx_panel.effect = "効果" # mt

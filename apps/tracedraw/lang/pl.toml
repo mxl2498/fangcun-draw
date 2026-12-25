@@ -12438,6 +12438,7 @@ layer_fx.combine_front_cut_desc = "Górny obiekt z wyciętymi z niego pozostały
 docker.shaping_live = "Zachowaj na żywo" # mt
 docker.shaping_live_desc = "Spawanie, Część wspólna i dwie operacje Minus tworzą połączenie na żywo: obiekty zostają bez zmian w grupie, nadal można je przesuwać i edytować, a grupa pokazuje wynik. Usunięcie efektu z grupy przywraca obiekty." # mt
 menu.bitmaps.edit_copy = "Edytuj kopię obrazu..."
+menu.bitmaps.apply_copy = "Porównaj i zastosuj kopię..."
 menu.bitmaps.edit_bitmap_with = "Edytuj bitmapę w..." # mt
 fx_panel.title = "Ustawienia efektu" # mt
 fx_panel.effect = "Efekt" # mt

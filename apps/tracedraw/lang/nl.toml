@@ -12438,6 +12438,7 @@ layer_fx.combine_front_cut_desc = "Het bovenste object met de andere eruit gesne
 docker.shaping_live = "Live houden" # mt
 docker.shaping_live_desc = "Lassen, Snijpunt en de twee Min-bewerkingen maken een live combinatie: de objecten blijven zoals ze zijn in een groep, nog te verplaatsen en te bewerken, en de groep toont het resultaat. Het effect van de groep verwijderen geeft de objecten terug." # mt
 menu.bitmaps.edit_copy = "Afbeeldingskopie bewerken..."
+menu.bitmaps.apply_copy = "Kopie vergelijken en toepassen..."
 menu.bitmaps.edit_bitmap_with = "Bitmap bewerken met..." # mt
 fx_panel.title = "Effectinstellingen" # mt
 fx_panel.effect = "Effect" # mt
