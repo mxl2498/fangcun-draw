@@ -289,6 +289,8 @@ fn surrogate_alternate_and_nested_encodings_are_masked() {
         "q05%2B%F0%9F%98%80%20%21~A%26b%3D%25".to_string(),
         "q05%2b%f0%9f%98%80%20!~A%26b%3d%25".to_string(),
         "q05%2B%F0%9F%98%80+%21%7EA%26b%3D%25".to_string(),
+        "q05%2B%F0%9F%98%80+!~A%26b%3D%25".to_string(),
+        "q05%2b%f0%9f%98%80+!~A%26b%3d%25".to_string(),
         "q05+%F0%9F%98%80%20!~A%26b%3D%25".to_string(),
         r#"q05+\\ud83d\\ude00 !~A&b=%"#.to_string(),
         "q05%2B%5Cud83d%5Cude00%20%21~A%26b%3D%25".to_string(),
@@ -320,6 +322,7 @@ fn success_echoes_with_surrogates_and_alternate_encodings_are_refused() {
         r#"{"data":[{"text":"q05%2b%f0%9f%98%80%20%21~A%26b%3d%25"}]}"#.to_string(),
         r#"{"data":[{"text":"q05%2B%5Cud83d%5Cude00%20%21~A%26b%3D%25"}]}"#.to_string(),
         r#"{"data":[{"text":"q05%2B%F0%9F%98%80+%21%7EA%26b%3D%25"}]}"#.to_string(),
+        r#"{"data":[{"text":"q05%2B%F0%9F%98%80+!~A%26b%3D%25"}]}"#.to_string(),
     ];
     for response in &responses {
         let client = ProviderClient::new(replay(200, response));
