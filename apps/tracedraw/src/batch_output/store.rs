@@ -6,8 +6,12 @@ use std::{
     path::Path,
 };
 
-fn publish(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<String> {
-    let tmp = dir.join(format!(".{name}.part"));
+pub(super) fn publish(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<String> {
+    let nonce = web_time::SystemTime::now()
+        .duration_since(web_time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let tmp = dir.join(format!(".{name}.{nonce}.part"));
     let mut out = File::create_new(&tmp)?;
     let result = (|| {
         out.write_all(bytes)?;
@@ -27,6 +31,7 @@ fn publish(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<String> {
     result
 }
 
+#[cfg(test)]
 pub(super) fn save(
     dir: &Path,
     input: &str,

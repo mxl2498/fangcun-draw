@@ -22,12 +22,12 @@ B10,0.1,编辑链路验证,A02 A03 B09,执行第 21 页首版用例，提交测�
 Q01,0.1,快速开始首页,B10,四个入口可用，重新打开能恢复非敏感订单草稿,DONE,PR #53 合并 92e3bc8；新增 apps/tracedraw/src/quick_start.rs 与欢迎页四个入口（设计工作台、尺寸建稿、本地草稿等），草稿保存在本地 settings；CI 全绿,apps/tracedraw/src/quick_start.rs; apps/tracedraw/src/ui/welcome.rs,已 DONE；下一步 Q02 需求识别卡（见 Q02 证据）,git revert 92e3bc8
 Q02,0.1,需求识别卡,Q01,解析尺寸、品类、份数和数据来源，冲突项需澄清,DONE,PR #77 合并 c7f3a1c；apps/tracedraw/src/quick_start/brief.rs 解析尺寸、品类、份数、数据来源并提示冲突字段；CI 全绿,apps/tracedraw/src/quick_start/brief.rs,已 DONE；下一步 Q03 连接管理（见 Q03 证据）,git revert c7f3a1c
 Q03,0.1,连接管理,B10,保存两组地址和独立模型名，重启不泄露密钥,DONE,PR #75 合并 4004e41；新增 apps/tracedraw/src/connections.rs 与 ui/connections.rs，文本规划与图像生成两通道独立配置，密钥只存引用 env:NAME，会话输入不落盘；24 语言包补齐键；CI 全绿,apps/tracedraw/src/connections.rs; apps/tracedraw/src/ui/connections.rs,已 DONE；下一步 Q04 协议适配,git revert 4004e41
-Q04,0.1,协议适配,Q03,Chat 与 Responses 各通过工具往返，纯 JSON 降级可测,TODO,,,,
+Q04,0.1,协议适配,Q03,Chat 与 Responses 各通过工具往返，纯 JSON 降级可测,DONE,PR #128 合并 cbda9ba；assistant/provider.rs 支持 Chat Completions / Responses 工具往返（submit_plan 校验回执）与纯 JSON 降级，离线 ReplayTransport 夹具测试；CI 全绿,apps/tracedraw/src/assistant/provider.rs; apps/tracedraw/src/assistant/provider_q04_tests.rs,已 DONE,git revert cbda9ba
 Q05,0.1,第三方映射,Q04,自定义认证与字段映射通过样例，错误响应可定位,TODO,,,,
 Q06,0.1,画布工具集,B10,新建页面、形状、文本和图片均可单独编辑与撤销,TODO,,,,
-Q07,0.1,模型规划执行,Q02 Q04 Q05 Q06,模型读摘要后生成多步计划，循环上限与越权拒绝生效,TODO,,,,
+Q07,0.1,模型规划执行,Q02 Q04 Q05 Q06,模型读摘要后生成多步计划，循环上限与越权拒绝生效,DONE,PR #131 合并 512edda；新增 assistant/planner.rs 与 guard::check_ids：读 B05 摘要、每单最多 6 轮、每轮 20 步/200 目标、重复无进展两次即停、越权/锁定/未授权整页拒绝且不截断，通过后交 batch 一步撤销；CI 全绿,apps/tracedraw/src/assistant/planner.rs; apps/tracedraw/src/assistant/guard.rs,已 DONE；下一步 Q08/Q09 已由 Q09 合并 344f51a,git revert 512edda
 Q08,0.1,AI 生图面板,Q03,支持预览提示、比例、张数、费用，取消时不发请求,TODO,,,,
-Q09,0.1,图片结果入库,Q08,Base64 与 URL 两类响应均能解码，恶意重定向被拒,TODO,,,,
+Q09,0.1,图片结果入库,Q08,Base64 与 URL 两类响应均能解码，恶意重定向被拒,DONE,PR #132 合并 344f51a；新增 ai_image_result：Base64（含 data URL/URL-safe）与 URL 两类结果解码，PNG/JPEG/GIF/WebP/BMP 签名校验、32MB/8 张上限、URL 仅 https 且逐跳校验拒绝 http/scheme 变更/回环与私网重定向（最多 3 跳），离线 FakeFetcher 测试；CI 全绿,apps/tracedraw/src/ai_image_result.rs; PR #132 (344f51a),已 DONE；下一步 Q10 候选图置入,git revert 344f51a
 Q10,0.1,候选图置入,Q07 Q09,切换候选、替换背景与撤销均保留文字和原图,TODO,,,,
 U01,0.1,首次进入,B10,允许跳过引导、无账号离线打开旧稿，记住上次入口,DONE,PR #78 合并 30a2b75；首次进入可跳过引导，恢复上次欢迎页标签；CI 全绿,apps/tracedraw/src/ui/welcome.rs,已 DONE；下一步 U02 三档界面（见 U02 证据）,git revert 30a2b75
 U02,0.1,三档界面,U01,新手、标准、专业即时切换，选区与历史保持不变,DONE,PR #80 合并 f81a1c0；视图菜单切换新手/标准/专业三档界面，切换时保留选区与撤销历史；CI 全绿,apps/tracedraw/src/ui/menus.rs,已 DONE；下一步 U03 工作区（见 U03 证据）,git revert f81a1c0
@@ -49,14 +49,14 @@ R07,0.1,前后对比,R06,原尺寸局部滑动查看，独立检查文字与边�
 R08,0.1,无损替换,R07,保留原资产、裁框、层级、透明度和变换，可撤销,TODO,,,,
 R09,0.1,缓存与费用,R08,按源哈希、模型版本、参数及蒙版复用，计费状态可核对,TODO,,,,
 R10,0.1,服务联测,R09,选定一家真实放大服务完成整条流程，离线与超限均可恢复,TODO,,,,
-P01,0.1,外部位图编辑,B10,选中图像导出副本并打开已配置的外部编辑程序,TODO,,,,
-P02,0.1,位图回填,P01,手动回选或检测保存，比较后替换，位置与层级不变,TODO,,,,
+P01,0.1,外部位图编辑,B10,选中图像导出副本并打开已配置的外部编辑程序,DONE,PR #104 合并 f5c57b2；选中图片打开外部编辑副本，独立工作副本不改原图；CI 全绿,PR #104 (f5c57b2),已 DONE；P02 已合并,git revert f5c57b2
+P02,0.1,位图回填,P01,手动回选或检测保存，比较后替换，位置与层级不变,DONE,PR #123 合并 7ead8a6；外部保存后比较并回填副本，保留原框与层级、支持一步撤销；CI 全绿,PR #123 (7ead8a6),已 DONE,git revert 7ead8a6
 P03,0.1,印前检查入口,B10,缺字体、边距、有效 PPI、出血、文字溢出可逐条定位,DONE,PR #81 合并 9a737b9；印前检查补充边距与出血警告，避免已删除对象触发跳页；CI 全绿,apps/tracedraw/src/ui,已 DONE,git revert 9a737b9
 P04,0.1,修复与复检,P03,修复后重新检查，残留阻断项不能进入生产导出,DONE,PR #91 合并 a711710；印前复检显示变化，阻止带缺失字体或溢出文字的 PDF/X 导出；CI 全绿,apps/tracedraw/src/ui,已 DONE；下一步 P05 矩形拼版向导（见 P05 证据）,git revert a711710
 P05,0.1,矩形拼版向导,B10,自定义纸张、间距、出血、旋转和份数，结果可预览,DONE,PR #86 合并 d438fb4；打印版式预览矩形拼版、张数与余量；CI 全绿,apps/tracedraw/src,已 DONE；下一步 P06 变量表格绑定（见 P06 证据）,git revert d438fb4
 P06,0.1,变量表格绑定,Q02,导入 CSV，校验空值、编号重复和超长姓名,DONE,PR #92 合并 274019e；导入 CSV 绑定编号与姓名，预览并逐行定位错误；CI 全绿,apps/tracedraw/src,已 DONE；下一步 P07 批量出图（见 P07 证据）,git revert 274019e
 P07,0.1,批量出图,P04 P05 P06,独立 PNG、PDF 和合并拼版 PDF 三种输出可选,DONE,PR #94 合并 bef532b；逐页导出 PNG/PDF 与合并拼版 PDF；CI 全绿,apps/tracedraw/src,已 DONE；下一步 P08 中断恢复,git revert bef532b
-P08,0.1,中断恢复,P07,终止后续做，已验证文件不重复生成，配方变化重新确认,TODO,,,,
+P08,0.1,中断恢复,P07,终止后续做，已验证文件不重复生成，配方变化重新确认,REVIEW,已添加恢复与损坏文件测试；待云端 CI 验证,apps/tracedraw/src/batch_output,待云端测试及人工验收，未标记 DONE,回退 P08 任务提交
 P09,0.1,真实接口联调,Q10,自选中转站模型能控制原生画布，真实生图后复用资产,TODO,,,,
 P10,0.1,首版整单验收,P02 P08 P09 U10 R10,U10、R10、S01 和 T01 至 T10 通过，提交构建、证据和回退说明,TODO,,,,
 C01,0.2,尺寸预设,P10,A4、210 × 285、800 × 1800 mm 横竖切换正确,TODO,,,,

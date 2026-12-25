@@ -447,13 +447,20 @@ pub fn build_request(
     secret: &Secret,
     prompt: &Prompt,
 ) -> Result<HttpRequest, ProviderError> {
+    request_with_body(config, secret, &build_body(config, prompt))
+}
+
+fn request_with_body(
+    config: &ProviderConfig,
+    secret: &Secret,
+    body: &Value,
+) -> Result<HttpRequest, ProviderError> {
     let base = config.validate().map_err(ProviderError::Config)?;
     if secret.is_empty() {
         return Err(ProviderError::Config(ConfigError::EmptySecret));
     }
     let url = base.endpoint(config.protocol.path());
-    let body = build_body(config, prompt);
-    let body = serde_json::to_string(&body).map_err(|_| ProviderError::BadResponse)?;
+    let body = serde_json::to_string(body).map_err(|_| ProviderError::BadResponse)?;
     Ok(HttpRequest {
         method: "POST",
         url,
@@ -892,12 +899,16 @@ impl<T: Transport> ProviderClient<T> {
         prompt: &Prompt,
     ) -> Result<ProviderReply, ProviderError> {
         let request = build_request(config, secret, prompt)?;
-        let response = self.transport.send(&request).map_err(|error| match error {
+        parse_reply(config.protocol, &self.send_once(&request)?)
+    }
+
+    fn send_once(&self, request: &HttpRequest) -> Result<String, ProviderError> {
+        let response = self.transport.send(request).map_err(|error| match error {
             TransportError::TimedOut => ProviderError::Timeout,
             TransportError::Failed(message) => ProviderError::Transport(message),
         })?;
         if (200..300).contains(&response.status) {
-            return parse_reply(config.protocol, &response.body);
+            return Ok(response.body);
         }
         Err(classify_status(
             response.status,
@@ -936,6 +947,170 @@ impl<T: Transport> ProviderClient<T> {
         })
     }
 }
+
+/// Structural validation only; binding and execution remain with the host.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PlanReply {
+    Plan(super::protocol::PlanSpec),
+    Advice(String),
+}
+
+const PLAN_TOOL: &str = "submit_plan";
+
+// The connection probe tolerates partial calls and item IDs; plans cannot.
+fn plan_turn(protocol: ProviderProtocol, body: &str) -> Result<ProviderReply, ProviderError> {
+    let bad = ProviderError::BadResponse;
+    let root: Value = serde_json::from_str(body).map_err(|_| ProviderError::BadResponse)?;
+    let reply = match protocol {
+        ProviderProtocol::ChatCompletions => {
+            let choices = root.get("choices").and_then(Value::as_array).ok_or(bad.clone())?;
+            let [choice] = choices.as_slice() else {
+                return Err(bad);
+            };
+            let message = choice.get("message").ok_or(bad.clone())?;
+            if message.get("function_call").is_some_and(|v| !v.is_null()) {
+                return Err(bad);
+            }
+            let reply = parse_chat_reply(&root)?;
+            if let Some(calls) = message.get("tool_calls").filter(|v| !v.is_null()) {
+                let calls = calls.as_array().ok_or(bad.clone())?;
+                if calls.len() != reply.tool_calls.len()
+                    || calls.iter().any(|c| {
+                        c.get("type").and_then(Value::as_str) != Some("function")
+                            || c.get("call_id").is_some()
+                    })
+                {
+                    return Err(bad);
+                }
+            }
+            let expected = if reply.tool_calls.is_empty() { "stop" } else { "tool_calls" };
+            if choice.get("finish_reason").is_some_and(|v| v != expected) {
+                return Err(bad);
+            }
+            reply
+        }
+        ProviderProtocol::Responses => {
+            if root.get("status").is_some_and(|v| v != "completed") {
+                return Err(bad);
+            }
+            let output = root.get("output").and_then(Value::as_array).ok_or(bad.clone())?;
+            for item in output {
+                if item.get("status").is_some_and(|v| v != "completed") {
+                    return Err(bad);
+                }
+                match item.get("type").and_then(Value::as_str) {
+                    Some("function_call") if item.get("call_id").is_some_and(Value::is_string) => {}
+                    Some("message") => {}
+                    _ => return Err(bad),
+                }
+            }
+            parse_responses_reply(&root)?
+        }
+    };
+    if reply.tool_calls.is_empty() && reply.text.trim().is_empty() {
+        return Err(bad);
+    }
+    Ok(reply)
+}
+
+impl<T: Transport> ProviderClient<T> {
+    /// Request one plan, acknowledging only a validated call. Never retry or execute it.
+    pub fn request_plan(
+        &self,
+        config: &ProviderConfig,
+        secret: &Secret,
+        prompt: &Prompt,
+    ) -> Result<PlanReply, ProviderError> {
+        let mut prompt = prompt.clone();
+        if !config.capabilities.tools {
+            prompt.system.get_or_insert_with(String::new).push_str(
+                "\nReturn only a JSON plan object, without prose or Markdown.",
+            );
+        }
+        let mut body = build_body(config, &prompt);
+        if config.capabilities.tools {
+            let mut function = json!({
+                "name": PLAN_TOOL,
+                "description": "Submit one complete schema 1 plan for validation only.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "schema": {"type": "integer"},
+                        "plan": {"type": "string"},
+                        "session": {"type": "string"},
+                        "page": {"type": "string"},
+                        "revision": {"type": "integer"},
+                        "selection": {"type": "array", "items": {"type": "string"}},
+                        "scope": {"type": "string"},
+                        "steps": {"type": "array", "items": {"type": "object"}}
+                    },
+                    "required": ["schema", "plan", "session", "page", "revision", "selection", "scope", "steps"]
+                },
+                "strict": false
+            });
+            body["tools"] = match config.protocol {
+                ProviderProtocol::ChatCompletions => json!([{"type":"function", "function":function}]),
+                ProviderProtocol::Responses => {
+                    function["type"] = json!("function");
+                    json!([function])
+                }
+            };
+            body["tool_choice"] = json!("required");
+            body["parallel_tool_calls"] = json!(false);
+        }
+        let turn = |body: &Value| {
+            let request = request_with_body(config, secret, body)?;
+            plan_turn(config.protocol, &self.send_once(&request)?)
+        };
+        let reply = turn(&body)?;
+        if reply.tool_calls.is_empty() {
+            if !config.capabilities.tools {
+                if let Ok(plan) = super::protocol::parse(&reply.text) {
+                    return Ok(PlanReply::Plan(plan));
+                }
+            }
+            return Ok(PlanReply::Advice(reply.text));
+        }
+        if !config.capabilities.tools {
+            return Err(ProviderError::BadResponse);
+        }
+        let [call] = reply.tool_calls.as_slice() else {
+            return Err(ProviderError::BadResponse);
+        };
+        if call.name != PLAN_TOOL || call.id.is_empty() || call.id.chars().any(char::is_whitespace) {
+            return Err(ProviderError::BadResponse);
+        }
+        let plan = super::protocol::parse(&call.arguments).map_err(|_| ProviderError::BadResponse)?;
+        let result = r#"{"validated":true}"#;
+        body["tool_choice"] = json!("none");
+        match config.protocol {
+            ProviderProtocol::ChatCompletions => {
+                let messages = body["messages"].as_array_mut().ok_or(ProviderError::BadResponse)?;
+                messages.push(json!({"role":"assistant", "tool_calls":[{
+                    "type":"function", "id":call.id,
+                    "function":{"name":PLAN_TOOL, "arguments":call.arguments}
+                }]}));
+                messages.push(json!({"role":"tool", "tool_call_id":call.id, "content":result}));
+            }
+            ProviderProtocol::Responses => {
+                body["input"] = json!([
+                    {"role":"user", "content":body["input"]},
+                    {"type":"function_call", "call_id":call.id,
+                     "name":PLAN_TOOL, "arguments":call.arguments},
+                    {"type":"function_call_output", "call_id":call.id, "output":result}
+                ]);
+            }
+        }
+        if !turn(&body)?.tool_calls.is_empty() {
+            return Err(ProviderError::BadResponse);
+        }
+        Ok(PlanReply::Plan(plan))
+    }
+}
+
+#[cfg(test)]
+#[path = "provider_q04_tests.rs"]
+mod q04_tests;
 
 #[cfg(test)]
 mod tests {

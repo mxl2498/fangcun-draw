@@ -18,6 +18,7 @@
 mod action_lines;
 mod ai;
 mod ai_image;
+pub mod ai_image_result;
 mod ai_photo;
 mod ai_retry;
 mod arrowhead_library;
