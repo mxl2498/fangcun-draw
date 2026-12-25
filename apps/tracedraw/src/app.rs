@@ -2483,6 +2483,8 @@ pub struct App {
     pub assistant_panel: crate::assistant::panel_input::PanelState,
     /// The Fangcun Assistant's multi-step instruction preview (B06/B08).
     pub assistant_sequence: Option<crate::assistant::sequence::SequencePreview>,
+    /// The connection manager's per-capability checks (R02).
+    pub assistant_capabilities: crate::assistant::capability_panel::CapabilityPanel,
     /// AI agents editing the open drawing (MCP), while allowed.
     #[cfg(not(target_arch = "wasm32"))]
     pub mcp_link: Option<crate::mcp_link::Link>,
@@ -4447,6 +4449,7 @@ impl App {
             assistant_requests: Default::default(),
             assistant_panel: Default::default(),
             assistant_sequence: None,
+            assistant_capabilities: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             mcp_link: None,
             find_state: Default::default(),

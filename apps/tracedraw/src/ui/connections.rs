@@ -6,6 +6,7 @@
 //! memory for this session and is never written to disk.
 
 use crate::app::App;
+use crate::assistant::capability_check::{Capability, Outcome};
 use crate::assistant::provider::{ConfigError, ProviderProtocol};
 use crate::connections::{key_ref_supported, Channel, Connection};
 use crate::i18n::{tr, trf};
@@ -44,6 +45,7 @@ pub(crate) fn body(app: &mut App, ui: &mut Ui) {
         let input = if index == 0 { &mut keys.0 } else { &mut keys.1 };
         group(app, ui, channel, input);
     }
+    capability_checks(app, ui, &keys);
     egui::CollapsingHeader::new(tr("dialog.preview"))
         .id_salt("service_capabilities")
         .show(ui, capability_preview);
@@ -276,9 +278,137 @@ fn key_status(ui: &mut Ui, conn: &Connection, key_input: &str) {
     );
 }
 
+/// R02: one row per capability, each with its own state and its own
+/// check button. A capability that fails is closed alone; the others
+/// keep their state. The check runs off the interface thread, so the
+/// panel stays usable while a service is slow.
+fn capability_checks(app: &mut App, ui: &mut Ui, keys: &(String, String)) {
+    let mut panel = std::mem::take(&mut app.assistant_capabilities);
+    if panel.poll() {
+        ui.ctx().request_repaint();
+    }
+    ui.add_space(6.0);
+    ui.label(egui::RichText::new(tr("conn.cap_title")).strong());
+    ui.label(
+        egui::RichText::new(tr("conn.cap_hint"))
+            .color(Tokens::text_dim())
+            .size(11.0),
+    );
+    ui.label(
+        egui::RichText::new(tr("conn.cap_note"))
+            .color(Tokens::text_dim())
+            .size(11.0),
+    );
+    let busy = panel.busy();
+    let mut start: Option<Capability> = None;
+    for capability in Capability::ALL {
+        ui.add_space(3.0);
+        let outcome = panel.outcome(capability).clone();
+        let running = panel.running() == Some(capability);
+        let color = match &outcome {
+            Outcome::Passed { .. } => OK,
+            Outcome::Failed(_) | Outcome::Unsupported(_) => ERROR,
+            Outcome::Unchecked => Tokens::text_dim(),
+        };
+        let declared = capability_declared(app, capability);
+        let button_key = if outcome.unchecked() {
+            "conn.cap_run"
+        } else {
+            "conn.cap_again"
+        };
+        let mut pressed = false;
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new(tr(capability.key())).size(11.0));
+            if running {
+                ui.label(
+                    egui::RichText::new(tr("conn.cap_checking"))
+                        .color(Tokens::text_dim())
+                        .size(11.0),
+                );
+            } else {
+                ui.label(
+                    egui::RichText::new(tr(outcome.key()))
+                        .color(color)
+                        .size(11.0),
+                );
+            }
+            // A capability the connection does not declare needs no
+            // request: the row stays, with the reason instead of a button.
+            if declared {
+                pressed = ui
+                    .add_enabled(
+                        !busy,
+                        crate::ui::btn_icons::Ib::with_text(button_key, tr(button_key)),
+                    )
+                    .clicked();
+            }
+        });
+        if !declared {
+            ui.label(
+                egui::RichText::new(tr("conn.cap_unsupported_not_declared"))
+                    .color(Tokens::text_dim())
+                    .size(11.0),
+            );
+        }
+        // Why a capability is closed, under its row.
+        match &outcome {
+            Outcome::Failed(failure) => {
+                ui.label(
+                    egui::RichText::new(tr(failure.key()))
+                        .color(Tokens::text_dim())
+                        .size(11.0),
+                );
+            }
+            Outcome::Unsupported(unsupported) => {
+                ui.label(
+                    egui::RichText::new(tr(unsupported.key()))
+                        .color(Tokens::text_dim())
+                        .size(11.0),
+                );
+            }
+            _ => {}
+        }
+        if pressed && start.is_none() {
+            start = Some(capability);
+        }
+    }
+    if let Some(capability) = start {
+        let conn = connection_for(app, capability);
+        panel.start(capability, &conn, session_key_for(capability, keys));
+        ui.ctx().request_repaint();
+    }
+    app.assistant_capabilities = panel;
+}
+
+/// Whether the connection a capability is checked on declares it.
+fn capability_declared(app: &App, capability: Capability) -> bool {
+    let conn = connection_for(app, capability);
+    crate::assistant::capability_check::Declarations::from_config(&conn.config()).get(capability)
+}
+
+/// The connection a capability is checked on: text and vision on the
+/// text connection, image generation and upscaling on the image one.
+fn connection_for(app: &App, capability: Capability) -> Connection {
+    let channel = match capability {
+        Capability::Text | Capability::Vision => Channel::Text,
+        Capability::Image | Capability::Upscale => Channel::Image,
+    };
+    app.settings.connections.channel(channel).clone()
+}
+
+/// The key typed for this session, when the user typed one for that
+/// connection.
+fn session_key_for<'a>(capability: Capability, keys: &'a (String, String)) -> &'a str {
+    match capability {
+        Capability::Text | Capability::Vision => &keys.0,
+        Capability::Image | Capability::Upscale => &keys.1,
+    }
+}
+
 #[cfg(test)]
 mod render_tests {
     use super::*;
+    use crate::assistant::capability_check::{CapabilityChecks, Failure};
 
     fn texts(app: &mut App, width: f32) -> Vec<String> {
         let ctx = crate::theme::ui_context();
@@ -353,5 +483,63 @@ mod render_tests {
         let drawn = texts(&mut app, 320.0);
         let all = drawn.join("\n");
         assert!(all.contains(&tr("conn.err_https")), "{drawn:?}");
+    }
+
+    /// R02: the four capabilities are listed with their own state, and a
+    /// capability nothing declares says so instead of offering a check.
+    #[test]
+    fn the_capability_rows_show_each_state_and_never_show_a_key() {
+        let mut app = App::headless();
+        let name = "TRACEDRAW_R02_UI_SECRET";
+        let secret = "sk-test-secret";
+        std::env::set_var(name, secret);
+        app.settings.connections.text.key_ref = format!("env:{name}");
+        app.settings.connections.text.model = "planner-1".into();
+        app.settings.connections.image.key_ref = format!("env:{name}");
+        app.settings.connections.image.model = "painter-2".into();
+
+        let drawn = texts(&mut app, 320.0);
+        let all = drawn.join("\n");
+        for capability in Capability::ALL {
+            assert!(all.contains(&tr(capability.key())), "{capability:?}: {drawn:?}");
+        }
+        assert!(all.contains(&tr("conn.cap_state_unchecked")), "{drawn:?}");
+        assert!(
+            all.contains(&tr("conn.cap_unsupported_not_declared")),
+            "an undeclared capability says so: {drawn:?}"
+        );
+        assert!(!all.contains(secret), "the key value was drawn: {all}");
+
+        std::env::remove_var(name);
+    }
+
+    /// R02: a failed capability is shown closed with its reason, and the
+    /// others keep their own state.
+    #[test]
+    fn a_failed_capability_is_shown_closed_with_its_reason() {
+        let mut app = App::headless();
+        app.settings.connections.text.model = "planner-1".into();
+        app.settings.connections.image.model = "painter-2".into();
+        let mut checks = CapabilityChecks::new();
+        checks.record(
+            Capability::Text,
+            Outcome::Failed(Failure::Unauthorized),
+        );
+        checks.record(
+            Capability::Image,
+            Outcome::Passed {
+                text: true,
+                tools: false,
+                model: Some("painter-2".to_string()),
+            },
+        );
+        app.assistant_capabilities = crate::assistant::capability_panel::CapabilityPanel::with_checks(checks);
+
+        let drawn = texts(&mut app, 320.0);
+        let all = drawn.join("\n");
+        assert!(all.contains(&tr("conn.cap_state_failed")), "{drawn:?}");
+        assert!(all.contains(&tr("conn.cap_state_passed")), "{drawn:?}");
+        assert!(all.contains(&tr("conn.cap_err_unauthorized")), "{drawn:?}");
+        assert!(all.contains(&tr("conn.cap_again")), "{drawn:?}");
     }
 }

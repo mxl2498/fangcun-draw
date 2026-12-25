@@ -28,8 +28,15 @@
 //! cancels it, and a late answer that no longer matches is refused without
 //! touching the canvas. `proof` is the proof copy (B09): the current page
 //! exported as a new PDF without touching the drawing's own file.
+//! `capability_check` is the per-capability connection check (R02): text,
+//! vision, image generation and upscaling are checked one by one, and a
+//! capability that fails closes itself alone. `capability_panel` is its
+//! state in the connection manager: one check at a time, off the
+//! interface thread.
 
 pub mod batch;
+pub mod capability_check;
+pub mod capability_panel;
 pub mod follow_up;
 pub mod guard;
 pub mod input;
