@@ -46,6 +46,7 @@ pub mod request;
 pub mod sequence;
 pub mod snapshot;
 pub mod style;
+pub mod teaching;
 
 #[cfg(test)]
 mod tests {

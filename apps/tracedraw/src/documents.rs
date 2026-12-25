@@ -349,6 +349,7 @@ impl App {
         self.selection.clear();
         self.assistant_requests.cancel_all();
         self.assistant_panel_state = Default::default();
+        crate::assistant::teaching::exit(self);
         self.assistant_panel.forget_targets();
         self.assistant_sequence = None;
         self.file = file;
@@ -491,6 +492,7 @@ impl App {
         self.active_doc = i;
         self.assistant_requests.cancel_all();
         self.assistant_panel_state = Default::default();
+        crate::assistant::teaching::exit(self);
         self.assistant_panel.forget_targets();
         self.assistant_sequence = None;
         // The status bar's message was about the other drawing (#1128).
@@ -605,6 +607,7 @@ impl App {
         self.end_transient_editing();
         self.assistant_requests.cancel_all();
         self.assistant_panel_state = Default::default();
+        crate::assistant::teaching::exit(self);
         self.assistant_panel.forget_targets();
         self.assistant_sequence = None;
         let i = self.active_doc.min(self.docs.len() - 1);
