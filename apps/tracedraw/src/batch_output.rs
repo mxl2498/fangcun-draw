@@ -201,12 +201,16 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui, st: &PrintState, close: &mu
         }
         ui.label(tr("p08.changed"));
         ui.horizontal_wrapped(|ui| {
-            if ui.button(tr("p08.confirm")).clicked() {
+            if ui
+                .add(Ib::with_text("export_docker.export", tr("p08.confirm")))
+                .rich_tip(crate::ui::tips::pair("p08.confirm", "p08.changed"))
+                .clicked()
+            {
                 start(app, pending.proof, pending.dir, Some(pending.input));
                 ui.data_mut(|d| d.remove::<ChangedRecipe>(key));
                 *close = true;
             }
-            if ui.button(tr("dialog.cancel")).clicked() {
+            if ui.add(Ib::new("dialog.cancel")).clicked() {
                 ui.data_mut(|d| d.remove::<ChangedRecipe>(key));
             }
         });
