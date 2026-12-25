@@ -34,13 +34,13 @@ U02,0.1,三档界面,U01,新手、标准、专业即时切换，选区与历史�
 U03,0.1,工作区切换,U02 Q01,设计、AI、图片、排版、印前、制作只按需加载,DONE,PR #82 合并 96e3d42；视图菜单按需进入六个工作区；CI 全绿,apps/tracedraw/src/ui/menus.rs,已 DONE；下一步 U04 渐进参数（见 U04 证据）,git revert 96e3d42
 U04,0.1,渐进参数,U03,折叠区显示非默认值摘要，能单项还原并查看单位,DONE,PR #83 合并 4a0089a；折叠显示拾取距离摘要并支持单项还原；CI 全绿,apps/tracedraw/src/ui/assistant_docker.rs,已 DONE；下一步 U05 命令搜索（见 U05 证据）,git revert 4a0089a
 U05,0.1,命令搜索,U04,用“抠图”“去背景”搜到同一入口，不支持时显示原因,DONE,PR #89 合并 0404e23；命令搜索支持中文同义词（“抠图”“去背景”同一入口），本地抠图在不支持时提示位图要求原因；CI 全绿,apps/tracedraw/src/ui/command_search.rs; PR #89 (0404e23),已 DONE；下一步 U06 情境提醒,git revert 0404e23
-U06,0.1,情境提醒,U05,拉伸、低清、越界仅在操作结束后提示，支持忽略,TODO,,,,
-U07,0.1,教学与演示,U06,同一动作可选看说明、演示、代做，演示不写入原稿,TODO,,,,
-U08,0.1,关闭 AI,U07,禁用后无模型联网请求，编辑、拼版、导出仍可用,TODO,,,,
-U09,0.1,辅助操作,U08,键盘可达、提示有文字，150% 缩放下按钮可见,TODO,,,,
+U06,0.1,情境提醒,U05,拉伸、低清、越界仅在操作结束后提示，支持忽略,DONE,PR #98 合并 486a449；情境提醒（变形/低清/越界）仅在操作结束后提示，可关闭，不自动改稿；CI 全绿,apps/tracedraw/src/assistant/reminder.rs,已 DONE；下一步 U07 教学与演示,git revert 486a449
+U07,0.1,教学与演示,U06,同一动作可选看说明、演示、代做，演示不写入原稿,DONE,PR #99 合并 9e58a07；精确移动支持看说明、隔离演示与确认后代做，复用预览确认；CI 全绿,apps/tracedraw/src/assistant/teaching.rs,已 DONE；下一步 U08 关闭 AI,git revert 9e58a07
+U08,0.1,关闭 AI,U07,禁用后无模型联网请求，编辑、拼版、导出仍可用,DONE,PR #100 合并 8c2cc3e；关闭 AI 后停止模型请求与重试，保留本地编辑、拼版与导出；CI 全绿,apps/tracedraw/src/assistant/request.rs,已 DONE；下一步 U09 辅助操作,git revert 8c2cc3e
+U09,0.1,辅助操作,U08,键盘可达、提示有文字，150% 缩放下按钮可见,DONE,PR #101 合并 b790465；快速开始与助手预览按钮显示键盘焦点、焦点进入滚动可见、窄窗自动换行，Tab 顺序不变；CI 全绿,apps/tracedraw/src/ui/keyboard_actions.rs,已 DONE；下一步 U10 新手试用（待真人试用，REVIEW）,git revert b790465
 U10,0.1,新手试用,U09,请三位首次使用者独立完成建稿和导出，记录卡点并复测,REVIEW,试用材料已备；真人初测 0/3、复测 0/3,docs/fangcun/reports/u10-trial.md,#102 待三位首次使用者独立建稿导出并记录卡点和复测结果,回退 U10 试用材料提交
 R01,0.1,能力注册表,Q03,按服务列出输入、输出、倍率、像素上限和版本,DONE,PR #79 合并 10729ad；连接管理内预览模拟服务的能力与版本（输入/输出/倍率/像素上限/版本，BTreeMap 注册表仅接受更新版本）；CI 全绿,apps/tracedraw/src/ui/connections.rs,已 DONE；下一步 R02 连接检测（Issue #70，Yangguo688 已认领）,git revert 10729ad
-R02,0.1,连接检测,R01,文本、视觉、生图、超分分别测试，失败只关闭对应能力,TODO,,,,
+R02,0.1,连接检测,R01,文本、视觉、生图、超分分别测试，失败只关闭对应能力,DONE,PR #97 合并 43723ea；新增 assistant/capability_check.rs 与 capability_panel.rs：文本/视觉/生图/超分逐项检测并独立保存（通过/失败/未检测/不支持），未声明能力不发请求，单项失败只关闭该项；后台线程检测+定期取回，不进密钥；24 语言包 22 键；CI 全绿。合并前维护者修复提交 24f24b8：Capability 别名避开 R01 结构体重名并合入 main。,apps/tracedraw/src/assistant/capability_check.rs; apps/tracedraw/src/assistant/capability_panel.rs; PR #97 (43723ea),已 DONE；下一步 R03 异步任务,git revert 43723ea
 R03,0.1,异步任务,R02,提交后持久化远端任务号，重启可查询，不重复提交,TODO,,,,
 R04,0.1,倍率推荐,R03,按目标 PPI 除以当前较低轴 PPI，取足够的最小支持倍率,TODO,,,,
 R05,0.1,预算确认,R04,显示发送范围、预估费用和上限，结果未知时不自动重发,TODO,,,,
