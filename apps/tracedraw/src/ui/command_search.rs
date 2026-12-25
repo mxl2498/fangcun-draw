@@ -552,6 +552,8 @@ fn gather(app: &mut App, ctx: &egui::Context) -> Vec<Found> {
         let key = f.key.clone();
         found.push(en(f, &key));
     }
+    let mut cutout_seen = false;
+    found.retain(|f| f.key != LOCAL_CUTOUT || !std::mem::replace(&mut cutout_seen, true));
     found
 }
 
@@ -1359,7 +1361,7 @@ mod tests {
         frame(&mut app, Vec::new());
         assert!(app.command_search.open);
         let recent = app.settings.search_recent.clone();
-        for query in ["抠图", "去背景", "摳圖", "去背"] {
+        for query in ["抠图", "去背景", "摳圖", "去背", "　去背景 "] {
             let hits = keys(&app.command_search.entries, query);
             assert_eq!(hits.first().map(String::as_str), Some(LOCAL_CUTOUT));
             assert_eq!(hits.iter().filter(|k| k.as_str() == LOCAL_CUTOUT).count(), 1);
