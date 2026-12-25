@@ -968,12 +968,12 @@ impl App {
 /// the Transparency tool (its bar has no colour button); with a colour
 /// node, unless Options asks for the transparency only in the colour
 /// button's picker, which holds it too (D#5383).
-fn node_bar_own_slider(app: &App, mask: bool) -> bool {
+pub(crate) fn node_bar_own_slider(app: &App, mask: bool) -> bool {
     mask || !app.settings.node_bar_one_transparency
 }
 
 /// The groove of the node bar's transparency slider, points.
-const NODE_BAR_RAIL: f32 = 70.0;
+pub(crate) const NODE_BAR_RAIL: f32 = 70.0;
 
 /// The node bar: under the picked colour node of the selected fill, as
 /// the reference program shows it, the node's colour (a swatch that opens

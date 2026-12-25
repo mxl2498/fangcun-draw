@@ -260,6 +260,36 @@ fn ctrl_z_while_typing_undoes_and_the_text_is_edited_on() {
     assert!(app.doc().find_shape(id).is_none());
 }
 
+/// All the characters of a new text cut, one Undo gives them back, with
+/// Ctrl+Z while typing and with Edit > Undo: finishing the emptied text
+/// took the Cut away with it, and Undo found nothing (#6943).
+#[test]
+fn undo_after_cutting_all_of_a_new_text_gives_it_back() {
+    for menu in [false, true] {
+        let (ctx, mut app, _) = setup();
+        app.set_tool(Tool::Text);
+        app.start_text(Point::new(20.0, 80.0), None);
+        app.text_insert("Sample text");
+        let id = app.text_edit.as_ref().expect("editing").shape;
+        if let Some(te) = app.text_edit.as_mut() {
+            te.anchor = 0;
+            te.caret = 11;
+        }
+        app.text_cut();
+        assert_eq!(app.edit_text(), "");
+        if menu {
+            app.undo();
+        } else {
+            tap(&ctx, &mut app, egui::Key::Z, Modifiers::COMMAND);
+        }
+        let text = match app.doc().find_shape(id).map(|s| &s.kind) {
+            Some(tracedraw_core::ShapeKind::Text { spans, .. }) => tracedraw_core::spans_text(spans),
+            _ => String::new(),
+        };
+        assert_eq!(text, "Sample text", "menu undo: {menu}");
+    }
+}
+
 /// Undo and Redo while typing put the caret where the characters
 /// changed, not where it happened to be (#5613): after the characters
 /// that came back, or where those that went were.

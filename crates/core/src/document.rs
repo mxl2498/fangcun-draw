@@ -573,8 +573,20 @@ fn paragraph_lines_with_align(kind: &ShapeKind, preserve_align: bool) -> Option<
         first_line_indent: 0.0,
         left_indent: 0.0,
         right_indent: 0.0,
+        bullets: false,
         ..para.clone()
     };
+    // The paragraphs' bullets, drawn by the frame before each paragraph's
+    // first line: a line of artistic text shows none, so each goes as a
+    // text of its own where the frame put it (#6937).
+    let bullets = (!para.vertical)
+        .then(|| {
+            let ranges = crate::paragraphs::paragraph_ranges(spans);
+            let styles = crate::paragraphs::paragraph_styles(spans, *align, para);
+            let nums = bullet_numbers(styles.iter().map(|(_, ps)| (ps.bullets, &ps.bullet)));
+            (ranges, styles, nums)
+        })
+        .filter(|(_, styles, _)| styles.iter().any(|(_, ps)| ps.bullets));
     let mut out = Vec::new();
     // Each line's parts between tabs, with where each starts (#1852).
     let mut pieces: Vec<(Vec<TextSpan>, f64, f64, TextAlign)> = Vec::new();
@@ -598,6 +610,38 @@ fn paragraph_lines_with_align(kind: &ShapeKind, preserve_align: bool) -> Option<
             sp.paragraph = None;
         }
         piece.retain(|sp| !sp.text.is_empty());
+        if let Some((ranges, styles, nums)) = &bullets {
+            let first = ranges.iter().position(|(a, _)| *a == line.start_char);
+            if let (Some(pi), Some(span)) = (first, piece.first()) {
+                if let Some((_, ps)) = styles.get(pi).filter(|(_, ps)| ps.bullets) {
+                    let label = ps.bullet.label(&ps.bullet_char, nums.get(pi).copied().unwrap_or(1));
+                    if !label.trim().is_empty() {
+                        let mut b = span.clone();
+                        b.text = label;
+                        if let Some(f) = ps.bullet.font.as_ref().filter(|f| !f.is_empty()) {
+                            b.font_family = f.clone();
+                        }
+                        if ps.bullet.size_pct.is_finite() && ps.bullet.size_pct > 0.0 {
+                            b.size_pt *= (ps.bullet.size_pct / 100.0).clamp(0.01, 100.0);
+                        }
+                        if ps.bullet.baseline_shift.is_finite() {
+                            b.baseline_shift_pt += ps.bullet.baseline_shift / (25.4 / 72.0);
+                        }
+                        if let Some(v) = ps.bullet.bold {
+                            b.bold = v;
+                        }
+                        if let Some(v) = ps.bullet.italic {
+                            b.italic = v;
+                        }
+                        if let Some(c) = ps.bullet.color {
+                            b.fill = Some(Fill::Solid(c));
+                        }
+                        let x = line.col_x + ps.left_indent + ps.bullet.lead();
+                        pieces.push((vec![b], x, line.baseline, TextAlign::Left));
+                    }
+                }
+            }
+        }
         // The parts between tabs, with where each starts.
         let line_chars: Vec<char> = piece.iter().flat_map(|sp| sp.text.chars()).collect();
         let mut parts = Vec::new();

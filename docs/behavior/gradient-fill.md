@@ -39,6 +39,13 @@ repeat and blend settings do not apply; the Transparency tool does not
 offer the type. `.cdr`, SVG and PDF get the closest radial gradient
 (`color_points::tests::color_points_are_added_coloured_moved_and_deleted`).
 
+The chosen point's bar on the drawing, under the point, holds its colour
+swatch, whose picker has a transparency slider at its bottom, and the
+point's own transparency slider beside it, as a colour node's bar does
+(#6953; Options can leave the picker's alone, as on that bar). One drag
+is one undo step "Colour Point"
+(`color_points::tests::the_point_bar_sets_the_points_transparency_in_one_step`).
+
 Each colour point has a spread (#3947, `Fountain::spreads`, 1 by
 default, 0.1 to 10): how far its colour reaches. The chosen point shows
 a ring round it, of radius spread x 15 % of the box diagonal, with a

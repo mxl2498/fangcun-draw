@@ -9088,6 +9088,23 @@ impl App {
         }
     }
 
+    /// Leave the text editing before an Undo. A text emptied by a Cut,
+    /// its last step, keeps its place, as the Undo gives its characters
+    /// back: finishing it took a new text away with every step it had,
+    /// the Cut among them, and the Undo then found nothing to undo or
+    /// undid an older edit (#6943).
+    pub(crate) fn leave_text_for_undo(&mut self) {
+        let cut_emptied = self.text_edit.is_some()
+            && self.engine.undo_label() == Some("Cut")
+            && self.edit_text().is_empty();
+        if cut_emptied {
+            self.ime_preedit.clear();
+            self.text_edit = None;
+        } else {
+            self.finish_text();
+        }
+    }
+
     pub fn finish_text(&mut self) {
         self.ime_preedit.clear();
         // A paragraph text frame stays when it is left empty: it is a
@@ -9281,6 +9298,10 @@ impl App {
             if self.text_selection_active() {
                 self.text_delete_forward();
             }
+        } else if self.tool == Tool::Shape && self.delete_chosen_segment() {
+            // A segment clicked on goes, as the Delete key takes it: the
+            // menu row and a key of the user's own for Delete took its end
+            // node instead (#6829).
         } else if self.nodes_chosen() {
             self.delete_selected_nodes();
         } else if !self.selected_guides.is_empty() && self.selection.is_empty() {
@@ -9656,7 +9677,46 @@ impl App {
             let c = self.doc().find_shape(id)?;
             (o.transform.determinant().abs() > 1e-12).then(|| c.transform * o.transform.inverse())
         };
-        let steps: Vec<Option<Affine>> = shapes.iter().map(|s| step_of(s.id)).collect();
+        // A copy moved and turned about its own centre (or turned, then
+        // moved) repeats both: the next copy turns about its own centre
+        // and moves on as far again. Taken as one turn about a point of
+        // the page, the step brought every other copy back onto the
+        // original: moved left and turned half round, Duplicate went
+        // left and right in turn (#6966). With a centre of rotation of
+        // its own, the step stays a turn about that point (#2375).
+        let own_pivot = {
+            let mut copies: Vec<ShapeId> = self.last_duplicate.iter().map(|(_, c)| *c).collect();
+            copies.sort();
+            self.pivots.several.contains_key(&copies)
+        };
+        let centred = |id: ShapeId, step: Affine| -> Affine {
+            if own_pivot || self.pivots.single.contains_key(&id) {
+                return step;
+            }
+            // Only a turn (with or without a move): a scaled or skewed
+            // copy repeats as before, about the same side (#3349).
+            let [a, b, c, d, _, _] = step.as_coeffs();
+            let turn = (a - d).abs() < 1e-9 && (b + c).abs() < 1e-9 && (a * d - b * c - 1.0).abs() < 1e-9;
+            if !turn || b.abs() < 1e-12 && a > 0.0 {
+                return step;
+            }
+            let Some(c) = self.doc().find_shape(id) else {
+                return step;
+            };
+            let Some((orig, _)) = self.last_duplicate.iter().find(|(_, k)| *k == id) else {
+                return step;
+            };
+            let Some(o) = self.doc().find_shape(*orig) else {
+                return step;
+            };
+            let mid = c.local_bounds().center();
+            let moved = (c.transform * mid) - (o.transform * mid);
+            Affine::translate(moved) * step * Affine::translate(-moved)
+        };
+        let steps: Vec<Option<Affine>> = shapes
+            .iter()
+            .map(|s| step_of(s.id).map(|m| centred(s.id, m)))
+            .collect();
         // Copies made in place and not changed since: the offset (#3520).
         let untouched = |m: &Option<Affine>| {
             m.is_some_and(|m| {
@@ -10864,7 +10924,7 @@ impl App {
             return;
         }
         self.curve_steps.clear();
-        self.finish_text();
+        self.leave_text_for_undo();
         if self.undo_duplicate_deselect() {
             return;
         }
@@ -16040,7 +16100,9 @@ mod tests {
         app.select(vec![a]);
         app.duplicate_in_place();
         let b = app.selection[0];
+        // Turned about a centre of rotation moved out of the copy.
         let pivot = Point::new(30.0, 5.0);
+        app.set_pivot(pivot);
         let turn = Affine::translate(pivot.to_vec2())
             * Affine::rotate(30f64.to_radians())
             * Affine::translate(-pivot.to_vec2());
@@ -16118,6 +16180,36 @@ mod tests {
         app.duplicate();
         let g = app.selection[0];
         assert!(near(t(&app, g), t(&app, f)));
+    }
+
+    /// The reporter's steps (#6966): a copy made in place (+), moved left
+    /// and turned half round. Each Duplicate after it goes on left, turned
+    /// half round again; taken as one turn about a point between the two,
+    /// every other copy came back onto the original.
+    #[test]
+    fn a_copy_moved_and_turned_half_round_repeats_along_a_line() {
+        let mut app = App::headless();
+        let a = app
+            .new_shape(ShapeKind::Rect {
+                rect: Rect::new(100.0, 0.0, 110.0, 20.0),
+                radius: 0.0,
+                corners: None,
+            })
+            .expect("rect");
+        app.select(vec![a]);
+        app.duplicate_in_place();
+        app.transform_selection(Affine::translate((-30.0, 0.0)));
+        let c = app.doc().find_shape(app.selection[0]).expect("copy").bounds().center();
+        app.transform_selection(
+            Affine::translate(c.to_vec2()) * Affine::rotate(std::f64::consts::PI) * Affine::translate(-c.to_vec2()),
+        );
+        let mid = |app: &App| app.doc().find_shape(app.selection[0]).expect("copy").bounds().center();
+        for k in 2..5 {
+            app.duplicate();
+            let m = mid(&app);
+            assert!((m.x - (105.0 - 30.0 * f64::from(k))).abs() < 1e-6, "copy {k} at {m:?}");
+            assert!((m.y - 10.0).abs() < 1e-6, "{m:?}");
+        }
     }
 
     /// #6614: a PDF opens under its own file's name in the tab and the

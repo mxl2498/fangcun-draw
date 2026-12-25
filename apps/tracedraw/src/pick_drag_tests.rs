@@ -4220,6 +4220,16 @@ fn delete_removes_a_clicked_segment_and_keeps_its_nodes() {
     // One undo step puts the side back.
     app.undo();
     assert_eq!(path_of(&app), before);
+    // Edit > Delete, which a key of the user's own for Delete runs, takes
+    // the segment too, not its end node (#6829).
+    click_at(&ctx, &mut app, at, Modifiers::NONE);
+    assert!(app.chosen_segment().is_some());
+    assert!(crate::ui::menus::run_command(&mut app, &ctx, "menu.edit.delete"));
+    let after = path_of(&app);
+    assert!(!has_close(&after), "{after:?}");
+    let mut a = corners(&after);
+    a.sort_by_key(key_of);
+    assert_eq!(a, b, "every corner stays");
 }
 
 #[test]
@@ -33055,6 +33065,28 @@ fn an_object_dropped_on_an_empty_clip_frame_goes_inside() {
     drag(&ctx, &mut app, from, to, Modifiers::NONE, Vec::new());
     assert_eq!(app.doc().top_level_of(square), Some(clip), "in the frame");
     assert!(app.drop_frame.is_none());
+}
+
+/// Extract Contents leaves the contents selected, not the empty frame:
+/// an arrow key moved the frame and left the contents behind (#6944).
+#[test]
+fn extracted_contents_come_out_selected() {
+    let (_ctx, mut app, first) = setup();
+    app.select(vec![first]);
+    app.delete_selection();
+    let (rect, text) = text_and_frame(&mut app, true, false);
+    app.place_inside(vec![text], rect);
+    let clip = app.doc().top_level_of(text).expect("clip frame");
+    app.select(vec![clip]);
+    app.extract_clip_contents();
+    assert_eq!(app.selection, vec![text], "the contents are picked");
+    app.settings.extract_frees_frame = true;
+    app.select(vec![text]);
+    app.place_inside(vec![text], clip);
+    let clip = app.doc().top_level_of(text).expect("clip frame again");
+    app.select(vec![clip]);
+    app.extract_clip_contents();
+    assert_eq!(app.selection, vec![text], "also when the frame is freed");
 }
 
 /// The Fit Objects to Path panel's Order list opens on a click and a

@@ -4427,14 +4427,61 @@ fn run_style_json(v: Ver, sp: &TextSpan, fill: Option<&Fill>, tech: &fonts::Face
         None => String::new(),
     };
     format!(
-        r#"{{"character":{{{}{}"angle":"0","outline":{},"RTL":{},"latin":{},"h_shift":"0","v_shift":"0","farEast":{}}}}}"#,
+        r#"{{"character":{{{}{}"angle":"{}","outline":{},"RTL":{},"latin":{},"h_shift":"{}","v_shift":"{}","farEast":{}}}}}"#,
         fill,
         caps_features_json(sp),
+        char_angle_code(Some(sp)),
         character_outline_json(v, sp.outline.as_ref()),
         font_json(v, Some(sp), 178, tech),
         font_json(v, Some(sp), 0, tech),
+        char_shift_codes(Some(sp)).0,
+        char_shift_codes(Some(sp)).1,
         font_json(v, Some(sp), 128, tech)
     )
+}
+
+/// A character or word spacing percentage as a style string's
+/// paragraph holds it: millionths of the space's width.
+fn spacing_code(pct: f64, lo: f64, hi: f64) -> i64 {
+    if pct.is_finite() {
+        (pct.clamp(lo, hi) * 10_000.0).round() as i64
+    } else {
+        0
+    }
+}
+
+/// A run's character angle as a style string holds it: millionths of a
+/// degree, counter-clockwise, as the reader takes it (#6942: every
+/// letter's angle went out as 0).
+fn char_angle_code(sp: Option<&TextSpan>) -> i64 {
+    let a = sp.map_or(0.0, |s| s.angle_deg);
+    if !a.is_finite() {
+        return 0;
+    }
+    (a.rem_euclid(360.0) * 1_000_000.0).round() as i64 % 360_000_000
+}
+
+/// A run's horizontal and vertical character shifts as a style string
+/// holds them: hundredths of the font size, the vertical one up, as the
+/// reader takes them (#6940: superscripts and subscripts set by a
+/// baseline shift went out on the baseline).
+fn char_shift_codes(sp: Option<&TextSpan>) -> (i64, i64) {
+    let Some(sp) = sp else {
+        return (0, 0);
+    };
+    let code = |x: f64| {
+        if x.is_finite() {
+            x.round().clamp(-10_000.0, 10_000.0) as i64
+        } else {
+            0
+        }
+    };
+    let up = if sp.size_pt > 0.0 {
+        sp.baseline_shift_pt / sp.size_pt * 100.0
+    } else {
+        0.0
+    };
+    (code(sp.offset_x_pct), code(up))
 }
 
 /// CMYK black, the colour of text and outlines that set none.
@@ -4706,6 +4753,7 @@ fn full_text_style(
     tabs: &[tracedraw_core::TabStop],
     tech: &fonts::FaceTech,
     frame_text: bool,
+    spacing: (f64, f64),
 ) -> String {
     // Paragraph text holds one `tabs` member, among the members of
     // [`FRAME_TEXT_PARAGRAPH`]: the paragraph's own stops when it has
@@ -4738,11 +4786,20 @@ fn full_text_style(
     format!(
         concat!(
             r#"{{"character":{{{fill},"#,
-            r#""angle":"0","outline":{outline},"#,
-            r#""RTL":{rtl},"latin":{latin},"h_shift":"0","v_shift":"0","farEast":{far}}},"frame":{{}},"#,
-            r#""paragraph":{{{frame_members}"interCharSpacing":"0","thickOverlineAbsolute":"0","thickAbsolute":"0","dblStrikeout2Thickness":"45455","dblStrikeout2Distance":"287878","dblOverline1Absolute":"0","maxInterCharSpacing":"2000000","dblUnderline1Distance":"-90909","dblOverline2Absolute":"0","dblStrikeout1Distance":"378788","dblStrikeout1Absolute":"0","thickThickness":"90909","dblUnderline2Distance":"-181819","dblUnderline2Thickness":"45455","interLineSpacing":"{leading}","dblOverline1Thickness":"45455","afterParaSpacing":"0","thickOverlineThickness":"90909","spacingMethod":"1","dblStrikeout2Absolute":"0","thickStrikeoutAbsolute":"0","thinThickness":"45455","interLangSpacing":"0","interWordSpacing":"1000000","maxInterWordSpacing":"3000000","thinAbsolute":"0","dblUnderline1Absolute":"0","dblUnderline2Absolute":"0","dblUnderline1Thickness":"45455","thinOverlineAbsolute":"0","thinOverlineThickness":"45455","thinDistance":"-90909","beforeParaSpacing":"{leading}","dblOverline2Distance":"890910","thinOverlineDistance":"845455","dblOverline2Thickness":"45455","thinStrikeoutAbsolute":"0","dblOverline1Distance":"800000","thinStrikeoutDistance":"333333","minInterWordSpacing":"600000","thinStrikeoutThickness":"45455","thickDistance":"-90909","thickOverlineDistance":"868182","thickStrikeoutDistance":"356060","thickStrikeoutThickness":"90909","dblStrikeout1Thickness":"45455",{tabs}"justify":"{justify}"}}}}"#
+            r#""angle":"{angle}","outline":{outline},"#,
+            r#""RTL":{rtl},"latin":{latin},"h_shift":"{h_shift}","v_shift":"{v_shift}","farEast":{far}}},"frame":{{}},"#,
+            r#""paragraph":{{{frame_members}"interCharSpacing":"{char_spacing}","thickOverlineAbsolute":"0","thickAbsolute":"0","dblStrikeout2Thickness":"45455","dblStrikeout2Distance":"287878","dblOverline1Absolute":"0","maxInterCharSpacing":"2000000","dblUnderline1Distance":"-90909","dblOverline2Absolute":"0","dblStrikeout1Distance":"378788","dblStrikeout1Absolute":"0","thickThickness":"90909","dblUnderline2Distance":"-181819","dblUnderline2Thickness":"45455","interLineSpacing":"{leading}","dblOverline1Thickness":"45455","afterParaSpacing":"0","thickOverlineThickness":"90909","spacingMethod":"1","dblStrikeout2Absolute":"0","thickStrikeoutAbsolute":"0","thinThickness":"45455","interLangSpacing":"0","interWordSpacing":"{word_spacing}","maxInterWordSpacing":"3000000","thinAbsolute":"0","dblUnderline1Absolute":"0","dblUnderline2Absolute":"0","dblUnderline1Thickness":"45455","thinOverlineAbsolute":"0","thinOverlineThickness":"45455","thinDistance":"-90909","beforeParaSpacing":"{leading}","dblOverline2Distance":"890910","thinOverlineDistance":"845455","dblOverline2Thickness":"45455","thinStrikeoutAbsolute":"0","dblOverline1Distance":"800000","thinStrikeoutDistance":"333333","minInterWordSpacing":"600000","thinStrikeoutThickness":"45455","thickDistance":"-90909","thickOverlineDistance":"868182","thickStrikeoutDistance":"356060","thickStrikeoutThickness":"90909","dblStrikeout1Thickness":"45455",{tabs}"justify":"{justify}"}}}}"#
         ),
         tabs = tabs,
+        // Character and word spacing in millionths of the space's width
+        // (1000000, the space as the font has it, is the files' default
+        // word spacing): they went out as the defaults and came back so
+        // (#6938).
+        char_spacing = spacing_code(spacing.0, -100.0, 2000.0),
+        word_spacing = spacing_code(spacing.1, 0.0, 2000.0),
+        angle = char_angle_code(sp),
+        h_shift = char_shift_codes(sp).0,
+        v_shift = char_shift_codes(sp).1,
         fill = fill_json(&colour),
         outline = character_outline_json(v, sp.and_then(|s| s.outline.as_ref())),
         rtl = font_json(v, sp, 178, tech),
@@ -8502,6 +8559,9 @@ impl<'a> Writer<'a> {
                 tabs,
                 &self.tech,
                 frame.is_some(),
+                format.map_or((para.char_spacing_pct, para.word_spacing_pct), |f| {
+                    (f.char_spacing_pct, f.word_spacing_pct)
+                }),
             );
             t.u32(style_for(align)).zeros(1);
             if frame.is_none() {

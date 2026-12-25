@@ -6156,7 +6156,11 @@ impl App {
         } else {
             self.engine.undo_label()
         } == Some(crate::text_editing::AUTOCORRECT_STEP);
-        self.finish_text();
+        if redo {
+            self.finish_text();
+        } else {
+            self.leave_text_for_undo();
+        }
         if self.doc().find_shape(te.shape).is_none() {
             return;
         }

@@ -2788,6 +2788,20 @@ fn apply_paragraph_members(
             }
             continue;
         }
+        // Character and word spacing, millionths of the space's width
+        // (#6938: they were skipped, and a file's spacing came back as
+        // the defaults).
+        if lk == "intercharspacing" || lk == "interwordspacing" {
+            if let Some(n) = v.num() {
+                let f = n / 1_000_000.0;
+                if lk == "intercharspacing" && f.is_finite() && f.abs() <= 20.0 {
+                    s.char_spacing = Some(f);
+                } else if lk == "interwordspacing" && f.is_finite() && (0.0..=20.0).contains(&f) {
+                    s.word_spacing = Some(f);
+                }
+            }
+            continue;
+        }
         if lk.contains("underline")
             || lk.contains("overline")
             || lk.contains("strikeout")

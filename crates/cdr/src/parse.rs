@@ -568,6 +568,14 @@ const OBJ_PAINTER: u32 = 39;
 /// The number (`spnd`) of the object a painterly brush stroke's linked
 /// group draws round (the first u32 of this argument).
 const ARG_PAINTER_OBJECT: u32 = 10;
+/// The object a painterly brush stroke is drawn round: the one the link
+/// table (`lnkt`) links its group to, or else the number its argument 10
+/// holds.
+#[derive(Clone, Copy, Debug)]
+enum PainterObject {
+    Linked(u32),
+    Named(u32),
+}
 /// Length of the drop shadow record (argument 3000 of its linked group).
 const DROP_SHADOW_RECORD_LEN: usize = 107;
 /// The margin between a paragraph text placed inside an object and the
@@ -870,6 +878,9 @@ struct Ctx<'a> {
     pending_inks: Option<tracedraw_core::picture_inks::PictureInks>,
     /// The palette of the 1-bit picture of the bitmap object just read.
     pending_mono: Option<[[u8; 3]; 2]>,
+    /// The object just read named a fill record of no fill: a 1-bit
+    /// picture's light pixels are then left clear (#6963).
+    pending_no_fill: bool,
     /// The 1-bit pictures already coloured, by the picture they came from
     /// and the two colours: a picture placed many times is coloured once
     /// (#5164).
@@ -1031,6 +1042,7 @@ impl<'a> Ctx<'a> {
             pending_cmyk: false,
             pending_inks: None,
             pending_mono: None,
+            pending_no_fill: false,
             mono_coloured: HashMap::new(),
             clip_groups: HashMap::new(),
             pending_clip: None,
@@ -5481,7 +5493,7 @@ impl<'a> Ctx<'a> {
     fn painter_record(
         &mut self,
         group: &Chunk,
-    ) -> Option<(Color, f64, tracedraw_core::painterly::Painterly, Option<u32>)> {
+    ) -> Option<(Color, f64, tracedraw_core::painterly::Painterly, Option<PainterObject>)> {
         let lgob = group.children.iter().find(|k| k.is(b"lgob"))?;
         let loda = lgob.children.iter().find(|k| k.is(b"loda"))?;
         let d = self.data(loda);
@@ -5492,11 +5504,18 @@ impl<'a> Ctx<'a> {
         let style = *l.args.iter().find(|a| a.ty == ARG_STYLE_STRING)?;
         let style = self.read_object_style_string(d, style)?;
         let (color, size, brush) = text::painter_outline(&style)?;
-        let object = l
-            .args
-            .iter()
-            .find(|a| a.ty == ARG_PAINTER_OBJECT)
-            .and_then(|a| self.reader_at(d.get(..a.end)?, a.off).u32());
+        // The link table names the object when the file has one (#6946:
+        // six strokes listed before their six photos, linked 1 to 2, 3 to
+        // 4 and so on, while argument 10 held 3, 9, 8, 7, 8 and 6).
+        let object = match self.linked_object(group) {
+            Some(n) => Some(PainterObject::Linked(n)),
+            None => l
+                .args
+                .iter()
+                .find(|a| a.ty == ARG_PAINTER_OBJECT)
+                .and_then(|a| self.reader_at(d.get(..a.end)?, a.off).u32())
+                .map(PainterObject::Named),
+        };
         self.painter_links = true;
         Some((color, size, brush, object))
     }
@@ -5641,6 +5660,7 @@ impl<'a> Ctx<'a> {
         self.pending_text_transform = None;
         self.pending_frame_number = None;
         self.pending_length_corners = [false; 4];
+        self.pending_no_fill = false;
         let mut v3_envelope_of: Option<(Affine, Rect, tracedraw_core::envelope::Frame, Affine)> =
             None;
         let chain = trfd
@@ -5766,6 +5786,7 @@ impl<'a> Ctx<'a> {
                     if let Some(fid) = self.reader_at(d, arg.off).u32() {
                         if let Some(f) = self.fills.get(&fid) {
                             fill = f.fill.clone();
+                            self.pending_no_fill = matches!(fill, Fill::None);
                         }
                     }
                 }
@@ -6814,7 +6835,9 @@ impl<'a> Ctx<'a> {
                             }
                         }
                         if let Some(palette) = self.pending_mono.take() {
-                            colour_mono_bitmap(&mut shape, palette, &mut self.mono_coloured);
+                            let clear = std::mem::take(&mut self.pending_no_fill);
+                            let done = &mut self.mono_coloured;
+                            colour_mono_bitmap(&mut shape, palette, clear, done);
                         }
                         if let Some(crop) = self.pending_crop.take() {
                             shape = crop_to_clip_frame(shape, crop, ids);
@@ -7232,16 +7255,26 @@ impl<'a> Ctx<'a> {
         out: &mut Vec<Shape>,
         first: usize,
         ids: &mut tracedraw_core::id::IdSource,
-        painters: Vec<((Color, f64, tracedraw_core::painterly::Painterly, Option<u32>), usize)>,
+        painters: Vec<((Color, f64, tracedraw_core::painterly::Painterly, Option<PainterObject>), usize)>,
     ) {
         // Inserted curves move the later objects down one place each.
         let mut added = 0;
         for ((color, size, brush, number), at) in painters {
             let at = at + added;
-            let index = number
-                .and_then(|n| self.spnd_shapes.get(&n).copied())
-                .and_then(|id| out[first..].iter().position(|s| s.id == id).map(|i| i + first))
-                .or_else(|| (at < out.len()).then_some(at));
+            let found = |n: u32| {
+                self.spnd_shapes
+                    .get(&n)
+                    .and_then(|id| out[first..].iter().position(|s| s.id == *id))
+                    .map(|i| i + first)
+            };
+            // An object the link table names and that was not read (a
+            // picture whose image is missing) gets no stroke: the next
+            // object is not its object.
+            let index = match number {
+                Some(PainterObject::Linked(n)) => found(n),
+                Some(PainterObject::Named(n)) => found(n).or_else(|| (at < out.len()).then_some(at)),
+                None => (at < out.len()).then_some(at),
+            };
             let Some(i) = index else {
                 self.report
                     .warn("a painterly brush stroke whose object was not found; left out");
@@ -8222,6 +8255,10 @@ impl<'a> Ctx<'a> {
                             // 26 file's scaled photograph) is cropped by a
                             // few hundredths of it, far below a fixed 0.05.
                             let tol = (rect.width().max(rect.height()) * 0.0005).max(1e-6);
+                            // The bounds alone do not tell: with a corner
+                            // moved inwards along a side they are still the
+                            // picture's, so the outline must cover its
+                            // whole area too (#6960).
                             let full = b
                                 .map(|b| {
                                     (b.x0 - rect.x0).abs() < tol
@@ -8229,6 +8266,7 @@ impl<'a> Ctx<'a> {
                                         && (b.x1 - rect.x1).abs() < tol
                                         && (b.y1 - rect.y1).abs() < tol
                                         && n <= 5
+                                        && covers(&path, rect, tol)
                                 })
                                 .unwrap_or(true);
                             if !full && !path.elements().is_empty() {
@@ -8763,13 +8801,21 @@ fn decode_bitmap(
 /// colour for its dark pixels, the fill colour for its light ones, each
 /// kept from the picture when not set. Neither is drawn as an outline
 /// or a fill of its own: a coloured 1-bit picture opened black, framed
-/// by an outline of the colour it had (#3410).
+/// by an outline of the colour it had (#3410). A picture whose object
+/// names a fill of no fill (`clear`) leaves its light pixels clear, so
+/// what lies under it shows: a coloured drawing kept as a black and
+/// white picture in a logo covered the logo in white boxes (#6963).
 ///
 /// Each picture is coloured once for each pair of colours (`done`), and
 /// not at all when its colours stay: a drawing with large 1-bit pictures
 /// placed hundreds of times took minutes to open, each placing
 /// unpacking and packing its picture again (#5164).
-fn colour_mono_bitmap(shape: &mut Shape, palette: [[u8; 3]; 2], done: &mut MonoColoured) {
+fn colour_mono_bitmap(
+    shape: &mut Shape,
+    palette: [[u8; 3]; 2],
+    clear: bool,
+    done: &mut MonoColoured,
+) {
     let ShapeKind::Bitmap { png, .. } = &mut shape.kind else {
         return;
     };
@@ -8780,7 +8826,7 @@ fn colour_mono_bitmap(shape: &mut Shape, palette: [[u8; 3]; 2], done: &mut MonoC
     };
     shape.stroke = None;
     shape.fill = Fill::None;
-    if ink.is_none() && paper.is_none() {
+    if ink.is_none() && paper.is_none() && !clear {
         return;
     }
     let luma = |c: [u8; 3]| 299 * c[0] as u32 + 587 * c[1] as u32 + 114 * c[2] as u32;
@@ -8793,10 +8839,10 @@ fn colour_mono_bitmap(shape: &mut Shape, palette: [[u8; 3]; 2], done: &mut MonoC
     if let Some(c) = paper {
         to[1 - dark] = c;
     }
-    if to == palette {
+    if to == palette && !clear {
         return;
     }
-    let key = (png.as_ptr() as usize, png.len(), to);
+    let key = (png.as_ptr() as usize, png.len(), to, clear);
     if let Some(made) = done.get(&key) {
         *png = made.clone();
         return;
@@ -8812,7 +8858,8 @@ fn colour_mono_bitmap(shape: &mut Shape, palette: [[u8; 3]; 2], done: &mut MonoC
             (0..3).map(|i| (rgb[i] as i32 - q[i] as i32).unsigned_abs()).sum()
         };
         let i = usize::from(near(palette[1]) < near(palette[0]));
-        rgba.extend_from_slice(&[to[i][0], to[i][1], to[i][2], c.alpha()]);
+        let alpha = if clear && i != dark { 0 } else { c.alpha() };
+        rgba.extend_from_slice(&[to[i][0], to[i][1], to[i][2], alpha]);
     }
     // A black and white picture stays one in the colours it is given
     // (#6554), marked so.
@@ -8826,7 +8873,7 @@ fn colour_mono_bitmap(shape: &mut Shape, palette: [[u8; 3]; 2], done: &mut MonoC
 
 /// 1-bit pictures coloured, by the picture's bytes (where they lie and
 /// how many) and the two colours.
-type MonoColoured = HashMap<(usize, usize, [[u8; 3]; 2]), tracedraw_core::SharedBytes>;
+type MonoColoured = HashMap<(usize, usize, [[u8; 3]; 2], bool), tracedraw_core::SharedBytes>;
 
 #[cfg(not(target_arch = "wasm32"))]
 fn bitmap_cpu_slots(logical: usize) -> usize {
@@ -9123,6 +9170,16 @@ fn renumber(shape: &mut Shape, ids: &mut tracedraw_core::id::IdSource) {
         }
         _ => {}
     }
+}
+
+/// Whether the outline `path`, closed, covers the whole of `rect`, give or
+/// take `tol` along each side. For an outline that lies inside `rect`.
+fn covers(path: &BezPath, rect: Rect, tol: f64) -> bool {
+    let mut closed = path.clone();
+    if !matches!(closed.elements().last(), Some(tracedraw_core::geometry::PathEl::ClosePath)) {
+        closed.close_path();
+    }
+    rect.area() - tracedraw_core::geometry::Shape::area(&closed).abs() <= tol * (rect.width() + rect.height())
 }
 
 fn crop_to_clip_frame(
@@ -11633,7 +11690,7 @@ pub(crate) mod tests {
                 ..Default::default()
             });
             s.fill = fill;
-            colour_mono_bitmap(&mut s, [[0, 0, 0], [255, 255, 255]], &mut HashMap::new());
+            colour_mono_bitmap(&mut s, [[0, 0, 0], [255, 255, 255]], false, &mut HashMap::new());
             let ShapeKind::Bitmap { png, .. } = &s.kind else {
                 panic!("not a picture")
             };
@@ -11656,6 +11713,44 @@ pub(crate) mod tests {
         let (s, px) = picture(None, Fill::None);
         assert_eq!(px, vec![[0, 0, 0], [255, 255, 255]]);
         assert!(s.stroke.is_none());
+    }
+
+    /// A black and white picture whose object names a fill of no fill
+    /// shows its dark pixels in the outline colour and leaves its light
+    /// ones clear, so the logo under it shows (#6963).
+    #[test]
+    fn a_one_bit_picture_with_no_fill_leaves_its_light_pixels_clear() {
+        let png = encode_png(2, 1, &[0, 0, 0, 255, 255, 255, 255, 255]);
+        let mut s = Shape::new(
+            tracedraw_core::ShapeId(1),
+            ShapeKind::Bitmap {
+                rect: Rect::new(0.0, 0.0, 2.0, 1.0),
+                width_px: 2,
+                height_px: 1,
+                png: png.into(),
+                fx: None,
+            },
+        );
+        s.stroke = Some(tracedraw_core::Stroke {
+            color: Color::rgb8(245, 134, 29),
+            ..Default::default()
+        });
+        colour_mono_bitmap(&mut s, [[0, 0, 0], [255, 255, 255]], true, &mut HashMap::new());
+        let ShapeKind::Bitmap { png, .. } = &s.kind else {
+            panic!("not a picture")
+        };
+        let pm = tiny_skia::Pixmap::decode_png(png).expect("png");
+        let px: Vec<[u8; 4]> = pm
+            .pixels()
+            .iter()
+            .map(|p| {
+                let c = p.demultiply();
+                [c.red(), c.green(), c.blue(), c.alpha()]
+            })
+            .collect();
+        assert_eq!(px[0], [245, 134, 29, 255]);
+        assert_eq!(px[1][3], 0, "the light pixel is clear");
+        assert!(s.stroke.is_none() && matches!(s.fill, Fill::None));
     }
 
     /// #5164: a 1-bit picture placed many times in the same colours is
@@ -11681,7 +11776,7 @@ pub(crate) mod tests {
                 color: c,
                 ..Default::default()
             });
-            colour_mono_bitmap(&mut s, [[0, 0, 0], [255, 255, 255]], done);
+            colour_mono_bitmap(&mut s, [[0, 0, 0], [255, 255, 255]], false, done);
             let ShapeKind::Bitmap { png, .. } = s.kind else {
                 panic!("not a picture")
             };
@@ -14758,6 +14853,53 @@ pub(crate) mod tests {
         }
     }
 
+    /// #6960: a crop with one corner moved along the bottom side has the
+    /// picture's own bounds and as many points as the whole box.
+    #[test]
+    fn a_crop_with_the_bounds_of_the_picture_still_crops() {
+        let mut bmp = u32s(&[42]);
+        bmp.extend_from_slice(&[0; 50]);
+        bmp.extend_from_slice(&u32s(&[5, 0, 2, 2, 0, 24, 0, 16]));
+        bmp.extend_from_slice(&[0; 32]);
+        bmp.extend_from_slice(&[0, 0, 255, 0, 255, 0, 0, 0]);
+        bmp.extend_from_slice(&[255, 0, 0, 255, 255, 255, 0, 0]);
+        let object = |left: i32| {
+            let mut c = i32s(&[0, 0, 254_000, 254_000]);
+            c.extend_from_slice(&[0; 32]);
+            c.extend_from_slice(&u32s(&[42]));
+            c.extend_from_slice(&[0; 20]);
+            c.extend_from_slice(&u32s(&[5]));
+            c.extend_from_slice(&i32s(&[
+                left, 0, 254_000, 0, 254_000, 254_000, 0, 254_000, left, 0,
+            ]));
+            c.extend_from_slice(&[0x0c, 0x44, 0x44, 0x44, 0x48]);
+            list(
+                b"obj ",
+                &chunk(b"loda", &loda(OBJ_BITMAP, &[(ARG_COORDS, c)])),
+            )
+        };
+        let body = [
+            chunk(b"mcfg", &mcfg(13, 2_540_000, 2_540_000)),
+            chunk(b"bmp ", &bmp),
+            list(b"page", &list(b"layr", &[object(100_000), object(0)].concat())),
+        ]
+        .concat();
+        let (doc, rep) = parse(&riff(b"CDRD", &body), 13);
+        assert_eq!(rep.shapes, 2, "{:?}", rep.warnings);
+        // File order is front to back: the whole box is drawn first.
+        let shapes = &doc.pages[0].layers[0].shapes;
+        assert!(
+            matches!(shapes[0].kind, ShapeKind::Bitmap { .. }),
+            "{:?}",
+            shapes[0].kind
+        );
+        assert!(
+            matches!(shapes[1].kind, ShapeKind::ClipFrame { .. }),
+            "{:?}",
+            shapes[1].kind
+        );
+    }
+
     #[test]
     fn a_crop_of_a_few_hundredths_of_a_small_picture_still_crops() {
         // Same bitmap as the test below, placed in a 25.4 mm square.
@@ -15029,7 +15171,7 @@ pub(crate) mod tests {
             color: Color::rgb8(33, 30, 31),
             ..Default::default()
         });
-        colour_mono_bitmap(&mut s, [[0, 0, 0], [255, 255, 255]], &mut HashMap::new());
+        colour_mono_bitmap(&mut s, [[0, 0, 0], [255, 255, 255]], false, &mut HashMap::new());
         let ShapeKind::Bitmap { png, .. } = &s.kind else {
             panic!("a picture")
         };
@@ -16136,6 +16278,79 @@ pub(crate) mod tests {
         let shapes = &doc.pages[0].layers[0].shapes;
         assert_eq!(shapes.len(), 1);
         painted(&shapes[0]);
+    }
+
+    /// Painterly brush strokes listed together before their objects
+    /// (#6946, the reporter's version 27 page of six photos): the link
+    /// table links each stroke's group to its object, while argument 10
+    /// holds other numbers. Each stroke went round the wrong photo, two
+    /// round the first one, and with a photo left out round the drawing
+    /// after it.
+    #[test]
+    fn painterly_brush_strokes_go_round_the_objects_the_link_table_names() {
+        let v = 27u16;
+        let identity = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+        let ellipse = |x: i32, number: u32| {
+            let mut c = i32s(&[x, -100_000, x + 200_000, 100_000]);
+            c.extend_from_slice(&u32s(&[0]));
+            list(
+                b"obj ",
+                &[
+                    chunk(b"spnd", &u32s(&[number])),
+                    chunk(b"loda", &loda(OBJ_ELLIPSE, &[(ARG_COORDS, c)])),
+                    chunk(b"trfd", &trfd(v, identity)),
+                ]
+                .concat(),
+            )
+        };
+        let painter = |number: u32, rgb: &str, arg: u32| {
+            let style = format!(
+                r#"{{"outline":{{"color":"RGB255,USER,{rgb},100,8273965b-a0fd-4e34-a5c2-a29720146cc3"}},"painter":{{"category":"Sponges","seed":"1","size":"32242","transparency":"0","variant":"Grainy"}}}}"#
+            );
+            let style = [u32s(&[1]), style_string(v, &style)].concat();
+            list(
+                b"lnkg",
+                &[
+                    chunk(b"spnd", &u32s(&[number])),
+                    list(
+                        b"lgob",
+                        &chunk(
+                            b"loda",
+                            &loda(OBJ_PAINTER, &[(ARG_STYLE_STRING, style), (ARG_PAINTER_OBJECT, u32s(&[arg]))]),
+                        ),
+                    ),
+                ]
+                .concat(),
+            )
+        };
+        // Two entries: group 1 linked to object 2, group 3 to object 4.
+        let mut lnkt = u32s(&[52, 2, 12, 20, 32, 0x100, 1, 2, 0x100, 3, 4]);
+        lnkt.resize(52, 0);
+        let red = tracedraw_core::Color::rgb8(194, 33, 62);
+        let blue = tracedraw_core::Color::rgb8(0, 51, 153);
+        let page = |objects: Vec<u8>| {
+            let body = [
+                chunk(b"mcfg", &mcfg(v, 2_540_000, 2_540_000)),
+                chunk(b"lnkt", &lnkt),
+                list(b"page", &list(b"layr", &objects)),
+            ]
+            .concat();
+            parse(&riff(b"CDRD", &body), v).0
+        };
+        let strokes = [painter(1, "194,33,62", 4), painter(3, "0,51,153", 2)].concat();
+        let doc = page([strokes.clone(), ellipse(0, 2), ellipse(300_000, 4)].concat());
+        let shapes = &doc.pages[0].layers[0].shapes;
+        assert_eq!(shapes.len(), 2);
+        let color = |s: &Shape| s.stroke.as_ref().filter(|st| st.painterly.is_some()).map(|st| st.color);
+        // The layer lists its objects from the bottom: object 4, then 2.
+        assert_eq!(color(&shapes[1]), Some(red));
+        assert_eq!(color(&shapes[0]), Some(blue));
+        // Object 2 left out (here: not in the file): its stroke is left
+        // out too, and object 4 keeps only its own.
+        let doc = page([strokes, ellipse(300_000, 4)].concat());
+        let shapes = &doc.pages[0].layers[0].shapes;
+        assert_eq!(shapes.len(), 1, "{shapes:?}");
+        assert_eq!(color(&shapes[0]), Some(blue));
     }
 
     /// A drop shadow of a group (#5698, the reporter's version 15 file):
