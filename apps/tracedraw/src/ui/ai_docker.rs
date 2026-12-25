@@ -201,6 +201,7 @@ pub fn connection(app: &mut App, ui: &mut Ui) {
     // usual ones of its kind.
     let choices = app.ai_model_choices();
     let hidden = app.ai_models_hidden();
+    let enabled = app.ai_features_on();
     let mut fetch = false;
     let prefs = &mut app.settings.ai;
     let anthropic = prefs.provider == Provider::Anthropic;
@@ -307,7 +308,10 @@ pub fn connection(app: &mut App, ui: &mut Ui) {
                 if hidden {
                     ui.checkbox(&mut app.ai.show_all_models, tr("ai.show_all_models"));
                 }
-                if ui.ibutton("ai.refresh_models").clicked() {
+                if ui
+                    .add_enabled(enabled, crate::ui::btn_icons::Ib::new("ai.refresh_models"))
+                    .clicked()
+                {
                     fetch = true;
                     ui.close();
                 }

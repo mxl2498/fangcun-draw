@@ -6,7 +6,6 @@
 //! by itself (see `trace_preview.rs`): no Preview button. See
 //! docs/behavior/bitmap-tracing.md.
 
-use crate::ui::btn_icons::IconUi;
 use crate::app::App;
 use crate::i18n::{tr, trf};
 use crate::theme::Tokens;
@@ -749,11 +748,17 @@ fn enlarge_section(app: &mut App, ui: &mut Ui) {
         } else {
             dim(ui, tr("dialog.trace_enlarge_sharpen"));
             let r = ui
-                .ibutton("dialog.trace_enlarge_download")
+                .add_enabled(
+                    app.ai_features_on(),
+                    crate::ui::btn_icons::Ib::new("dialog.trace_enlarge_download"),
+                )
                 .rich_tip(crate::ui::tips::keyed("dialog.trace_enlarge_download"));
             mark(ui, "enlarge_download", r.rect);
             if r.clicked() {
-                crate::upscale::start_download();
+                crate::upscale::start_download(app.ai_features_on());
+            }
+            if !app.ai_features_on() {
+                dim(ui, tr("aiui.banner_off"));
             }
             if let Some(e) = crate::upscale::download_failed() {
                 ui.label(

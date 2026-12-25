@@ -1243,6 +1243,10 @@ impl App {
     /// Send `http` for `job`. A service that is busy for the moment is
     /// asked again by itself, a few times (`ai_retry.rs`, #2037).
     pub(crate) fn ai_image_send(&mut self, http: HttpRequest, job: Job) {
+        if !self.ai_features_on() {
+            self.ai_image.status = ImageStatus::Failed(tr("aiimg.off"));
+            return;
+        }
         self.ai_image.remember_sent(http.clone());
         let call = crate::ai_retry::Call::start(http, MAX_REPLY, self.ai_image.fake);
         self.ai_image.pending.push(Pending { call, job });
@@ -1525,6 +1529,10 @@ impl App {
     /// Fetch the service's image models (nothing when it makes drawings
     /// only).
     pub fn ai_image_fetch_models(&mut self) {
+        if !self.ai_features_on() {
+            self.status = tr("aiimg.off");
+            return;
+        }
         if self.ai_image.busy() {
             return;
         }
@@ -1552,6 +1560,10 @@ impl App {
     /// Take in answers that arrived. True while some are still on their
     /// way.
     pub fn poll_ai_image(&mut self) -> bool {
+        if !self.ai_features_on() {
+            self.ai_image_cancel();
+            return false;
+        }
         use crate::ai_retry::Polled;
         let (fake, fake_wait) = (self.ai_image.fake, self.ai_image.fake_wait);
         let mut i = 0;
