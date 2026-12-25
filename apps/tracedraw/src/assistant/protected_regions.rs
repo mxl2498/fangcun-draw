@@ -7,6 +7,7 @@ use tracedraw_core::{document::ShapeKind, Shape, ShapeId};
 pub enum Blocked {
     Protected,
     InvalidSize,
+    SourceMismatch,
     InvalidMask,
     Qr(QrError),
 }
@@ -21,15 +22,26 @@ pub enum Region {
 
 pub fn regions(roots: &[Shape]) -> Vec<(ShapeId, Region)> {
     let mut result = Vec::new();
+    visit(roots, |shape, region| {
+        if let Some(region) = region {
+            result.push((shape.id, region));
+        }
+    });
+    result
+}
+
+fn visit<'a>(roots: &'a [Shape], mut inspect: impl FnMut(&'a Shape, Option<Region>)) {
     let mut stack: Vec<_> = roots.iter().rev().map(|s| (s, false)).collect();
     while let Some((shape, inherited)) = stack.pop() {
         let protected = inherited || shape.locked || !shape.visible;
         let region = match &shape.kind {
             ShapeKind::Group { children } => {
+                inspect(shape, None);
                 stack.extend(children.iter().rev().map(|s| (s, protected)));
                 continue;
             }
             ShapeKind::ClipFrame { frame, contents } => {
+                inspect(shape, None);
                 stack.extend(contents.iter().rev().map(|s| (s, protected)));
                 stack.push((frame.as_ref(), true));
                 continue;
@@ -41,9 +53,8 @@ pub fn regions(roots: &[Shape]) -> Vec<(ShapeId, Region)> {
             }
             _ => Region::Vector,
         };
-        result.push((shape.id, region));
+        inspect(shape, Some(region));
     }
-    result
 }
 
 /// The optional source-sized mask marks pixels to preserve, not pixels to send.
@@ -54,12 +65,20 @@ pub fn checked_replacement(
     mut candidate: Bitmap,
     ignore: Option<&[bool]>,
 ) -> Result<Bitmap, Blocked> {
-    let items = regions(roots);
-    let mut matches = items.iter().filter(|(id, _)| *id == target);
-    let Some((_, Region::Bitmap { width, height })) = matches.next().copied() else {
+    let mut found = None;
+    let mut duplicate = false;
+    visit(roots, |shape, region| {
+        if shape.id == target && found.replace((shape, region)).is_some() {
+            duplicate = true;
+        }
+    });
+    let Some((shape, Some(Region::Bitmap { width, height }))) = found else {
         return Err(Blocked::Protected);
     };
-    if matches.next().is_some() {
+    let ShapeKind::Bitmap { png, fx: None, .. } = &shape.kind else {
+        return Err(Blocked::Protected);
+    };
+    if duplicate {
         return Err(Blocked::Protected);
     }
     if width == 0 || height == 0 || (width, height) != (before.width(), before.height()) {
@@ -73,6 +92,18 @@ pub fn checked_replacement(
         return Err(Blocked::InvalidSize);
     }
     super::protected_qr::checked_size(&candidate).map_err(Blocked::Qr)?;
+    let decoder = image::codecs::png::PngDecoder::new(std::io::Cursor::new(png.as_ref()))
+        .map_err(|_| Blocked::SourceMismatch)?;
+    if image::ImageDecoder::dimensions(&decoder) != (width, height) {
+        return Err(Blocked::SourceMismatch);
+    }
+    let source = image::DynamicImage::from_decoder(decoder)
+        .map_err(|_| Blocked::SourceMismatch)?
+        .into_rgba8();
+    if source.as_raw().as_slice() != before.pixels() {
+        return Err(Blocked::SourceMismatch);
+    }
+    drop(source);
     if let Some(mask) = ignore {
         if mask.len() != before.pixels().len() / 4 {
             return Err(Blocked::InvalidMask);
@@ -109,7 +140,7 @@ mod tests {
             rect: Rect::new(0., 0., 30., 30.),
             width_px: 64,
             height_px: 64,
-            png: Vec::new().into(),
+            png: crate::bitmap_fx::encode(&image::RgbaImage::from_pixel(64, 64, image::Rgba([255; 4]))).unwrap().into(),
             fx: None,
         })
     }
@@ -171,6 +202,20 @@ mod tests {
             (ShapeId(1), Region::Protected),
             (ShapeId(3), Region::Text),
         ]);
+    }
+
+    #[test]
+    fn rejects_unrelated_pixels_corrupt_sources_and_ambiguous_containers() {
+        let unrelated = Bitmap::solid(64, 64, [254; 4]).unwrap();
+        let output = Bitmap::solid(128, 128, [255; 4]).unwrap();
+        assert_eq!(checked_replacement(&[image()], ShapeId(1), &unrelated, output, None), Err(Blocked::SourceMismatch));
+        let mut corrupt = image();
+        if let ShapeKind::Bitmap { png, .. } = &mut corrupt.kind {
+            *png = Vec::new().into();
+        }
+        assert_eq!(replace(&[corrupt], None), Err(Blocked::SourceMismatch));
+        let group = Shape::new(ShapeId(1), ShapeKind::Group { children: vec![image()] });
+        assert_eq!(replace(&[group], None), Err(Blocked::Protected));
     }
 
     #[test]
