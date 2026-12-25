@@ -8,6 +8,7 @@ use crate::{
     ui::{btn_icons::Ib, dialogs::PrintState, tips::RichTip},
 };
 use render::Mode;
+use std::path::PathBuf;
 use std::sync::Arc;
 use tracedraw_core::Document;
 
@@ -18,6 +19,36 @@ struct Proof {
     records: usize,
     doc: Arc<Document>,
     image: egui::TextureHandle,
+}
+
+#[derive(Clone)]
+struct ChangedRecipe {
+    proof: Proof,
+    dir: PathBuf,
+    input: String,
+}
+
+fn start(app: &mut App, p: Proof, dir: PathBuf, new_recipe: Option<String>) {
+    let done = tr("p07.done");
+    let failed = tr("p07.failed");
+    let conflict = tr("p07.conflict");
+    app.start_print_job(move || {
+        let dir = if let Some(input) = new_recipe {
+            store::separate_folder(&dir, &input, p.records, render::kind(p.mode))
+                .map_err(|e| format!("{failed}: {e}"))?
+        } else {
+            dir
+        };
+        render::write(&p.doc, p.records, p.mode, &dir).map_err(|e| {
+            let reason = if e.kind() == std::io::ErrorKind::AlreadyExists {
+                conflict
+            } else {
+                failed
+            };
+            format!("{reason}: {e}")
+        })?;
+        Ok(format!("{done} · {}", dir.display()))
+    });
 }
 
 fn prepare(app: &App, st: &PrintState, mode: Mode) -> Result<Document, String> {
@@ -82,6 +113,8 @@ pub(crate) fn clear(ctx: &egui::Context) {
         let key = egui::Id::new("batch-proof");
         d.remove::<Proof>(key);
         d.remove::<String>(key);
+        d.remove::<ChangedRecipe>(key);
+        d.remove::<bool>(key);
     });
 }
 
@@ -106,6 +139,11 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui, st: &PrintState, close: &mu
         return;
     };
     let key = egui::Id::new("batch-proof");
+    if ui.data(|d| d.get_temp::<bool>(key).unwrap_or(false)) {
+        ui.data_mut(|d| d.remove::<bool>(key));
+        *close = true;
+        return;
+    }
     let kind = key.with("mode");
     let mut mode = ui.data(|d| d.get_temp::<Mode>(kind)).unwrap_or_default();
     let old_mode = mode;
@@ -154,6 +192,25 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui, st: &PrintState, close: &mu
             });
         });
     }
+    if let Some(pending) = ui.data(|d| d.get_temp::<ChangedRecipe>(key)) {
+        if pending.proof.source != (app.engine.instance(), app.engine.revision()) {
+            ui.data_mut(|d| d.remove::<ChangedRecipe>(key));
+            app.status = tr("p07.preview");
+            return;
+        }
+        ui.label(tr("p08.changed"));
+        ui.horizontal_wrapped(|ui| {
+            if ui.button(tr("p08.confirm")).clicked() {
+                start(app, pending.proof, pending.dir, Some(pending.input));
+                ui.data_mut(|d| d.remove::<ChangedRecipe>(key));
+                *close = true;
+            }
+            if ui.button(tr("dialog.cancel")).clicked() {
+                ui.data_mut(|d| d.remove::<ChangedRecipe>(key));
+            }
+        });
+        return;
+    }
     ui.horizontal_wrapped(|ui| {
         if ui
             .add_enabled(
@@ -165,27 +222,27 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui, st: &PrintState, close: &mu
             .clicked()
         {
             if let Some(p) = sample {
+                let ctx = ui.ctx().clone();
                 files::pick_folder_with(token, None, move |app, dir| {
                     if p.source != (app.engine.instance(), app.engine.revision()) {
                         app.status = tr("p07.preview");
                         return;
                     }
-                    let done = tr("p07.done");
-                    let failed = tr("p07.failed");
-                    let conflict = tr("p07.conflict");
-                    app.start_print_job(move || {
-                        render::write(&p.doc, p.records, p.mode, &dir).map_err(|e| {
-                            let reason = if e.kind() == std::io::ErrorKind::AlreadyExists {
-                                conflict
-                            } else {
-                                failed
-                            };
-                            format!("{reason}: {e}")
-                        })?;
-                        Ok(format!("{done} · {}", dir.display()))
+                    let check = render::input_hash(&p.doc).and_then(|input| {
+                        store::changed(&dir, &input, p.records, render::kind(p.mode))
+                            .map(|changed| (input, changed))
                     });
+                    match check {
+                        Ok((input, true)) => {
+                            ctx.data_mut(|d| d.insert_temp(key, ChangedRecipe { proof: p, dir, input }));
+                        }
+                        Ok((_, false)) => {
+                            start(app, p, dir, None);
+                            ctx.data_mut(|d| d.insert_temp(key, true));
+                        }
+                        Err(e) => app.status = format!("{}: {e}", tr("p07.failed")),
+                    }
                 });
-                *close = true;
             }
         }
         if ui
