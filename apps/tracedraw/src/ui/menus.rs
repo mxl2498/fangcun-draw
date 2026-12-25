@@ -5829,12 +5829,15 @@ pub(crate) fn effect_docker_open(app: &App, tab: DockerTab) -> bool {
     }
 }
 
+pub(super) fn bitmap_selected(app: &App) -> bool {
+    app.selected_rc()
+        .iter()
+        .any(|s| matches!(s.kind, ShapeKind::Bitmap { .. }))
+}
+
 fn bitmaps_menu(app: &mut App, ui: &mut Ui) {
     let has = !app.selection.is_empty();
-    let has_bitmap = app
-        .selected_shapes()
-        .iter()
-        .any(|s| matches!(s.kind, ShapeKind::Bitmap { .. }));
+    let has_bitmap = bitmap_selected(app);
     if item(ui, "menu.bitmaps.convert_to_bitmap", "", has) {
         app.dialog = Dialog::ConvertToBitmap(Default::default());
     }
