@@ -50,7 +50,13 @@ pub(crate) fn menu_popup_style(style: &mut egui::Style) {
 /// window's edge; the pop-up then moves to fit inside the window.
 pub(crate) fn body<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     let limit = screen_body_limit(ui);
-    body_within(ui, limit, add)
+    body_within(ui, limit, false, add)
+}
+
+/// [`body`] with the hint that its rows go on below the view (#96).
+fn body_hinted<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let limit = screen_body_limit(ui);
+    body_within(ui, limit, true, add)
 }
 
 /// The tallest a menu body may be anywhere in the window: the window's
@@ -78,8 +84,15 @@ fn body_limit(room: f32) -> f32 {
     room.max(3.0 * ROW_HEIGHT)
 }
 
-/// A menu body at most `max_height` tall; taller rows scroll.
-fn body_within<R>(ui: &mut Ui, max_height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+/// A menu body at most `max_height` tall; taller rows scroll. With
+/// `hint`, a soft fade and a small arrow mark the bottom while rows are
+/// left below the view (#96).
+fn body_within<R>(
+    ui: &mut Ui,
+    max_height: f32,
+    hint: bool,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> R {
     let width_id = ui.id().with("menu_width");
     let width = ui.ctx().data(|d| d.get_temp::<f32>(width_id));
     if let Some(w) = width {
@@ -88,7 +101,7 @@ fn body_within<R>(ui: &mut Ui, max_height: f32, add: impl FnOnce(&mut Ui) -> R) 
     // The pop-up's room is last frame's size (or a default on its first
     // frame); the rows may need more, up to the limit.
     ui.set_max_height(max_height);
-    egui::ScrollArea::vertical()
+    let out = egui::ScrollArea::vertical()
         .id_salt("menu_scroll")
         .max_height(max_height)
         .show(ui, |ui| {
@@ -96,8 +109,81 @@ fn body_within<R>(ui: &mut Ui, max_height: f32, add: impl FnOnce(&mut Ui) -> R) 
                 ui.set_min_width(w);
             }
             body_rows(ui, width_id, add)
-        })
-        .inner
+        });
+    if hint {
+        paint_more_below(ui, &out);
+    }
+    out.inner
+}
+
+/// The band over the bottom of a menu body while rows are left below
+/// its view, or `None` when every row fits or the bottom is in view.
+/// `content` is the full height of the rows, `view` the visible part,
+/// `offset` how far down it has been scrolled (#96).
+fn more_below_strip(
+    content: egui::Vec2,
+    view: egui::Rect,
+    offset: egui::Vec2,
+) -> Option<egui::Rect> {
+    let left = content.y - view.height() - offset.y;
+    if left <= 0.5 {
+        return None;
+    }
+    let height = left.min(ROW_HEIGHT).min(view.height() * 0.5);
+    if height <= 0.0 {
+        return None;
+    }
+    Some(egui::Rect::from_min_max(
+        egui::pos2(view.left(), view.bottom() - height),
+        egui::pos2(view.right(), view.bottom()),
+    ))
+}
+
+/// A soft fade over the last visible row and a small down arrow, so a
+/// long menu says it has more rows below (#96). Painted as shapes only:
+/// they take no input, so the rows under them stay fully clickable.
+fn paint_more_below<R>(ui: &mut Ui, out: &egui::containers::scroll_area::ScrollAreaOutput<R>) {
+    let Some(strip) = more_below_strip(out.content_size, out.inner_rect, out.state.offset) else {
+        return;
+    };
+    let fill = crate::theme::menu_fill(crate::theme::Tokens::menu());
+    // A stepped fade from clear to the menu's own colour, matching the
+    // body in both light and dark themes and with translucent menus.
+    let steps = 6;
+    for i in 0..steps {
+        let t0 = i as f32 / steps as f32;
+        let t1 = (i + 1) as f32 / steps as f32;
+        let band = egui::Rect::from_min_max(
+            egui::pos2(strip.left(), strip.top() + strip.height() * t0),
+            egui::pos2(strip.right(), strip.top() + strip.height() * t1),
+        );
+        let a = (fill.a() as f32 * t1 * t1).round() as u8;
+        ui.painter().rect_filled(
+            band,
+            0.0,
+            egui::Color32::from_rgba_unmultiplied(fill.r(), fill.g(), fill.b(), a),
+        );
+    }
+    // A small chevron pointing down, centred in the bottom edge.
+    let c = egui::pos2(strip.center().x, strip.bottom() - 5.0);
+    ui.painter().add(egui::epaint::PathShape::convex_polygon(
+        vec![
+            c + egui::vec2(-4.0, -2.5),
+            c + egui::vec2(4.0, -2.5),
+            c + egui::vec2(0.0, 2.5),
+        ],
+        crate::theme::Tokens::text_dim(),
+        egui::Stroke::NONE,
+    ));
+    #[cfg(test)]
+    MORE_BELOW.with(|m| *m.borrow_mut() = Some(strip));
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The bottom hint's strip the last frame drew (tests).
+    static MORE_BELOW: std::cell::RefCell<Option<egui::Rect>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 fn body_rows<R>(ui: &mut Ui, width_id: egui::Id, add: impl FnOnce(&mut Ui) -> R) -> R {
@@ -1283,6 +1369,11 @@ pub(crate) fn sub<R>(ui: &mut Ui, key: &str, add: impl FnOnce(&mut Ui) -> R) {
     let _ = sub_row(ui, key, add);
 }
 
+/// [`sub`] whose body hints when its rows go on below the view (#96).
+fn sub_hinted<R>(ui: &mut Ui, key: &str, add: impl FnOnce(&mut Ui) -> R) {
+    let _ = sub_row_inner(ui, key, false, true, add);
+}
+
 /// A submenu whose dynamic target list can keep its static branch available.
 pub(crate) fn sub_dynamic<R>(
     ui: &mut Ui,
@@ -1290,18 +1381,19 @@ pub(crate) fn sub_dynamic<R>(
     has_dynamic_items: bool,
     add: impl FnOnce(&mut Ui) -> R,
 ) {
-    let _ = sub_row_dynamic(ui, key, has_dynamic_items, add);
+    let _ = sub_row_inner(ui, key, has_dynamic_items, false, add);
 }
 
 /// [`sub`], returning the row when it was drawn.
 fn sub_row<R>(ui: &mut Ui, key: &str, add: impl FnOnce(&mut Ui) -> R) -> Option<egui::Response> {
-    sub_row_dynamic(ui, key, false, add)
+    sub_row_inner(ui, key, false, false, add)
 }
 
-fn sub_row_dynamic<R>(
+fn sub_row_inner<R>(
     ui: &mut Ui,
     key: &str,
     has_dynamic_items: bool,
+    hint: bool,
     add: impl FnOnce(&mut Ui) -> R,
 ) -> Option<egui::Response> {
     let add = |ui: &mut Ui| {
@@ -1356,7 +1448,11 @@ fn sub_row_dynamic<R>(
     }
     egui::containers::menu::SubMenu::new().show(ui, &resp, |ui| {
         ui.set_min_width(MENU_WIDTH);
-        body(ui, add)
+        if hint {
+            body_hinted(ui, add)
+        } else {
+            body(ui, add)
+        }
     });
     Some(resp)
 }
@@ -2016,6 +2112,44 @@ mod tests {
                 assert!(pictured.iter().any(|k| k == tab.key()), "{}", tab.key());
             }
         }
+    }
+
+    /// #96: a long menu body hints at the bottom only while rows are
+    /// left below the view: none when all rows fit, one at the top, one
+    /// part-way down, and none once the bottom is in view.
+    #[test]
+    fn a_long_menu_body_hints_only_while_rows_are_below() {
+        let view = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(250.0, 260.0));
+        let short = egui::vec2(250.0, 200.0);
+        let long = egui::vec2(250.0, 800.0);
+        assert!(super::more_below_strip(short, view, egui::Vec2::ZERO).is_none());
+        let top = super::more_below_strip(long, view, egui::Vec2::ZERO).expect("the hint");
+        assert_eq!(top.bottom(), view.bottom());
+        assert!(top.height() > 0.0 && top.height() <= super::ROW_HEIGHT);
+        let mid = super::more_below_strip(long, view, egui::vec2(0.0, 300.0)).expect("the hint");
+        assert_eq!(mid.bottom(), view.bottom());
+        assert!(super::more_below_strip(long, view, egui::vec2(0.0, 540.0)).is_none());
+    }
+
+    /// #96: only the hinted body draws the mark, and it disappears once
+    /// the rows fit.
+    #[test]
+    fn the_more_below_hint_is_drawn_by_hinted_long_bodies_only() {
+        let ctx = crate::theme::ui_context();
+        let rows = |ui: &mut Ui| {
+            for _ in 0..20 {
+                super::item(ui, "menu.view.toggle_wireframe", "", true);
+            }
+        };
+        let strip = |hint: bool, max_height: f32| {
+            super::MORE_BELOW.with(|m| *m.borrow_mut() = None);
+            run_frame(&ctx, |ui| super::body_within(ui, max_height, hint, rows));
+            super::MORE_BELOW.with(|m| *m.borrow())
+        };
+        assert!(strip(false, 120.0).is_none(), "plain body has no hint");
+        let hinted = strip(true, 120.0).expect("the hint");
+        assert!(hinted.height() > 0.0 && hinted.height() <= super::ROW_HEIGHT);
+        assert!(strip(true, 1000.0).is_none(), "fitting rows have no hint");
     }
 
     #[test]
@@ -3673,7 +3807,7 @@ pub fn menu_bar(app: &mut App, ui: &mut Ui) {
                         |ui| {
                             ui.set_min_width(MENU_WIDTH);
                             let limit = below_body_limit(ui, title_bottom);
-                            body_within(ui, limit, |ui| f(ui))
+                            body_within(ui, limit, false, |ui| f(ui))
                         },
                     )
                     .response;
@@ -6965,7 +7099,7 @@ fn window_menu(app: &mut App, ui: &mut Ui) {
         }
     });
     sep(ui);
-    sub(ui, "menu.window.dockers", |ui| panels_menu(app, ui));
+    sub_hinted(ui, "menu.window.dockers", |ui| panels_menu(app, ui));
     // The Objects panel folded to the selection's layers, or to its
     // layers alone, with keys of one's own (#5800).
     if item(ui, "menu.window.collapse_layer", "", !app.selection.is_empty()) {
@@ -7410,7 +7544,7 @@ mod empty_context_submenu_tests {
         let mut drawn = false;
         let mut output = context.run_ui(Default::default(), |ui| {
             let _scope = Scope::new(preferences, scene);
-            drawn = sub_row_dynamic(ui, key, dynamic, |_| ()).is_some();
+            drawn = sub_row_inner(ui, key, dynamic, false, |_| ()).is_some();
         });
         output.textures_delta.clear();
         drawn
