@@ -1,11 +1,13 @@
-//! Offline, single-use approval of an upscaled bitmap. Only confirmation edits the drawing.
+//! Offline, single-use approval of an upscaled or edited bitmap. Only confirmation edits the drawing.
 
 use super::guard::{check_app, GuardPolicy};
 use super::nondestruct_edit::Bitmap;
+use super::nondestruct_manifest::{EditManifest, ALPHA_STRAIGHT, COLOR_BITS, COLOR_MODEL};
 use super::snapshot::SelectionSnapshot;
 use crate::app::App;
 use crate::bitmap_fx;
 use tracedraw_core::document::Shape;
+use tracedraw_core::geometry::Rect;
 use tracedraw_core::{Command, ShapeKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15,6 +17,7 @@ pub enum ReplaceError {
     Blocked,
     UnsupportedSource,
     InvalidScale,
+    InvalidEdit,
     EncodingFailed,
     ApplyFailed,
 }
@@ -63,14 +66,71 @@ impl PendingReplacement {
         if bitmap_fx::decode(png).map(|image| image.dimensions()) != Some((*width_px, *height_px)) {
             return Err(ReplaceError::UnsupportedSource);
         }
+        Self::encode(snapshot, &shape.kind, *rect, candidate)
+    }
+
+    /// Prepare an H07 edit against the selection captured at dispatch. Use the
+    /// local task and capability digest, never values copied from the reply.
+    pub fn prepare_edit_from(
+        app: &App,
+        snapshot: SelectionSnapshot,
+        task: &str,
+        digest: &str,
+        manifest_json: &str,
+        candidate: &Bitmap,
+    ) -> Result<Self, ReplaceError> {
+        let shape = checked_target(app, &snapshot)?;
+        let ShapeKind::Bitmap {
+            rect,
+            width_px,
+            height_px,
+            png,
+            ..
+        } = &shape.kind
+        else {
+            return Err(ReplaceError::InvalidSelection);
+        };
+        let edit = EditManifest::parse(manifest_json).map_err(|_| ReplaceError::InvalidEdit)?;
+        // H07 emits straight RGBA8. A crop can shrink the working copy before
+        // masking or color adjustment, but no edit can enlarge the source.
+        if !edit.succeeded
+            || edit.reason.is_some()
+            || edit.alpha != ALPHA_STRAIGHT
+            || edit.color.model != COLOR_MODEL
+            || edit.color.bits != COLOR_BITS
+            || edit.color.icc_sha256.is_some()
+            || edit.width_px != candidate.width()
+            || edit.height_px != candidate.height()
+            || !(1..=*width_px).contains(&edit.width_px)
+            || !(1..=*height_px).contains(&edit.height_px)
+        {
+            return Err(ReplaceError::InvalidEdit);
+        }
+        // H07 checksums cover decoded pixels, not the encoded PNG file.
+        let source = bitmap_fx::decode(png)
+            .filter(|image| image.dimensions() == (*width_px, *height_px))
+            .ok_or(ReplaceError::UnsupportedSource)?;
+        edit.check(task, digest, candidate.pixels(), source.as_raw())
+            .map_err(|_| ReplaceError::InvalidEdit)?;
+        drop(source);
+        Self::encode(snapshot, &shape.kind, *rect, candidate)
+    }
+
+    fn encode(
+        snapshot: SelectionSnapshot,
+        original: &ShapeKind,
+        rect: Rect,
+        candidate: &Bitmap,
+    ) -> Result<Self, ReplaceError> {
+        let (width, height) = (candidate.width(), candidate.height());
         let image = image::RgbaImage::from_raw(width, height, candidate.pixels().to_vec())
             .ok_or(ReplaceError::EncodingFailed)?;
         let encoded = bitmap_fx::encode(&image).ok_or(ReplaceError::EncodingFailed)?;
         Ok(Self {
             snapshot,
-            original: shape.kind.clone(),
+            original: original.clone(),
             replacement: ShapeKind::Bitmap {
-                rect: *rect,
+                rect,
                 width_px: width,
                 height_px: height,
                 png: encoded.into(),

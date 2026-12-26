@@ -1,6 +1,7 @@
 use super::{PendingReplacement, ReplaceError};
 use crate::app::App;
-use crate::assistant::nondestruct_edit::Bitmap;
+use crate::assistant::nondestruct_edit::{Bitmap, Edit, MaskShape, Original, Session};
+use crate::assistant::nondestruct_manifest::{from_result, sha256_hex, EditManifest, ReasonCode};
 use crate::assistant::snapshot::SelectionSnapshot;
 use tracedraw_core::document::ShapeKind;
 use tracedraw_core::geometry::{Affine, Rect};
@@ -174,4 +175,175 @@ fn prepare_rejects_unchanged_size_and_scaling_only_one_axis() {
     }
     assert_eq!(app.doc(), &original);
     assert_eq!(app.engine.revision(), revision);
+}
+
+fn edit_result(edit: Edit) -> (EditManifest, Bitmap) {
+    let original = Original::new(Bitmap::solid(5, 3, [200, 0, 20, 255]).unwrap());
+    let mut session = Session::begin(&original);
+    let report = session.apply(edit).unwrap();
+    let manifest = from_result(&session, &report, "edit-1", &"a".repeat(64)).unwrap();
+    (manifest, session.working().clone())
+}
+
+fn prepare_edit(
+    app: &App,
+    snapshot: SelectionSnapshot,
+    manifest: &EditManifest,
+    pixels: &Bitmap,
+) -> Result<PendingReplacement, ReplaceError> {
+    PendingReplacement::prepare_edit_from(
+        app,
+        snapshot,
+        "edit-1",
+        &"a".repeat(64),
+        &manifest.to_json().unwrap(),
+        pixels,
+    )
+}
+
+#[test]
+fn edited_pixels_preserve_clip_placement_rotation_and_order_until_one_undo() {
+    for edit in [
+        Edit::Crop {
+            x: 1,
+            y: 0,
+            width: 3,
+            height: 2,
+        },
+        Edit::Mask {
+            shape: MaskShape::Rect {
+                x: 0,
+                y: 0,
+                width: 2,
+                height: 1,
+            },
+            invert: false,
+        },
+        Edit::ColorAdjust {
+            brightness: 20,
+            contrast: 0,
+            saturation: 0,
+        },
+    ] {
+        let (mut app, id, _, _) = setup();
+        let frame = app
+            .new_shape(ShapeKind::Rect {
+                rect: Rect::new(20., 30., 60., 55.),
+                radius: 0.,
+                corners: None,
+            })
+            .unwrap();
+        app.engine
+            .run(&Command::PlaceInside {
+                contents: vec![id],
+                frame,
+            })
+            .unwrap();
+        app.select(vec![id]);
+        let original = app.doc().clone();
+        let snapshot = SelectionSnapshot::take(&app);
+        let (manifest, pixels) = edit_result(edit);
+        let pending = prepare_edit(&app, snapshot, &manifest, &pixels).unwrap();
+        assert_eq!(app.doc(), &original);
+        let retained = pending.confirm(&mut app).unwrap();
+        assert_eq!(retained, original.find_shape(id).unwrap().kind);
+
+        let mut expected = original.clone();
+        let ShapeKind::Bitmap {
+            width_px,
+            height_px,
+            png,
+            ..
+        } = &mut expected.find_shape_mut(id).unwrap().kind
+        else {
+            panic!("expected a bitmap");
+        };
+        let ShapeKind::Bitmap { png: actual, .. } = &app.doc().find_shape(id).unwrap().kind else {
+            panic!("expected the edited bitmap");
+        };
+        let decoded = crate::bitmap_fx::decode(actual).unwrap();
+        assert_eq!(decoded.dimensions(), (pixels.width(), pixels.height()));
+        assert_eq!(decoded.as_raw().as_slice(), pixels.pixels());
+        *width_px = pixels.width();
+        *height_px = pixels.height();
+        *png = actual.clone();
+        assert_eq!(app.doc(), &expected);
+        app.undo();
+        assert_eq!(app.doc(), &original);
+    }
+}
+
+#[test]
+fn refused_or_mismatched_edit_never_changes_the_drawing() {
+    let (app, _, _, _) = setup();
+    let original = app.doc().clone();
+    let revision = app.engine.revision();
+    let (manifest, pixels) = edit_result(Edit::Crop {
+        x: 0,
+        y: 1,
+        width: 4,
+        height: 2,
+    });
+    let changes: &[fn(&mut EditManifest)] = &[
+        |m| m.succeeded = false,
+        |m| m.reason = Some(ReasonCode::InvalidValue),
+        |m| m.replace_original = true,
+        |m| m.width_px += 1,
+        |m| m.alpha = "none".into(),
+        |m| m.color.bits = 16,
+        |m| m.color.model = "gray".into(),
+        |m| m.color.icc_sha256 = Some("b".repeat(64)),
+        |m| m.task.push('2'),
+        |m| m.capability_digest = "b".repeat(64),
+        |m| m.original_sha256 = "c".repeat(64),
+        |m| m.image_sha256 = "d".repeat(64),
+    ];
+    for change in changes {
+        let mut bad = manifest.clone();
+        change(&mut bad);
+        assert!(prepare_edit(&app, SelectionSnapshot::take(&app), &bad, &pixels).is_err());
+    }
+    assert_eq!(app.doc(), &original);
+    assert_eq!(app.engine.revision(), revision);
+}
+
+#[test]
+fn an_empty_or_enlarged_result_is_invalid_even_with_a_matching_checksum() {
+    let (app, _, _, enlarged) = setup();
+    let (mut manifest, _) = edit_result(Edit::Crop {
+        x: 0,
+        y: 0,
+        width: 3,
+        height: 2,
+    });
+    for pixels in [Bitmap::EMPTY, enlarged] {
+        manifest.width_px = pixels.width();
+        manifest.height_px = pixels.height();
+        manifest.image_sha256 = sha256_hex(pixels.pixels());
+        assert_eq!(
+            prepare_edit(&app, SelectionSnapshot::take(&app), &manifest, &pixels).unwrap_err(),
+            ReplaceError::InvalidEdit
+        );
+    }
+}
+
+#[test]
+fn edits_cannot_follow_selection_to_an_identical_bitmap() {
+    let (mut app, _, other, _) = setup();
+    let original = app.doc().clone();
+    let (manifest, pixels) = edit_result(Edit::Crop {
+        x: 1,
+        y: 0,
+        width: 4,
+        height: 2,
+    });
+    let snapshot = SelectionSnapshot::take(&app);
+    let pending = prepare_edit(&app, snapshot.clone(), &manifest, &pixels).unwrap();
+    app.select(vec![other]);
+    assert_eq!(
+        prepare_edit(&app, snapshot, &manifest, &pixels).unwrap_err(),
+        ReplaceError::Stale
+    );
+    assert_eq!(pending.confirm(&mut app).unwrap_err(), ReplaceError::Stale);
+    assert_eq!(app.doc(), &original);
 }
