@@ -402,8 +402,10 @@ mod tests {
         assert_eq!(name(&app, ids[0]), None);
         assert_eq!(name(&app, ids[1]), None);
 
-        // Read-only source file.
-        let (mut app, ids) = app_with(&[a, b]);
+        // Read-only source file: three targets, so the distribution has
+        // enough targets and the guard is what refuses the batch.
+        let c = Rect::new(80.0, 0.0, 90.0, 10.0);
+        let (mut app, ids) = app_with(&[a, b, c]);
         let path = std::env::temp_dir().join(format!("fc-e18-ro-{}.tdraw", std::process::id()));
         std::fs::write(&path, b"x").expect("temp file");
         let mut perms = std::fs::metadata(&path).expect("meta").permissions();
@@ -419,18 +421,23 @@ mod tests {
         perms.set_readonly(false);
         std::fs::set_permissions(&path, perms).expect("writable");
         let _ = std::fs::remove_file(&path);
+        assert!(same_rect(bounds(&app, ids[0]), a));
         assert!(same_rect(bounds(&app, ids[1]), b));
+        assert!(same_rect(bounds(&app, ids[2]), c));
 
-        // A child of a group is a group member.
+        // The children of a group are group members: selecting both
+        // gives the alignment enough targets, and the guard refuses them.
         let (mut app, ids) = app_with(&[a, b]);
         app.run(Command::Group {
             shapes: vec![ids[0], ids[1]],
         });
-        app.select(vec![ids[0]]);
+        app.select(vec![ids[0], ids[1]]);
         assert_eq!(
             apply(&mut app, 4, &BatchEdit::Align(AlignHow::Left)),
             Err(EditError::Batch(BatchError::Blocked))
         );
+        assert!(same_rect(bounds(&app, ids[0]), a));
+        assert!(same_rect(bounds(&app, ids[1]), b));
     }
 
     /// Align needs two targets, distribute needs three, and an empty
