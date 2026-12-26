@@ -2,11 +2,23 @@
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File},
-    io::{self, Write},
+    io,
     path::Path,
 };
 
 pub(super) fn publish(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<String> {
+    let hash = format!("{:x}", Sha256::digest(bytes));
+    publish_from(dir, name, bytes, &hash, |_| Ok(()))
+}
+
+// Check the private copy, never link an older user-accessible file as output.
+pub(super) fn publish_from(
+    dir: &Path,
+    name: &str,
+    mut source: impl io::Read,
+    hash: &str,
+    validate: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<String> {
     let nonce = web_time::SystemTime::now()
         .duration_since(web_time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -14,18 +26,20 @@ pub(super) fn publish(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<String
     let tmp = dir.join(format!(".{name}.{nonce}.part"));
     let mut out = File::create_new(&tmp)?;
     let result = (|| {
-        out.write_all(bytes)?;
+        io::copy(&mut source, &mut out)?;
         out.sync_all()?;
         drop(out);
-        let digest = Sha256::digest(bytes);
+        let mut copy = File::open(&tmp)?;
         let mut check = Sha256::new();
-        io::copy(&mut File::open(&tmp)?, &mut check)?;
-        if check.finalize() != digest {
+        io::copy(&mut copy, &mut check)?;
+        if format!("{:x}", check.finalize()) != hash {
             return Err(io::Error::other("SHA-256"));
         }
+        validate(&mut copy)?;
+        drop(copy);
         // Atomic no-clobber, even if another job raced the initial check.
         fs::hard_link(&tmp, dir.join(name))?;
-        Ok(format!("{digest:x}"))
+        Ok(hash.to_owned())
     })();
     fs::remove_file(tmp)?;
     result
