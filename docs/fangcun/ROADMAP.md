@@ -1,5 +1,9 @@
 # 方寸设计套件 · 长期开发路线图（全 13 阶段 / 130 项）
 
+## E49 第 10 轮报告进展
+
+已整理[第 10 轮离线报告](reports/progress-10.html)。基于主分支 `b0d449f` 核对任务表，并附网页版实测截图。报告待提交和验收，详见 [#215](https://github.com/mxl2498/fangcun-draw/issues/215)。本次未调整任务表状态。
+
 依据：`docs/fangcun/DesignSuite-v1.1.md`（规格 v1.1）与 `docs/fangcun/DesignTasks-v1.1.csv`（130 项）。
 
 最初使用 `fangcun-dev` 分支，基线为 `9795a6812705190a909c7eddc38ef402b6cb8165`。当前验收以[开发规格](DesignSuite-v1.1.md)为准，状态与证据见[任务表](DesignTasks-v1.1.csv)。
