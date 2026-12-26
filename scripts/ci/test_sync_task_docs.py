@@ -6,6 +6,7 @@ Usage: python3 scripts/ci/test_sync_task_docs.py
 import contextlib
 import http.server
 import io
+import json
 import os
 import sys
 import tempfile
@@ -86,6 +87,12 @@ class DocSyncCase(unittest.TestCase):
             data = b"\xef\xbb\xbf" + data
         path.write_bytes(data)
 
+    def link_to(self, link, target):
+        try:
+            link.symlink_to(target)
+        except (NotImplementedError, OSError) as e:
+            self.skipTest(f"软链接不可用：{e}")
+
     def run_cli(self, *args):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -145,6 +152,39 @@ class CheckTest(DocSyncCase):
             "| A 甲阶段 | 0.1 | 2 | 99 | 0 |\n| **合计** | | **7** | **99** | **0** |\n\n</details>\n",
             crlf=True,
         )
+
+    def test_write_rejects_document_symlinks_before_updating_either_file(self):
+        stale = SAMPLE_ROADMAP.replace("**7**", "**9**")
+        self.write(self.roadmap, stale)
+        self.write(self.handoff, stale)
+        link = self.dir / "linked.md"
+        self.link_to(link, self.handoff)
+        for roadmap, handoff in [(self.roadmap, link), (link, self.roadmap)]:
+            with self.subTest(roadmap=roadmap):
+                code, _, err = self.run_cli(
+                    "--write", "--tasks", str(self.tasks), "--roadmap", str(roadmap), "--handoff", str(handoff)
+                )
+                self.assertEqual(code, 2)
+                self.assertIn("软链接", err)
+                self.assertTrue(link.is_symlink())
+                self.assertEqual(self.roadmap.read_text(encoding="utf-8"), stale)
+                self.assertEqual(self.handoff.read_text(encoding="utf-8"), stale)
+
+    def test_late_document_edit_is_preserved_during_staging(self):
+        self.write(self.roadmap, SAMPLE_ROADMAP.replace("**7**", "**9**"))
+        stage = tempfile.NamedTemporaryFile
+
+        def edit(*args, **kwargs):
+            self.write(self.roadmap, "A later human edit")
+            return stage(*args, **kwargs)
+
+        with mock.patch.object(sync.tempfile, "NamedTemporaryFile", side_effect=edit):
+            code, _, _ = self.run_cli(
+                "--write", "--tasks", str(self.tasks), "--roadmap", str(self.roadmap), "--handoff", str(self.handoff)
+            )
+        self.assertEqual(code, 2)
+        self.assertEqual(self.roadmap.read_bytes(), b"A later human edit")
+        self.assertEqual(set(self.dir.iterdir()), {self.roadmap, self.handoff, self.tasks})
 
     def test_clean_docs_pass(self):
         code, out, err = self.run_cli(
@@ -562,6 +602,184 @@ class GitHubTest(DocSyncCase):
         stats = sync.parse_tasks_text(make_csv(self.GITHUB_ROWS), "tasks")
         with self.assertRaises(sync.SyncError):
             sync.collect_github_suggestions(stats, "not-a-repo", lambda url: {})
+
+
+class BackfillTest(DocSyncCase):
+    def setUp(self):
+        super().setUp()
+        self.source = self.dir / "approved.json"
+        self.args = ["--tasks", str(self.tasks), "--backfill", str(self.source)]
+        self.write(self.tasks, make_csv(SAMPLE_ROWS), bom=True, crlf=True)
+        self.pr = dict(task="B02", type="pr", number=15, state="closed", base="main", merged=True)
+        self.issue = dict(task="Q02", type="issue", number=1, state="closed", state_reason="completed")
+        self.root = f"https://github.com/{sync.DEFAULT_REPO}"
+
+    def run_map(self, items, *args):
+        self.write(self.source, json.dumps(items))
+        return self.run_cli(*self.args, *args)
+
+    def test_linked_inputs_are_rejected_before_parsing_or_fetching(self):
+        linked = self.dir / "linked"
+        sample = self.dir / "sample.txt"
+        self.write(sample, "synthetic-private-header")
+        self.link_to(linked, sample)
+        self.write(self.source, json.dumps([self.pr]))
+        with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "stub"}), mock.patch.object(sync, "github_get_json") as get:
+            for tasks, source in [(linked, self.source), (self.tasks, linked)]:
+                code, out, err = self.run_cli("--tasks", str(tasks), "--backfill", str(source), "--fetch", "--apply")
+                self.assertEqual(code, 2)
+                self.assertNotIn("synthetic-private-header", out + err)
+                self.assertIn("软链接", err)
+                self.assertTrue(linked.is_symlink())
+            get.assert_not_called()
+        self.assertEqual(sample.read_bytes(), b"synthetic-private-header")
+
+    def test_fetch_refuses_redirects_without_forwarding_credentials_or_using_the_body(self):
+        before = self.tasks.read_bytes()
+        endpoint = f"https://api.github.com/repos/{sync.DEFAULT_REPO}/issues/1"
+
+        def redirect(_connection, request, **kwargs):
+            self.assertEqual(request.full_url, endpoint, "must not request the redirect destination")
+            self.assertEqual(request.get_header("Authorization"), "Bearer stub")
+            headers = {"location": "https://other.invalid/hidden-location"}
+            body = io.BytesIO(b"private-upstream-body")
+            response = sync.urllib.request.addinfourl(body, headers, endpoint, 302)
+            response.msg = "Found"
+            return response
+
+        with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "stub", "no_proxy": "*"}), mock.patch.object(
+                sync.urllib.request.AbstractHTTPHandler, "do_open", side_effect=redirect) as transport:
+            code, out, err = self.run_map([self.issue], "--fetch", "--apply")
+        self.assertEqual(code, 2)
+        self.assertEqual(transport.call_count, 1)
+        self.assertIn("302", err)
+        for sensitive in ("stub", "hidden-location", "private-upstream-body"):
+            self.assertNotIn(sensitive, out + err)
+        self.assertEqual(self.tasks.read_bytes(), before)
+
+    def test_preview_then_apply_preserves_notes_quoting_and_line_endings(self):
+        text = (CSV_HEADER + '\nB02,0.1,"乙,二",,标准,"TODO","验\n证","注""释,手工",保留,回退')
+        self.write(self.tasks, text, bom=True, crlf=True)
+        before = self.tasks.read_bytes()
+        code, out, _ = self.run_map([self.pr])
+        self.assertEqual(code, 1)
+        self.assertIn("B02 TODO -> REVIEW", out)
+        self.assertEqual(self.tasks.read_bytes(), before)
+        self.assertEqual(self.run_map([self.pr], "--apply")[0], 0)
+        after = before.replace(b'"TODO"', b'"REVIEW"').replace(
+            '手工"'.encode(), f'手工；{self.root}/pull/15"'.encode())
+        self.assertEqual(self.tasks.read_bytes(), after)
+        with mock.patch.object(sync, "write_document") as write:
+            self.assertEqual(self.run_map([self.pr], "--apply")[0], 0)
+            write.assert_not_called()
+        self.assertFalse(self.roadmap.exists() or self.handoff.exists())
+
+    def test_only_mapped_delivery_can_reach_review_never_done(self):
+        self.write(self.tasks, make_csv(SAMPLE_ROWS + [("C02", "0.2", "丁二", "BLOCKED")]))
+        before = self.tasks.read_bytes()
+        for event in [dict(self.pr, merged=False), dict(self.pr, base="feature"),
+                      dict(self.issue, state_reason="not_planned"), dict(self.issue, state="open"),
+                      *(dict(self.pr, task=key) for key in ("A01", "Q01", "C02"))]:
+            with self.subTest(event=event):
+                self.assertEqual(self.run_map([event], "--apply")[0], 0)
+                self.assertEqual(self.tasks.read_bytes(), before)
+        self.assertEqual(self.run_map([dict(self.issue, title="B02 C01")], "--apply")[0], 0)
+        rows = sync.load_tasks(self.tasks).by_id
+        self.assertEqual((rows["Q02"].status, rows["Q02"].evidence), ("REVIEW", self.root + "/issues/1"))
+        self.assertEqual((rows["B02"].status, rows["C01"].status), ("TODO", "TODO"))
+
+    def test_active_slot_dependency_and_delivery_priority(self):
+        self.write(self.tasks, make_csv(SAMPLE_ROWS).replace("乙二,,", "乙二,Q01,"))
+        opened = dict(self.pr, state="open", merged=False)
+        events = [dict(opened, task="C01", number=17), opened, dict(opened, task="Q02", number=16)]
+        self.assertEqual(self.run_map(events, "--apply")[0], 0)
+        rows = sync.load_tasks(self.tasks).by_id
+        self.assertEqual([rows[k].status for k in ("B02", "Q02", "C01")], ["TODO", "DOING", "TODO"])
+        self.assertEqual(self.run_map(events)[0], 0)
+        self.assertEqual(self.run_map(events + [self.issue], "--apply")[0], 0)
+        rows = sync.load_tasks(self.tasks).by_id
+        self.assertEqual((rows["Q02"].status, rows["C01"].status), ("REVIEW", "DOING"))
+        self.assertEqual(rows["Q02"].evidence, self.root + "/pull/16；" + self.root + "/issues/1")
+        self.assertEqual(self.run_map(events + [self.issue])[0], 0)
+
+    def test_invalid_map_or_csv_never_applies_partial_batch(self):
+        before = self.tasks.read_bytes()
+        for item in [dict(self.issue, task="Z77"), dict(self.issue, repo="o/r"), dict(self.issue, number=True),
+                     dict(self.issue, pull_request={}), dict(self.issue, merged=False), dict(self.issue, base=None),
+                     dict(self.pr, task="C01", state="open"), self.pr]:
+            with self.subTest(item=item):
+                self.assertEqual(self.run_map([self.pr, item], "--apply")[0], 2)
+                self.assertEqual(self.tasks.read_bytes(), before)
+        for broken in [before.replace(b"TODO", b"UNKNOWN"), before.replace("乙二".encode(), b'bad"quote'),
+                       before.replace("完成标准,TODO".encode(), b",TODO"), before.replace("乙二,,".encode(), b"B,Z01,"),
+                       before.replace(b"B01,", b"A01,"), before.replace(b"B02,", b"B02,extra,")]:
+            self.tasks.write_bytes(broken)
+            self.assertEqual(self.run_map([self.pr], "--apply")[0], 2)
+            self.assertEqual(self.tasks.read_bytes(), broken)
+
+    def test_live_mapping_filters_before_get_and_respects_since(self):
+        data = dict(self.pr, base={"ref": "main", "repo": {"full_name": sync.DEFAULT_REPO}},
+                    updated_at="2026-12-11T08:00:00+08:00")
+        with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "stub"}), mock.patch.object(
+                sync, "github_get_json", return_value=data) as get:
+            args = ["--fetch", "--task", "B02", "--since"]
+            items = [dict(task="B02", type="pr", number=15), self.issue]
+            self.assertEqual(self.run_map(items, *args, "2026-12-11T00:00:01Z")[0], 0)
+            get.assert_called_once_with(f"https://api.github.com/repos/{sync.DEFAULT_REPO}/pulls/15", "stub")
+            self.assertEqual(self.run_map(items, *args, "2026-12-11T00:00:00Z", "--apply")[0], 0)
+        rows = sync.load_tasks(self.tasks).by_id
+        self.assertEqual((rows["B02"].status, rows["Q02"].status), ("REVIEW", "TODO"))
+
+    def test_live_issue_requires_exact_type_number_and_repository(self):
+        before = self.tasks.read_bytes()
+        data = dict(self.issue, repository_url=f"https://api.github.com/repos/{sync.DEFAULT_REPO}")
+        with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "stub"}), mock.patch.object(sync, "github_get_json") as get:
+            for invalid in [dict(number=True), dict(number=1.0), dict(number=2), dict(pull_request={}),
+                            dict(merged=False), dict(base=None), dict(repository_url="another")]:
+                get.return_value = dict(data, **invalid)
+                with self.subTest(invalid=invalid):
+                    self.assertEqual(self.run_map([self.issue], "--fetch", "--apply")[0], 2)
+                    self.assertEqual(self.tasks.read_bytes(), before)
+
+    def test_backfill_rejects_foreign_host_and_repository(self):
+        before = self.tasks.read_bytes()
+        other = dict(self.pr, base={"ref": "main", "repo": {"full_name": "owner/other"}})
+        with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "stub"}), mock.patch.object(
+                sync, "github_get_json", return_value=other) as get:
+            for flags in [("--api-url", "https://other.invalid"), ("--repo", "owner/other"), ("--branch", "dev")]:
+                self.assertEqual(self.run_map([self.pr], "--fetch", "--apply", *flags)[0], 2)
+            get.assert_not_called()
+            self.assertEqual(self.run_map([self.pr], "--fetch", "--apply")[0], 2)
+        self.assertEqual(self.tasks.read_bytes(), before)
+
+    def test_failed_second_get_redacts_token_and_preserves_csv(self):
+        before = self.tasks.read_bytes()
+        data = dict(self.issue, repository_url=f"https://api.github.com/repos/{sync.DEFAULT_REPO}")
+        with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "do-not-print"}), mock.patch.object(
+                sync, "github_get_json", side_effect=[data, sync.GitHubError("timeout do-not-print")]):
+            code, out, err = self.run_map([self.issue, self.pr], "--fetch", "--apply")
+        self.assertEqual(code, 2)
+        self.assertIn("timeout", err)
+        self.assertNotIn("do-not-print", out + err)
+        self.assertEqual(self.tasks.read_bytes(), before)
+
+    def test_concurrent_edit_and_failed_replace_do_not_clobber_files(self):
+        before = self.tasks.read_bytes()
+        other = self.tasks.with_name(self.tasks.name + ".e48-tmp")
+        other.write_bytes(b"not ours")
+        with mock.patch.object(sync.os, "replace", side_effect=OSError("read-only")):
+            self.assertEqual(self.run_map([self.pr], "--apply")[0], 2)
+        self.assertEqual(self.tasks.read_bytes(), before)
+        self.assertEqual(other.read_bytes(), b"not ours")
+        self.assertEqual(set(self.dir.iterdir()), {self.tasks, self.source, other})
+
+        def edit(*args):
+            self.tasks.write_bytes(before + b"\r\n")
+            return dict(self.issue, repository_url=f"https://api.github.com/repos/{sync.DEFAULT_REPO}")
+
+        with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "stub"}), mock.patch.object(sync, "github_get_json", edit):
+            self.assertEqual(self.run_map([self.issue], "--fetch", "--apply")[0], 2)
+        self.assertEqual(self.tasks.read_bytes(), before + b"\r\n")
 
 
 class RepositoryDocsTest(unittest.TestCase):

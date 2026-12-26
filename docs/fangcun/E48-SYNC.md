@@ -1,6 +1,6 @@
 # E48 任务表与 ROADMAP / HANDOFF 同步脚本
 
-`docs/fangcun/DesignTasks-v1.1.csv` 是任务状态的唯一来源。本脚本从它计算各阶段与合计统计，核对并（可选）更新 `docs/fangcun/ROADMAP.md` 与 `HANDOFF.md` 里机器可识别的统计数字，另提供只读的 GitHub 建议模式。
+`docs/fangcun/DesignTasks-v1.1.csv` 是任务状态的唯一来源。本脚本从它计算各阶段与合计统计，核对并（可选）更新 `docs/fangcun/ROADMAP.md` 与 `HANDOFF.md` 里机器可识别的统计数字。GitHub 扫描只提供建议。另有回填模式，需人工指定任务与 PR 或 Issue 的对应关系。
 
 实现文件：
 
@@ -8,7 +8,9 @@
 - `scripts/ci/test_sync_task_docs.py`（单元测试）
 - 本说明
 
-只用 Python 3 标准库，不依赖 `git`、`gh` 或第三方包；不修改任务表 CSV 本身。
+只用 Python 3 标准库，不依赖 `git`、`gh` 或第三方包。只有 `--backfill` 与 `--apply` 一起使用才会修改任务表。
+
+任务表、映射和文档自身为软链接时，脚本会在读取前停止。写入前会再次核对目标和原文。`--github` 和 `--fetch` 均拒绝 API 重定向，遇到跳转请核对仓库和 API 地址后再试。
 
 ## 用法
 
@@ -81,10 +83,37 @@ GITHUB_TOKEN=... python3 scripts/ci/sync_task_docs.py --github
 - 开放的 PR / Issue（各取第一页 100 条）与最近更新的已合并 PR（30 条）：标题或正文提到 CSV 里的任务 ID 且该任务尚非 `DONE` 时给出建议。
 - 只输出建议，不自动改 CSV、不自动改 ROADMAP/HANDOFF、不写评论、不建分支。
 
+## --backfill 按人工核准的映射回填
+
+先核对任务 ID 与本仓库中的 PR 或 Issue 编号。将核准的映射存成 JSON 数组，例如下面的离线样例 `approved.json`。样例中的状态仅用于演示，请勿直接写入正式表。
+
+```json
+[
+  {"task":"Q05","type":"pr","number":133,"state":"closed","base":"main","merged":true,"updated_at":"2026-12-25T12:00:00Z"},
+  {"task":"U10","type":"issue","number":102,"state":"closed","state_reason":"completed","updated_at":"2026-12-25T12:00:00Z"}
+]
+```
+
+```bash
+# 先预览离线快照，有待回填项返回 1
+python3 scripts/ci/sync_task_docs.py --backfill approved.json
+# 只对指定任务查询最新状态，需预先设置只读 GITHUB_TOKEN
+python3 scripts/ci/sync_task_docs.py --backfill approved.json --fetch --task Q05 --since 2026-12-25T00:00:00Z
+# 人工核准后，按已核对的离线快照写入 CSV。文档统计仍用原来的命令单独处理
+python3 scripts/ci/sync_task_docs.py --backfill approved.json --apply
+python3 scripts/ci/sync_task_docs.py --check
+python3 scripts/ci/sync_task_docs.py --write
+```
+
+- 默认离线使用快照。加 `--fetch` 时映射只需 `task`、`type`、`number`，脚本按编号从 GitHub 官方 API 读取本仓库的状态。两种方式均不按标题、正文或任务编号猜测关联。
+- `--task` 可重复指定，在请求前筛选。可选 `--since` 要求状态记录含带时区的 `updated_at`，保留不早于该时间的更新。离线快照的真实性需人工核对，在线预览后加 `--apply` 会重新查询。
+- 合入 `main` 的 PR 或明确以 `completed` 关闭的 Issue 最多推进到 `REVIEW`，仍需按完成标准验收。未合并就关闭的 PR、其他目标分支及普通关闭不推进。开放且指向 `main` 的 PR 在没有其他 `DOING`、依赖均为 `DONE` 时按表序只启动一项。
+- 保留已有 `REVIEW`、`BLOCKED`、`DONE`。仅改选中行的状态，向证据列追加去重的来源链接。保留旧证据、验证结果、人工备注、引号、BOM 与换行。网络错误、无效映射、坏 CSV 或检测到并发修改时停止写入，返回 2。
+
 ## 测试
 
 ```bash
-python3 scripts/ci/test_sync_task_docs.py          # 22 项，unittest，几秒内跑完
+python3 scripts/ci/test_sync_task_docs.py
 # 或
 python3 -m unittest discover -s scripts/ci -p "test_sync_task_docs.py"
 ```
@@ -97,4 +126,4 @@ python3 -m unittest discover -s scripts/ci -p "test_sync_task_docs.py"
 - 表格必须逐行连续、无空行；跨行的复杂表格或 `>` 引用块里的表格不会被识别。
 - `--github` 的开放列表只取第一页（100 条），建议仅供参考，不代替按完成标准逐项验收。
 - 同步标记只能出现一对；标记之间的所有识别到的统计块都会被维护。
-- 不写 CSV：任务状态仍由人按 `HANDOFF.md` / `ROADMAP.md` 的持续执行规则更新。
+- 回填不会判定 `DONE`。正式验收、人工备注和最终证据仍按 `HANDOFF.md` / `ROADMAP.md` 的持续执行规则维护。

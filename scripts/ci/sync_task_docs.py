@@ -9,6 +9,10 @@ Usage:
       non-DONE rows of the CSV point at; prints only suggestions. It never edits the CSV,
       the documents or anything on GitHub, and never prints the token.
 
+  python3 scripts/ci/sync_task_docs.py --backfill MAP.json [--fetch] [--task ID] [--since UTC] [--apply]
+      Only explicit task-to-PR/issue mappings can update CSV status and append evidence.
+      Preview by default. No acceptance decision is made by this mode.
+
 Source of truth: docs/fangcun/DesignTasks-v1.1.csv
   (ID, 阶段, 任务, 依赖_空格分隔, 完成标准, 状态, 验证命令与结果, 证据路径或提交, 阻塞及下一步, 回退方法)
   阶段 column holds the milestone (0.1 .. 0.5); the stage letter is the first letter of the ID.
@@ -28,7 +32,7 @@ Scope rules (so history and hand-written prose are never touched):
     record and skipped, as are tables outside the managed lines.
   * --write rewrites only the cells / numbers listed above. Every other byte of the file is
     kept as it was, including UTF-8 BOM, CRLF line endings, spacing and human notes.
-    The task CSV itself is never modified.
+    Only --backfill together with --apply can modify the task CSV.
 
 Exit codes: 0 = consistent / update done; 1 = differences found (or left for a human);
 2 = the check could not run (bad CSV, missing file, GitHub error, missing token).
@@ -46,9 +50,12 @@ import json
 import os
 import re
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
+from datetime import datetime
+from http.client import HTTPException
 from pathlib import Path
 
 KNOWN_STATUSES = ("TODO", "DOING", "REVIEW", "DONE", "BLOCKED")
@@ -224,7 +231,13 @@ def parse_tasks_text(text, name="任务表"):
 # ---------------------------------------------------------------- file helpers
 
 
+def reject_symlink(path):
+    if Path(path).is_symlink():
+        raise SyncError(f"{path} 是软链接，已停止操作")
+
+
 def read_bytes(path):
+    reject_symlink(path)
     try:
         return Path(path).read_bytes()
     except OSError as e:
@@ -241,21 +254,29 @@ def read_document(path):
     return text, bom
 
 
-def write_document(path, text, bom):
+def write_document(path, text, bom, original=None):
     data = text.encode("utf-8")
     if bom:
         data = b"\xef\xbb\xbf" + data
     target = Path(path)
-    tmp = target.with_name(target.name + ".e48-tmp")
+    reject_symlink(target)
+    tmp = None
     try:
-        tmp.write_bytes(data)
+        mode = target.stat().st_mode & 0o777
+        with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as staged:
+            tmp = Path(staged.name)
+            staged.write(data)
+        tmp.chmod(mode)
+        if original is not None and read_document(target) != (original, bom):
+            raise SyncError(f"{path} 在扫描期间被修改，未覆盖")
+        reject_symlink(target)
         os.replace(tmp, target)
+        tmp = None
     except OSError as e:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
         raise SyncError(f"写入 {path} 失败：{e}") from None
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
 
 
 def split_lines(text):
@@ -664,6 +685,10 @@ def run_write(tasks_path, roadmap_path, handoff_path, out=None):
     out = out if out is not None else sys.stdout
     stats = load_tasks(tasks_path)
     print(f"任务表 {tasks_path}：{stats.total} 项，{len(stats.stages)} 阶段（{stats.summary()}）", file=out)
+    # Check both targets before replacing even the first document.
+    for path in (roadmap_path, handoff_path):
+        if path:
+            reject_symlink(path)
     updated = 0
     problems = []
     for path in (roadmap_path, handoff_path):
@@ -690,7 +715,7 @@ def run_write(tasks_path, roadmap_path, handoff_path, out=None):
                 text, bom = read_document(path)
                 if text != res.original:
                     raise SyncError(f"{path} 在扫描期间被修改，请重新运行")
-                write_document(path, res.new_text, bom)
+                write_document(path, res.new_text, bom, original=res.original)
                 updated += len(res.fixable)
         for a in res.advisories:
             print(f"  提示：{a}", file=out)
@@ -714,18 +739,29 @@ REF_SHA_RE = re.compile(r"\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b")
 MAX_REFS_PER_TASK = 20
 
 
+class NoGitHubRedirects(urllib.request.HTTPRedirectHandler):
+    """Do not forward credentials or accept evidence from a redirect target."""
+
+    def http_error_302(self, req, fp, code, msg, headers):
+        fp.close()
+        raise GitHubError(f"拒绝 GitHub API 重定向（HTTP {code}）", status=code)
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
+
 def github_get_json(url, token, timeout=GITHUB_TIMEOUT):
     request = urllib.request.Request(
         url,
         headers={
             "Accept": "application/vnd.github+json",
-            "Authorization": f"Bearer {token}",
             "User-Agent": "fangcun-sync-task-docs",
             "X-GitHub-Api-Version": "2022-11-28",
         },
     )
+    request.add_unredirected_header("Authorization", f"Bearer {token}")
+    opener = urllib.request.build_opener(NoGitHubRedirects)
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with opener.open(request, timeout=timeout) as response:
             raw = response.read()
     except urllib.error.HTTPError as e:
         raise GitHubError(f"GitHub API 返回 HTTP {e.code}：{url}", status=e.code) from None
@@ -925,6 +961,162 @@ def run_github(tasks_path, repo, token, api_url="https://api.github.com", branch
     return 0
 
 
+# ---------------------------------------------------------------- reviewed task mappings
+
+
+DEFAULT_REPO = "mxl2498/fangcun-draw"
+CSV_FIELD = re.compile(r'("(?:[^"]|"")*"|[^,"\r\n]*)(,|\r?\n|\Z)')
+
+
+def backfill_cells(text, stats):
+    """Locate cells without normalizing CSV quotation, multiline notes or line endings."""
+    stream = io.StringIO(text, newline="")
+    reader = csv.reader(stream, strict=True)
+    header = [c.strip() for c in next(reader)]
+    required = {"任务", "完成标准", "依赖_空格分隔", "证据路径或提交"}
+    if len(set(header)) != len(header) or not required <= set(header):
+        raise SyncError("CSV 表头重复或缺少任务、完成标准、依赖、证据列")
+    start = stream.tell()
+    cells = {}
+    for row in reader:
+        pos, start = start, stream.tell()
+        if not any(c.strip() for c in row):
+            continue
+        key = row[header.index("ID")].strip()
+        if not row[header.index("任务")].strip() or not row[header.index("完成标准")].strip():
+            raise SyncError(f"CSV {key} 缺少任务或完成标准")
+        deps = row[header.index("依赖_空格分隔")].split()
+        if not set(deps) <= stats.by_id.keys():
+            raise SyncError(f"CSV {key} 引用了未知的依赖")
+        spans = {}
+        for i, column in enumerate(header):
+            match = CSV_FIELD.match(text, pos, start)
+            if not match or (match[2] == ",") != (i < len(header) - 1):
+                raise SyncError(f"CSV {key} 字段引号错误")
+            spans[column] = match.span(1)
+            pos = match.end()
+        cells[key] = deps, spans["状态"], spans["证据路径或提交"]
+    return cells
+
+
+def timestamp(value):
+    if not isinstance(value, str):
+        raise SyncError("缺少带时区的 updated_at 时间")
+    date = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if not date.tzinfo:
+        raise SyncError("时间必须指定时区")
+    return date
+
+
+def mapped_status(item, token, since):
+    """Use an explicit issue or PR number only, never a title or body match."""
+    kind, number = item["type"], item["number"]
+    api = f"https://api.github.com/repos/{DEFAULT_REPO}"
+    endpoint = "pulls" if kind == "pr" else "issues"
+    data = github_get_json(f"{api}/{endpoint}/{number}", token) if token else item
+    if (not isinstance(data, dict) or type(data.get("number")) is not int
+            or data["number"] != number or "pull_request" in data):
+        raise SyncError(f"GitHub #{number} 编号或类型不匹配")
+    state = data.get("state")
+    if state not in ("open", "closed"):
+        raise SyncError(f"GitHub #{number} 状态无效")
+    status = None
+    if kind == "pr":
+        base, merged = data.get("base"), data.get("merged")
+        if token:
+            repo = base.get("repo") if isinstance(base, dict) else None
+            if not isinstance(repo, dict) or repo.get("full_name") != DEFAULT_REPO:
+                raise SyncError(f"PR #{number} 目标仓库不匹配")
+            base = base.get("ref")
+        if not isinstance(base, str) or not base or type(merged) is not bool or (merged and state != "closed"):
+            raise SyncError(f"PR #{number} 目标分支或合并状态无效")
+        if base == "main":
+            status = "REVIEW" if merged else "DOING" if state == "open" else None
+    else:
+        if "merged" in data or "base" in data or data.get("repository_url", None if token else api) != api:
+            raise SyncError(f"Issue #{number} 类型或仓库不匹配")
+        if state == "closed" and data.get("state_reason") == "completed":
+            status = "REVIEW"
+    if since and timestamp(data.get("updated_at")) < since:
+        return None
+    return status
+
+
+def run_backfill(tasks, args, token, out):
+    if args.repo != DEFAULT_REPO or args.branch != "main" or args.api_url.rstrip("/") != "https://api.github.com":
+        raise SyncError("--backfill 只接受本仓库的 main 和 GitHub 官方 API")
+    if args.fetch and not token:
+        raise SyncError("--fetch 需要 GITHUB_TOKEN")
+    original, bom = read_document(tasks)
+    stats = parse_tasks_text(original, tasks)
+    cells = backfill_cells(original, stats)
+    items = json.loads(read_document(args.backfill)[0])
+    if not isinstance(items, list):
+        raise SyncError("映射必须是 JSON 数组")
+    since = timestamp(args.since) if args.since is not None else None
+    selected = set(args.task)
+    seen = set()
+    proposals = collections.defaultdict(list)
+    for item in items:
+        if not isinstance(item, dict):
+            raise SyncError("映射项必须是 JSON 对象")
+        key, kind, number = (item.get(k) for k in ("task", "type", "number"))
+        if not isinstance(key, str) or key not in cells or kind not in ("pr", "issue"):
+            raise SyncError("映射中的任务 ID 或类型无效")
+        if (item.get("repo", DEFAULT_REPO) != DEFAULT_REPO or type(number) is not int
+                or number < 1 or (key, number) in seen):
+            raise SyncError(f"{key} 的仓库或编号无效，或编号重复")
+        seen.add((key, number))
+        if selected and key not in selected:
+            continue
+        target = mapped_status(item, token, since)
+        if target and stats.by_id[key].status in ("TODO", "DOING"):
+            path = "pull" if kind == "pr" else "issues"
+            proposals[key].append((target, f"https://github.com/{DEFAULT_REPO}/{path}/{number}"))
+        else:
+            print(f"保留 {key} {stats.by_id[key].status}（{kind} #{number}）", file=out)
+    if selected - {key for key, _ in seen}:
+        raise SyncError("--task 未在映射中找到")
+
+    # Record delivery before selecting at most one new active task in CSV order.
+    edits = []
+    for target in ("REVIEW", "DOING"):
+        for row in stats.rows:
+            links = sorted(url for status, url in proposals.get(row.id, ()) if status == target)
+            if not links or row.status == "REVIEW":
+                continue
+            deps, state, evidence = cells[row.id]
+            if target == "DOING" and row.status != "DOING":
+                if any(r.status == "DOING" for r in stats.rows) or any(stats.by_id[d].status != "DONE" for d in deps):
+                    print(f"保留 {row.id} {row.status}（有在办任务或依赖未满足）", file=out)
+                    continue
+            links = [url for url in links if not re.search(re.escape(url) + r"(?!\d)", row.evidence)]
+            if row.status == target and not links:
+                continue
+            print(f"{row.id} {row.status} -> {target}  {' '.join(links)}", file=out)
+            if row.status != target:
+                left, right = state
+                quoted = int(original[left] == '"')
+                edits.append((left + quoted, right - quoted, target))
+                row.status = target
+            if links:
+                left, right = evidence
+                pos = right - int(original[left:right].startswith('"'))
+                edits.append((pos, pos, ("；" if row.evidence else "") + "；".join(links)))
+    if not edits:
+        print("无需回填。", file=out)
+        return 0
+    if not args.apply:
+        print("仅预览。核对映射后加 --apply 才写入任务表。", file=out)
+        return 1
+    updated = original
+    for left, right, value in sorted(edits, reverse=True):
+        updated = updated[:left] + value + updated[right:]
+    write_document(tasks, updated, bom, original=original)
+    print("已回填任务表。可运行 --check 核对文档统计。", file=out)
+    return 0
+
+
 # ---------------------------------------------------------------- CLI
 
 
@@ -937,16 +1129,22 @@ DEFAULT_HANDOFF = REPO_ROOT / "HANDOFF.md"
 def build_parser():
     ap = argparse.ArgumentParser(
         prog="sync_task_docs.py",
+        allow_abbrev=False,
         description="同步 ROADMAP.md / HANDOFF.md 的阶段统计与任务表 CSV 一致（默认 --check 干跑）。",
     )
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="核对差异（默认）；有差异返回 1")
     mode.add_argument("--write", action="store_true", help="只更新文档里机器可识别的统计数字/表格行")
     mode.add_argument("--github", action="store_true", help="只读扫描 GitHub PR/Issue，输出可更新状态的建议")
+    mode.add_argument("--backfill", metavar="MAP.json", help="预览显式 PR/Issue 映射可回填的任务和证据")
+    ap.add_argument("--apply", action="store_true", help="将 --backfill 的差异写入任务表 CSV")
+    ap.add_argument("--fetch", action="store_true", help="按映射逐项只读查询 GitHub（默认使用离线状态）")
+    ap.add_argument("--task", action="append", default=[], help="只回填指定的任务 ID，可重复")
+    ap.add_argument("--since", help="只回填不早于该时间的更新（ISO 8601 含时区）")
     ap.add_argument("--tasks", default=None, help="任务表 CSV（默认 docs/fangcun/DesignTasks-v1.1.csv）")
     ap.add_argument("--roadmap", default=None, help="ROADMAP 路径（默认 docs/fangcun/ROADMAP.md）")
     ap.add_argument("--handoff", default=None, help="HANDOFF 路径（默认 HANDOFF.md）")
-    ap.add_argument("--repo", default="mxl2498/fangcun-draw", help="--github 用的 owner/name")
+    ap.add_argument("--repo", default=DEFAULT_REPO, help="--github 用的 owner/name")
     ap.add_argument("--api-url", default="https://api.github.com", help="GitHub API 根地址（测试或企业版用）")
     ap.add_argument("--branch", default="main", help="--github 判断提交是否已合入时比较的分支")
     return ap
@@ -958,6 +1156,17 @@ def main(argv=None, out=None):
     tasks = args.tasks or str(DEFAULT_TASKS)
     roadmap = args.roadmap or str(DEFAULT_ROADMAP)
     handoff = args.handoff or str(DEFAULT_HANDOFF)
+    if args.backfill is not None:
+        token = os.environ.get("GITHUB_TOKEN", "").strip() if args.fetch else ""
+        try:
+            return run_backfill(tasks, args, token, out)
+        except (SyncError, GitHubError, csv.Error, ValueError, HTTPException, OSError) as e:
+            message = str(e).replace(token, "***") if token else str(e)
+            print(f"回填失败：{message}", file=sys.stderr)
+            return 2
+    if args.apply or args.fetch or args.task or args.since is not None:
+        print("错误：--apply / --fetch / --task / --since 只用于 --backfill", file=sys.stderr)
+        return 2
     if args.github:
         token = os.environ.get("GITHUB_TOKEN", "").strip()
         if not token:
