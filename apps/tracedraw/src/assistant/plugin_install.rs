@@ -1343,10 +1343,9 @@ mod tests {
             PluginInstallations::from_export(&bad_items.to_string()),
             Err(InstallError::WrongType("installations"))
         );
-        assert_eq!(
-            PluginInstallations::from_export(&text),
-            Ok(registry)
-        );
+        let parsed = PluginInstallations::from_export(&text).expect("round trip");
+        assert_eq!(parsed.installations, registry.installations);
+        assert!(parsed.changes().is_empty(), "the change log is in-memory only");
     }
 
     #[test]
