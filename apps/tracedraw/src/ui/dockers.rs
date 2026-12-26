@@ -6269,12 +6269,41 @@ fn undo_docker(app: &mut App, ui: &mut Ui) {
     let Some(slot) = app.docs.get(app.active_doc) else {
         return;
     };
-    ui.push_id(("history", slot.drawing, slot.window), |ui| {
-        history_list(app, ui);
+    let window = (slot.drawing, slot.window);
+    ui.push_id(("history", window), |ui| {
+        history_list(app, ui, window);
     });
 }
 
-fn history_list(app: &mut App, ui: &mut Ui) {
+#[derive(Clone, Copy)]
+struct HistoryView {
+    window: (u64, u32),
+    state: (usize, Option<u64>, usize),
+    offset: f32,
+}
+
+fn history_keys_enabled(app: &App, ctx: &egui::Context) -> bool {
+    matches!(app.dialog, crate::ui::dialogs::Dialog::None)
+        && !app.macros.modal()
+        && !app.sprayer_library.open
+        && app.text_edit.is_none()
+        && app.table_edit.is_none()
+        && app.pixel_edit.is_none()
+        && !crate::ui::keynav::takes_keys(ctx)
+}
+
+pub(crate) fn history_focused(app: &App, ctx: &egui::Context) -> bool {
+    let Some(id) = ctx.memory(|m| m.focused()) else {
+        return false;
+    };
+    let Some(view) = ctx.data(|d| d.get_temp::<HistoryView>(id)) else {
+        return false;
+    };
+    app.docs.get(app.active_doc).map(|s| (s.drawing, s.window)) == Some(view.window)
+        && history_keys_enabled(app, ctx)
+}
+
+fn history_list(app: &mut App, ui: &mut Ui, window: (u64, u32)) {
     use egui::Key;
     let (undo, redo) = app.engine.history_labels();
     let current = undo.len();
@@ -6325,7 +6354,7 @@ fn history_list(app: &mut App, ui: &mut Ui) {
     let pitch = height + ui.spacing().item_spacing.y;
     let page = (ui.available_height() / pitch).floor().max(1.0) as usize;
     let mut target = None;
-    if focus.has_focus() && ui.is_enabled() {
+    if focus.has_focus() && ui.is_enabled() && history_keys_enabled(app, ui.ctx()) {
         let keys = [
             Key::ArrowUp,
             Key::ArrowDown,
@@ -6335,8 +6364,18 @@ fn history_list(app: &mut App, ui: &mut Ui) {
             Key::End,
         ];
         if let Some(key) = ui.input_mut(|i| {
-            keys.into_iter()
-                .find(|&k| i.consume_key(egui::Modifiers::NONE, k))
+            // consume_key ignores extra Shift and Alt. Don't jump on a
+            // modified arrow that the user may have assigned to a command.
+            let key = i.events.iter().find_map(|event| match event {
+                egui::Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } if modifiers.is_none() && keys.contains(key) => Some(*key),
+                _ => None,
+            })?;
+            i.consume_key(egui::Modifiers::NONE, key).then_some(key)
         }) {
             ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
             target = crate::ui::keynav::step(total + 1, Some(current), key, page, false);
@@ -6345,15 +6384,15 @@ fn history_list(app: &mut App, ui: &mut Ui) {
 
     // Follow edits, but let the user scroll away until the position changes.
     let state = (current, app.engine.last_step_id(), page);
-    let previous = ui.data(|d| d.get_temp::<((usize, Option<u64>, usize), f32)>(focus.id));
+    let previous = ui.data(|d| d.get_temp::<HistoryView>(focus.id));
     let room = (page as f32 * pitch - ui.spacing().item_spacing.y).min(ui.available_height());
     let mut scroll = egui::ScrollArea::vertical()
         .id_salt("steps")
         .max_height(room.max(0.0))
         .min_scrolled_height(0.0)
         .auto_shrink([false, false]);
-    if previous.map(|p| p.0) != Some(state) {
-        let offset = previous.map_or(0.0, |p| p.1);
+    if previous.map(|p| p.state) != Some(state) {
+        let offset = previous.map_or(0.0, |p| p.offset);
         let y = current as f32 * pitch;
         if previous.is_none() || y < offset || y + height > offset + room {
             scroll = scroll.vertical_scroll_offset(current.saturating_sub(page / 2) as f32 * pitch);
@@ -6401,7 +6440,12 @@ fn history_list(app: &mut App, ui: &mut Ui) {
             }
         }
     });
-    ui.data_mut(|d| d.insert_temp(focus.id, (state, list.state.offset.y)));
+    let view = HistoryView {
+        window,
+        state,
+        offset: list.state.offset.y,
+    };
+    ui.data_mut(|d| d.insert_temp(focus.id, view));
     if let Some(step) = target.filter(|&step| step != current) {
         jump_history(app, step);
         ui.ctx().request_repaint();
@@ -6481,6 +6525,7 @@ pub(crate) mod tests {
     fn history_rows_and_focused_keys_jump_only_in_the_active_drawing() {
         use egui::{Event, Key, Modifiers};
         let mut app = App::headless();
+        app.settings.shortcuts.clear();
         for x in 0..3 {
             add_history_shape(&mut app, x as f64);
         }
@@ -6495,6 +6540,7 @@ pub(crate) mod tests {
                 ..Default::default()
             };
             let mut out = ctx.run_ui(input, |ui| {
+                app.keyboard(&ctx);
                 egui::CentralPanel::default().show(ui, |ui| undo_docker(app, ui));
             });
             out.textures_delta.clear();
@@ -6550,6 +6596,45 @@ pub(crate) mod tests {
             frame(&mut app, press(key));
             assert_eq!(app.engine.undo_len(), expected);
         }
+        let shortcut = |key, modifiers| {
+            vec![Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            }]
+        };
+        frame(&mut app, shortcut(Key::Z, Modifiers::COMMAND));
+        assert_eq!(app.engine.undo_len(), 1);
+        frame(
+            &mut app,
+            shortcut(Key::Z, Modifiers::COMMAND | Modifiers::SHIFT),
+        );
+        assert_eq!(app.engine.undo_len(), 2);
+        frame(&mut app, press(Key::ArrowDown));
+        assert_eq!(app.engine.undo_len(), 3);
+        frame(&mut app, press(Key::ArrowUp));
+        assert_eq!(app.engine.undo_len(), 2);
+        app.settings.shortcuts = vec![
+            ("menu.file.new".into(), "Ctrl+Z".into()),
+            ("menu.edit.redo".into(), "Ctrl+Y".into()),
+        ];
+        frame(&mut app, shortcut(Key::Z, Modifiers::COMMAND));
+        assert_eq!(app.pending_command.take().as_deref(), Some("menu.file.new"));
+        frame(&mut app, shortcut(Key::Y, Modifiers::COMMAND));
+        assert_eq!(
+            app.pending_command.take().as_deref(),
+            Some("menu.edit.redo")
+        );
+        frame(&mut app, shortcut(Key::ArrowDown, Modifiers::SHIFT));
+        assert_eq!(app.engine.undo_len(), 2);
+        app.settings.shortcuts.clear();
+        app.dialog = crate::ui::dialogs::Dialog::Options;
+        frame(&mut app, shortcut(Key::Z, Modifiers::COMMAND));
+        frame(&mut app, press(Key::ArrowDown));
+        assert_eq!(app.engine.undo_len(), 2);
+        app.dialog = crate::ui::dialogs::Dialog::None;
         // Releasing a click after switching drawings must not replay it there.
         let first = app.active_doc;
         frame(&mut app, pointer(row("1"), true));
