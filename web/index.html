@@ -75,6 +75,27 @@
     #loading .notice { font-size: 12px; color: #5a6b80; }
     #loading-error { color: #a1260d; font-weight: 600; }
   </style>
+  <style>
+    #app-update {
+      position: fixed; z-index: 1; right: calc(12px + env(safe-area-inset-right, 0px));
+      bottom: calc(12px + env(safe-area-inset-bottom, 0px)); box-sizing: border-box;
+      width: min(360px, 90vw); max-height: 85vh; overflow: auto; padding: 16px;
+      font: 14px/1.5 system-ui, sans-serif; background: #fff; color: #1a3158;
+      border: 1px solid #bccce2; border-radius: 12px; box-shadow: 0 6px 24px #0e192d30;
+    }
+    #app-update p { margin: 0 0 12px; }
+    #app-update button {
+      min-height: 44px; padding: 0 16px; border: 1px solid #bccce2; border-radius: 6px;
+      font: inherit; background: #fff; color: #1a3158; cursor: pointer;
+    }
+    #app-update button svg {
+      width: 18px; height: 18px; margin-right: 6px; vertical-align: -4px;
+      fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+    }
+    #app-update #update-refresh { border-color: #261ce5; background: #261ce5; color: #fff; }
+    #app-update button:focus-visible { outline: 2px solid #261ce5; outline-offset: 2px; }
+    #app-update button:disabled { opacity: .6; cursor: wait; }
+  </style>
 </head>
 <!-- data-wasm-size: the module's size in bytes and @VERSION@ the version,
      both filled in by the build (scripts/web/build.sh, CI). -->
@@ -267,7 +288,7 @@
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", async () => {
         if (!(await editorStarted)) return;
-        navigator.serviceWorker.register("sw.js").catch((e) => {
+        navigator.serviceWorker.register("sw.js").then(watchForUpdate).catch((e) => {
           console.warn("方寸 Draw：没有 service worker：" + e);
         });
       });
@@ -281,6 +302,118 @@
       error.textContent = "无法加载编辑器脚本。请检查网络并刷新页面，或下载桌面版。";
       error.hidden = false;
     });
+  </script>
+  <aside id="app-update" aria-label="方寸 Draw 更新" hidden>
+    <p id="update-status" role="status"></p>
+    <button type="button" id="update-refresh">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0 0 5M20 4v6h-6"/></svg>刷新</button>
+    <button type="button" id="update-later">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/></svg>稍后</button>
+  </aside>
+  <script id="worker-update">
+    // On first load the editor can request its language and fonts before
+    // the worker takes control. Replay just those requests through the
+    // worker, including downloads still in flight when it claimed the page.
+    function keepStartupFiles() {
+      const scope = new URL("./", location.href).href;
+      const claimed = performance.now();
+      const seen = new Set();
+      function keep(entries) {
+        for (const entry of entries) {
+          const url = entry.name;
+          if (entry.initiatorType !== "fetch" || entry.workerStart || entry.startTime > claimed ||
+              !url.startsWith(scope) || seen.has(url)) continue;
+          const path = url.slice(scope.length);
+          if (!/^(lang\/[\w-]+\.toml|fonts\/(fonts\.json|catalog\.json|[\w.-]+\.(ttf|otf|woff2?)))$/.test(path)) continue;
+          if (entry.responseStatus >= 400) continue;
+          seen.add(url);
+          fetch(url, { mode: "same-origin", cache: "force-cache", redirect: "error" }).catch(() => {});
+        }
+      }
+      keep(performance.getEntriesByType("resource"));
+      if (typeof PerformanceObserver !== "undefined") {
+        const observer = new PerformanceObserver((list) => keep(list.getEntries()));
+        observer.observe({ entryTypes: ["resource"] });
+        setTimeout(() => observer.disconnect(), 15000);
+      }
+    }
+    if (navigator.serviceWorker && !navigator.serviceWorker.controller) {
+      navigator.serviceWorker.addEventListener("controllerchange", keepStartupFiles, { once: true });
+    }
+
+    function watchForUpdate(registration) {
+      const workers = navigator.serviceWorker;
+      const panel = document.getElementById("app-update");
+      const status = document.getElementById("update-status");
+      const refresh = document.getElementById("update-refresh");
+      const later = document.getElementById("update-later");
+      let offered, requested, timeout;
+
+      function reset(text) {
+        clearTimeout(timeout);
+        requested = null;
+        refresh.disabled = false;
+        status.textContent = text;
+      }
+
+      function offer() {
+        const waiting = registration.waiting;
+        if (!workers.controller || !waiting || waiting === offered) return;
+        offered = waiting;
+        panel.hidden = false;
+        reset("方寸 Draw 新版本已就绪。请先保存图稿，再刷新使用新版。");
+      }
+
+      function observe() {
+        offer();
+        registration.installing?.addEventListener("statechange", offer);
+      }
+      registration.addEventListener("updatefound", observe);
+      observe();
+
+      later.addEventListener("click", () => {
+        reset("");
+        panel.hidden = true;
+      });
+      refresh.addEventListener("click", () => {
+        if (!offered || requested || !window.confirm("刷新会丢失未保存的修改。确认已保存图稿并刷新吗？")) return;
+        if (workers.controller === offered) {
+          // The browser's unsaved-drawing prompt may have cancelled a reload.
+          window.location.reload();
+          return;
+        }
+        if (registration.waiting !== offered) {
+          reset("更新状态已变化。请保存图稿，关闭所有方寸 Draw 窗口后再打开。");
+          offer();
+          return;
+        }
+        requested = offered;
+        refresh.disabled = true;
+        status.textContent = "正在切换版本…";
+        timeout = setTimeout(() => reset("未能切换版本，请稍后重试。"), 10000);
+        try {
+          requested.postMessage("tracedraw:refresh");
+        } catch {
+          reset("更新已失效，请保存图稿后重新打开。");
+          offer();
+        }
+      });
+      workers.addEventListener("message", (event) => {
+        if (!requested || event.source !== requested) return;
+        if (event.data === "tracedraw:other-editors") {
+          reset("请先保存并关闭其他方寸 Draw 标签页或窗口，再在此处刷新。");
+        } else if (event.data === "tracedraw:incomplete") {
+          reset("新版离线文件不完整。请联网并保存图稿，关闭所有方寸 Draw 窗口后再打开。");
+        }
+      });
+      workers.addEventListener("controllerchange", () => {
+        // First install, another tab or a late reply cannot reload this page.
+        if (requested && workers.controller === requested) {
+          reset("新版本已就绪。若刚才取消了刷新，保存图稿后可再次刷新。");
+          window.location.reload();
+        }
+      });
+    }
   </script>
 </body>
 </html>

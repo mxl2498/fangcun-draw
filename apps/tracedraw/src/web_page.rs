@@ -620,8 +620,7 @@ mod tests {
         }
 
         // The worker: the build's placeholders in the cache name, the whole
-        // shell in the list, same-deploy consistency (no skipWaiting, which
-        // would hand a running page the next deploy's files).
+        // shell in the list, and no takeover during installation.
         assert!(WORKER.contains("const VERSION = \"@VERSION@\""));
         assert!(WORKER.contains("const BUILD = \"@BUILD@\""));
         assert!(WORKER.contains("\"tracedraw-shell-\" + VERSION + \"-\" + BUILD"));
@@ -635,13 +634,53 @@ mod tests {
             assert!(WORKER.contains(kept), "sw.js does not keep {kept}");
         }
         assert!(WORKER.contains("cache.addAll("));
-        assert!(!WORKER.contains("skipWaiting"));
+        let (installation, messages) = WORKER
+            .split_once("self.addEventListener(\"message\"")
+            .unwrap();
+        assert!(!installation.contains("skipWaiting"));
+        assert_eq!(messages.matches("skipWaiting").count(), 1);
         // A Help page is a page of its own, not the editor's shell.
         assert!(WORKER.contains("path === \"\" || path === \"index.html\""));
         assert!(!WORKER.contains("request.mode === \"navigate\""));
         for text in [MANIFEST, WORKER, CHECK] {
             assert!(!text.contains('\u{2014}'));
         }
+    }
+
+    #[test]
+    fn the_only_editor_must_approve_switching_the_offline_build() {
+        for needed in [
+            "keepStartupFiles",
+            "entry.workerStart",
+            "url.startsWith(scope)",
+            ".then(watchForUpdate)",
+            "registration.waiting",
+            "updatefound",
+            "statechange",
+            "controllerchange",
+            "window.confirm(",
+            "未保存",
+            ">刷新</button>",
+            ">稍后</button>",
+            "requested && workers.controller === requested",
+        ] {
+            assert!(PAGE.contains(needed), "update prompt lacks {needed:?}");
+        }
+        let (before, _) = WORKER.split_once("self.skipWaiting()").unwrap();
+        for guard in [
+            "event.data !== \"tracedraw:refresh\"",
+            "!isEditor(page)",
+            "self.registration.waiting !== self.serviceWorker",
+            "includeUncontrolled: true",
+            "editors.length !== 1 || editors[0].id !== page.id",
+        ] {
+            assert!(before.contains(guard), "activation lacks {guard:?}");
+        }
+        assert!(WORKER.contains("entry.url.startsWith(self.registration.scope)"));
+        assert!(WORKER.contains("entries.every(ourFile)"));
+        assert!(WORKER.contains("cache.put(READY"));
+        assert!(WORKER.contains("hit || Response.error()"));
+        assert!(CHECK.contains("worker-update") && CHECK.contains("tracedraw:refresh"));
     }
 
     /// Both builds put the app files beside the page: the manifest, the

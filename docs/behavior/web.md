@@ -236,15 +236,48 @@ of the page, script and module that the build fills in; it stores all of
 them or none, serves them from that cache only, keeps font folder files
 in a cache of their own once fetched, and leaves every other address
 (the Help pages, `FONTS.md`) to the network. A new deploy changes
-`sw.js`, so the browser installs a new worker with a new cache and drops
-the old one when it takes over; the new worker waits until the old one's
-pages are closed, so a page that is up never gets the new deploy's
-script with the old module or the other way round. The page registers
-the worker after the page loads and the editor removes the splash;
-served from disk or over plain http away from localhost the page has no
-worker and works as before.
+`sw.js`, so the browser installs a new worker with a new cache. The
+worker drops old shell caches in its scope only when it takes over.
+The cache name includes the exact editor scope. Activation leaves
+ambiguous caches and nested editors alone. Installation and repair
+compare the server's worker version and build before and after the
+download. A local readiness marker makes the shell available only after
+both checks pass. This protects against a release during the download.
+It cannot detect a mirror serving mismatched files with an unchanged
+build stamp.
+The page registers the worker after the page loads and the editor
+removes the splash. Served from disk or over plain HTTP away from
+localhost the page has no worker and works as before.
+
+The first installation is silent. Once the worker controls the first
+page, it can cache the language and fonts already requested during
+startup. The page repeats only those local asset requests, preferring the
+HTTP cache. It also watches for 15 seconds for the same early requests
+to finish. Let those downloads finish before going offline. Files never
+requested, or missing from the server, are not installed.
+
+A waiting update offers **刷新**
+(Refresh) and **稍后** (Later), including on a visit that starts with a
+worker already waiting. Later leaves the current editor running. The
+browser can switch builds when all old pages close. To switch sooner,
+save the drawing and confirm Refresh. The waiting worker checks that its
+files are present and the requesting editor is the only one open in its
+scope. If others are open, save and close them first, then retry. Only
+the requesting page reloads on the matching controller change. The
+editor's existing warning about unsaved drawings still applies. If that
+warning cancels the reload, save and press Refresh again.
+
+If shell files have gone missing, a visit can refill the whole cache
+from the same build. It never fetches a single missing script or module
+from a different deploy. If offline or the server has moved on, the
+recovery page offers **重试** (Retry). Reconnect, save any open drawings
+and close all editor windows before reopening to pick up a newer build.
+
 Checks: `web_page::tests::the_page_is_installable_as_an_app`,
-`web_page::tests::the_builds_install_the_app_files`, and on the built
+`web_page::tests::the_builds_install_the_app_files`,
+`web_page::tests::the_only_editor_must_approve_switching_the_offline_build`,
+`node --test scripts/web/test_offline_update.mjs` (the page and worker
+with simulated clients, caches and network), and on the built
 site `scripts/web/check_pwa.mjs` (Node, no packages: the module
 validates, the page links the manifest and registers the worker, the
 manifest is JSON with icons of the sizes it gives, the worker is valid
