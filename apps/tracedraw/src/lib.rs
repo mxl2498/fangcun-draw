@@ -38,6 +38,7 @@ pub mod benchmark;
 mod bg_remove;
 mod bg_subject;
 mod batch_output;
+pub mod bitmap_entry;
 mod bitmap_file;
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 mod bitmap_copy;
