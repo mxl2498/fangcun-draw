@@ -6273,6 +6273,47 @@ impl App {
         })
     }
 
+    /// Use the normal dispatcher (including overrides and removed bindings)
+    /// for Undo and Redo. A frame with navigation still belongs to the list.
+    fn history_shortcut(&self, ctx: &egui::Context) -> bool {
+        if !crate::ui::dockers::history_focused(self, ctx) {
+            return false;
+        }
+        ctx.input(|i| {
+            let mut command = false;
+            for event in &i.events {
+                let egui::Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } = event
+                else {
+                    continue;
+                };
+                if crate::shortcuts::is_modifier(*key) {
+                    continue;
+                }
+                command = match *key {
+                    Key::Z if modifiers.command && !modifiers.alt => true,
+                    Key::Backspace if modifiers.matches_exact(Modifiers::ALT) => true,
+                    _ if modifiers.any() => {
+                        let text = crate::shortcuts::format(*modifiers, *key);
+                        matches!(
+                            self.own_shortcut(&text).as_deref(),
+                            Some("menu.edit.undo" | "menu.edit.redo")
+                        )
+                    }
+                    _ => false,
+                };
+                if !command {
+                    return false;
+                }
+            }
+            command
+        })
+    }
+
     pub fn keyboard(&mut self, ctx: &egui::Context) {
         // The pen's pressure, which the raw input hook read from this
         // frame's touch events, before the tools see the pointer (#850).
@@ -6393,7 +6434,7 @@ impl App {
         // A field with the keyboard (the font search field of the
         // property bar, a docker's box) keeps what is typed in it, even
         // while a text is being edited (#342).
-        if ctx.egui_wants_keyboard_input() {
+        if ctx.egui_wants_keyboard_input() && !self.history_shortcut(ctx) {
             return;
         }
         // Measures typed while a shape or line is drawn (#6290): before

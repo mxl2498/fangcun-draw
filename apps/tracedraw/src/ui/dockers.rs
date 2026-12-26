@@ -1674,6 +1674,11 @@ fn docker_title(app: &mut App, ui: &mut Ui, tab: DockerTab, place: DockerPlace) 
 
 /// The page of the docker `tab`: its own layout under the title bar.
 fn docker_page(app: &mut App, ui: &mut Ui, tab: DockerTab) {
+    // Keep the history position and controls above the scrolling list.
+    if tab == DockerTab::Undo {
+        undo_docker(app, ui);
+        return;
+    }
     // Hints scrolls its page above its own navigation bar.
     if tab == DockerTab::Hints {
         crate::ui::hints::hints_docker(app, ui);
@@ -1738,9 +1743,8 @@ fn docker_page_body(app: &mut App, ui: &mut Ui, tab: DockerTab) {
             properties(app, ui);
             classic::set_active(ui.ctx(), false);
         }
-        DockerTab::Hints | DockerTab::Objects => {}
+        DockerTab::Hints | DockerTab::Objects | DockerTab::Undo => {}
         DockerTab::Transformations => crate::ui::transform_docker::transformations(app, ui),
-        DockerTab::Undo => undo_docker(app, ui),
         DockerTab::Assistant => crate::ui::assistant_docker::assistant(app, ui),
         other => crate::ui::dockers2::show(app, ui, other),
     }
@@ -6224,69 +6228,426 @@ pub fn kind_name(k: &ShapeKind) -> String {
     }
 }
 
-fn undo_docker(app: &mut App, ui: &mut Ui) {
+/// Step zero is the oldest retained state, not necessarily a blank drawing.
+/// Use the normal edit commands so dirty state, page and selection all follow.
+/// Selection-only edits and curve nodes may consume a command without moving
+/// the document stack. Stop if neither stack makes progress.
+fn jump_history(app: &mut App, target: usize) {
     let (undo, redo) = app.engine.history_labels();
-    ui.label(
-        egui::RichText::new(tr("docker.undo_hint"))
-            .color(Tokens::text_dim())
-            .size(11.0),
-    );
-    ui.add_space(4.0);
-    let n = undo.len();
-    let mut goto: Option<usize> = None;
-    for (i, l) in undo.iter().enumerate() {
-        let label = crate::i18n::history_label(l);
-        let is_last = i + 1 == n;
-        let desc = if is_last {
-            "docker.undo_row_last_desc"
+    if target > undo.len() + redo.len() {
+        return;
+    }
+    let back = target < undo.len();
+    let pending = |app: &App| {
+        if back {
+            app.curve_steps.undo.len()
+                + app.selection_steps.undo.len()
+                + usize::from(app.forgotten_duplicate.is_some())
         } else {
-            "docker.undo_row_desc"
-        };
-        if ui
-            .selectable_label(is_last, label.as_str())
-            .rich_tip_with(|| format!("{label}\n{}", tr(desc)))
-            .clicked()
-            && !is_last
-        {
-            goto = Some(n - 1 - i);
+            app.curve_steps.redo.len() + app.selection_steps.redo.len()
         }
-    }
-    if let Some(steps) = goto {
-        for _ in 0..steps {
+    };
+    loop {
+        let at = app.engine.undo_len();
+        if at == target || (target < at) != back {
+            break;
+        }
+        let local = pending(app);
+        if back {
             app.undo();
+        } else {
+            app.redo();
+        }
+        if app.engine.undo_len().abs_diff(target) >= at.abs_diff(target) && pending(app) >= local {
+            break;
         }
     }
-    for l in redo.iter().rev() {
-        let label = crate::i18n::history_label(l);
-        let _ = ui
-            .selectable_label(
-                false,
-                egui::RichText::new(label.as_str()).color(Tokens::text_dim()),
-            )
-            .rich_tip_with(|| format!("{label}\n{}", tr("docker.redo_row_desc")));
+}
+
+fn undo_docker(app: &mut App, ui: &mut Ui) {
+    // Focus, scroll and a pointer press belong to just this document window.
+    let Some(slot) = app.docs.get(app.active_doc) else {
+        return;
+    };
+    let window = (slot.drawing, slot.window);
+    ui.push_id(("history", window), |ui| {
+        history_list(app, ui, window);
+    });
+}
+
+#[derive(Clone, Copy)]
+struct HistoryView {
+    window: (u64, u32),
+    state: (usize, Option<u64>, usize),
+    offset: f32,
+}
+
+fn history_keys_enabled(app: &App, ctx: &egui::Context) -> bool {
+    matches!(app.dialog, crate::ui::dialogs::Dialog::None)
+        && !app.macros.modal()
+        && !app.sprayer_library.open
+        && app.text_edit.is_none()
+        && app.table_edit.is_none()
+        && app.pixel_edit.is_none()
+        && !crate::ui::keynav::takes_keys(ctx)
+}
+
+pub(crate) fn history_focused(app: &App, ctx: &egui::Context) -> bool {
+    let Some(id) = ctx.memory(|m| m.focused()) else {
+        return false;
+    };
+    let Some(view) = ctx.data(|d| d.get_temp::<HistoryView>(id)) else {
+        return false;
+    };
+    app.docs.get(app.active_doc).map(|s| (s.drawing, s.window)) == Some(view.window)
+        && history_keys_enabled(app, ctx)
+}
+
+fn history_list(app: &mut App, ui: &mut Ui, window: (u64, u32)) {
+    use egui::Key;
+    let (undo, redo) = app.engine.history_labels();
+    let current = undo.len();
+    let total = current + redo.len();
+    let position = trf(
+        "history.position",
+        &[
+            ("step", &current.to_string()),
+            ("total", &total.to_string()),
+        ],
+    );
+    let focus = ui.add(
+        egui::Label::new(egui::RichText::new(position).strong())
+            .sense(egui::Sense::focusable_noninteractive()),
+    );
+    if ui.available_height() >= 110.0 {
+        ui.label(
+            egui::RichText::new(tr("history.hint"))
+                .color(Tokens::text_dim())
+                .size(11.0),
+        );
+        ui.add_space(4.0);
     }
-    ui.add_space(6.0);
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         if ui
-            .add_enabled(n > 0, crate::ui::btn_icons::Ib::new("docker.undo"))
+            .add_enabled(
+                current > 0,
+                crate::ui::btn_icons::Ib::new("docker.undo").min_size(egui::vec2(0.0, 28.0)),
+            )
             .rich_tip(crate::ui::tips::keyed("docker.undo"))
             .clicked()
         {
             app.undo();
         }
         if ui
-            .add_enabled(!redo.is_empty(), crate::ui::btn_icons::Ib::new("docker.redo"))
+            .add_enabled(
+                !redo.is_empty(),
+                crate::ui::btn_icons::Ib::new("docker.redo").min_size(egui::vec2(0.0, 28.0)),
+            )
             .rich_tip(crate::ui::tips::keyed("docker.redo"))
             .clicked()
         {
             app.redo();
         }
     });
+    ui.separator();
+    let height = ui.spacing().interact_size.y.max(28.0);
+    let pitch = height + ui.spacing().item_spacing.y;
+    let page = (ui.available_height() / pitch).floor().max(1.0) as usize;
+    let mut target = None;
+    if focus.has_focus() && ui.is_enabled() && history_keys_enabled(app, ui.ctx()) {
+        let keys = [
+            Key::ArrowUp,
+            Key::ArrowDown,
+            Key::PageUp,
+            Key::PageDown,
+            Key::Home,
+            Key::End,
+        ];
+        if let Some(key) = ui.input_mut(|i| {
+            // consume_key ignores extra Shift and Alt. Don't jump on a
+            // modified arrow that the user may have assigned to a command.
+            let key = i.events.iter().find_map(|event| match event {
+                egui::Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } if modifiers.is_none() && keys.contains(key) => Some(*key),
+                _ => None,
+            })?;
+            i.consume_key(egui::Modifiers::NONE, key).then_some(key)
+        }) {
+            ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+            target = crate::ui::keynav::step(total + 1, Some(current), key, page, false);
+        }
+    }
+
+    // Follow edits, but let the user scroll away until the position changes.
+    let state = (current, app.engine.last_step_id(), page);
+    let previous = ui.data(|d| d.get_temp::<HistoryView>(focus.id));
+    let room = (page as f32 * pitch - ui.spacing().item_spacing.y).min(ui.available_height());
+    let mut scroll = egui::ScrollArea::vertical()
+        .id_salt("steps")
+        .max_height(room.max(0.0))
+        .min_scrolled_height(0.0)
+        .auto_shrink([false, false]);
+    if previous.map(|p| p.state) != Some(state) {
+        let offset = previous.map_or(0.0, |p| p.offset);
+        let y = current as f32 * pitch;
+        if previous.is_none() || y < offset || y + height > offset + room {
+            scroll = scroll.vertical_scroll_offset(current.saturating_sub(page / 2) as f32 * pitch);
+        }
+    }
+    ui.spacing_mut().scroll.floating_allocated_width = docker_bar_room(&ui.spacing().scroll);
+    let list = scroll.show_rows(ui, height, total + 1, |ui, rows| {
+        let labels = undo.iter().chain(redo.iter().rev()).copied().map(Some);
+        for (step, label) in rows
+            .clone()
+            .zip(std::iter::once(None).chain(labels).skip(rows.start))
+        {
+            let label = label
+                .map(crate::i18n::history_label)
+                .unwrap_or_else(|| tr("history.first"));
+            let mut text = egui::RichText::new(format!("{step}   {label}"));
+            if step > current {
+                text = text.color(Tokens::text_dim());
+            }
+            let row = ui.add(
+                egui::Button::selectable(step == current, text)
+                    .min_size(egui::vec2(ui.available_width(), height))
+                    .sense(egui::Sense::CLICK)
+                    .truncate(),
+            );
+            let desc = if step == current {
+                "docker.undo_row_last_desc"
+            } else if step < current {
+                "docker.undo_row_desc"
+            } else {
+                "history.forward"
+            };
+            if row
+                .rich_tip_with(|| {
+                    if step == 0 && current == 0 {
+                        label
+                    } else {
+                        format!("{label}\n{}", tr(desc))
+                    }
+                })
+                .clicked()
+            {
+                focus.request_focus();
+                target = Some(step);
+            }
+        }
+    });
+    let view = HistoryView {
+        window,
+        state,
+        offset: list.state.offset.y,
+    };
+    ui.data_mut(|d| d.insert_temp(focus.id, view));
+    if let Some(step) = target.filter(|&step| step != current) {
+        jump_history(app, step);
+        ui.ctx().request_repaint();
+    }
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    fn add_history_shape(app: &mut App, x: f64) -> tracedraw_core::ShapeId {
+        app.new_shape(ShapeKind::Rect {
+            rect: tracedraw_core::geometry::Rect::new(x, 10.0, x + 10.0, 20.0),
+            radius: 0.0,
+            corners: None,
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn history_jumps_restore_saved_revision_and_selection_across_sixty_steps() {
+        let mut app = App::headless();
+        app.settings.undo_selects_changed = true;
+        app.engine.set_max_history(100);
+        for n in 0..30 {
+            add_history_shape(&mut app, n as f64);
+        }
+        app.engine.mark_saved();
+        for n in 30..59 {
+            add_history_shape(&mut app, n as f64);
+        }
+        let last = add_history_shape(&mut app, 59.0);
+        app.select(vec![last]);
+        app.invert_selection();
+        assert!(!app.selection_steps.undo.is_empty());
+        jump_history(&mut app, 30);
+        assert_eq!(app.engine.undo_len(), 30);
+        assert_eq!(app.engine.history_labels().1.len(), 30);
+        assert!(!app.engine.is_dirty());
+        assert!(!app.dirty_documents().contains(&app.active_doc));
+        assert!(!app.selection.contains(&last));
+        jump_history(&mut app, 0);
+        assert!(app.engine.is_dirty());
+        assert!(app.dirty_documents().contains(&app.active_doc));
+        assert_eq!(app.engine.undo_len(), 0);
+        assert!(app.selection.is_empty());
+        jump_history(&mut app, 60);
+        assert!(app.engine.is_dirty());
+        assert_eq!(app.selection, vec![last]);
+        assert_eq!(app.engine.undo_len(), 60);
+        assert!(app.engine.history_labels().1.is_empty());
+    }
+
+    #[test]
+    fn history_bounds_follow_retained_steps_and_discarded_redo() {
+        let mut app = App::headless();
+        jump_history(&mut app, 1);
+        assert_eq!(app.engine.undo_len(), 0);
+        app.engine.set_max_history(2);
+        let oldest = add_history_shape(&mut app, 0.0);
+        add_history_shape(&mut app, 1.0);
+        let discarded = add_history_shape(&mut app, 2.0);
+        jump_history(&mut app, 0);
+        assert!(app.doc().find_shape(oldest).is_some());
+        assert!(app.doc().find_shape(discarded).is_none());
+        jump_history(&mut app, 0);
+        add_history_shape(&mut app, 3.0);
+        let revision = app.engine.revision();
+        jump_history(&mut app, 2);
+        assert_eq!(app.engine.revision(), revision);
+        assert_eq!(app.engine.undo_len(), 1);
+        assert!(app.engine.history_labels().1.is_empty());
+        assert!(app.doc().find_shape(discarded).is_none());
+    }
+
+    #[test]
+    fn history_rows_and_focused_keys_jump_only_in_the_active_drawing() {
+        use egui::{Event, Key, Modifiers};
+        let mut app = App::headless();
+        app.settings.shortcuts.clear();
+        for x in 0..3 {
+            add_history_shape(&mut app, x as f64);
+        }
+        let ctx = egui::Context::default();
+        let frame = |app: &mut App, events| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(300.0, 460.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                app.keyboard(&ctx);
+                egui::CentralPanel::default().show(ui, |ui| undo_docker(app, ui));
+            });
+            out.textures_delta.clear();
+            out.shapes
+        };
+        let press = |key| {
+            vec![Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }]
+        };
+        frame(&mut app, Vec::new());
+        let out = frame(&mut app, press(Key::Home));
+        assert_eq!(app.engine.undo_len(), 3);
+        let row = |prefix: &str| {
+            out.iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text)
+                        if text.galley.text().split_whitespace().next() == Some(prefix) =>
+                    {
+                        Some(text.pos + text.galley.rect.center().to_vec2())
+                    }
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let pointer = |pos, pressed| {
+            vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                },
+            ]
+        };
+        for (prefix, expected) in [("1", 1), ("3", 3)] {
+            for pressed in [true, false] {
+                frame(&mut app, pointer(row(prefix), pressed));
+            }
+            assert_eq!(app.engine.undo_len(), expected);
+        }
+        for (key, expected) in [
+            (Key::Home, 0),
+            (Key::ArrowDown, 1),
+            (Key::End, 3),
+            (Key::ArrowUp, 2),
+        ] {
+            frame(&mut app, press(key));
+            assert_eq!(app.engine.undo_len(), expected);
+        }
+        let shortcut = |key, modifiers| {
+            vec![Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            }]
+        };
+        frame(&mut app, shortcut(Key::Z, Modifiers::COMMAND));
+        assert_eq!(app.engine.undo_len(), 1);
+        frame(
+            &mut app,
+            shortcut(Key::Z, Modifiers::COMMAND | Modifiers::SHIFT),
+        );
+        assert_eq!(app.engine.undo_len(), 2);
+        frame(&mut app, press(Key::ArrowDown));
+        assert_eq!(app.engine.undo_len(), 3);
+        frame(&mut app, press(Key::ArrowUp));
+        assert_eq!(app.engine.undo_len(), 2);
+        app.settings.shortcuts = vec![
+            ("menu.file.new".into(), "Ctrl+Z".into()),
+            ("menu.edit.redo".into(), "Ctrl+Y".into()),
+        ];
+        frame(&mut app, shortcut(Key::Z, Modifiers::COMMAND));
+        assert_eq!(app.pending_command.take().as_deref(), Some("menu.file.new"));
+        frame(&mut app, shortcut(Key::Y, Modifiers::COMMAND));
+        assert_eq!(
+            app.pending_command.take().as_deref(),
+            Some("menu.edit.redo")
+        );
+        frame(&mut app, shortcut(Key::ArrowDown, Modifiers::SHIFT));
+        assert_eq!(app.engine.undo_len(), 2);
+        app.settings.shortcuts.clear();
+        app.dialog = crate::ui::dialogs::Dialog::Options;
+        frame(&mut app, shortcut(Key::Z, Modifiers::COMMAND));
+        frame(&mut app, press(Key::ArrowDown));
+        assert_eq!(app.engine.undo_len(), 2);
+        app.dialog = crate::ui::dialogs::Dialog::None;
+        // Releasing a click after switching drawings must not replay it there.
+        let first = app.active_doc;
+        frame(&mut app, pointer(row("1"), true));
+        app.open_document(tracedraw_core::Document::default(), None);
+        add_history_shape(&mut app, 5.0);
+        add_history_shape(&mut app, 6.0);
+        frame(&mut app, pointer(row("1"), false));
+        assert_eq!(app.engine.undo_len(), 2);
+        frame(&mut app, press(Key::Home));
+        assert_eq!(app.engine.undo_len(), 2);
+        app.switch_document(first);
+        assert_eq!(app.engine.undo_len(), 2);
+    }
 
     #[test]
     fn stacked_dockers_share_the_column_height() {
