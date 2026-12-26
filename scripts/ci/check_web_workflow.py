@@ -16,6 +16,10 @@ fails when one of the rules of E35 (#205) is gone:
 4. The web-only workflow has a schedule of its own, so the site is still
    built and deployed without the heavy jobs.
 
+The conditions of the jobs are read as expressions and worked out for
+the events they must hold for, so a condition that no longer says what it
+used to say is caught even when the words are still there.
+
 Exit code 0: the rules hold; 1: a rule is broken; 2: the check could not
 run.
 """
@@ -30,6 +34,14 @@ BUILD = REPO / ".github" / "workflows" / "build.yml"
 WEB = REPO / ".github" / "workflows" / "fangcun-web.yml"
 
 HEAVY_JOBS = ("build", "android", "flatpak")
+
+# The events a rule is worked out for.
+MAIN_PUSH = {"event_name": "push", "ref": "refs/heads/main", "labels": []}
+TAG_PUSH = {"event_name": "push", "ref": "refs/tags/v0.3.1", "labels": []}
+SCHEDULE = {"event_name": "schedule", "ref": "refs/heads/main", "labels": []}
+DISPATCH = {"event_name": "workflow_dispatch", "ref": "refs/heads/main", "labels": []}
+PR_PLAIN = {"event_name": "pull_request", "ref": "refs/pull/1/merge", "labels": []}
+PR_FULL_CI = {"event_name": "pull_request", "ref": "refs/pull/1/merge", "labels": ["full-ci"]}
 
 
 def read(path):
@@ -86,109 +98,197 @@ def workflow_triggers(text):
     return triggers
 
 
-def runs_on_main_push(condition):
-    """True when the condition lets an ordinary push to main run the job.
+def schedule_crons(text):
+    """The cron lines of the "schedule:" block of a workflow, if it has
+    one."""
+    lines = text.splitlines()
+    crons = []
+    inside = False
+    for line in lines:
+        if re.match(r"^  schedule:\s*$", line):
+            inside = True
+            continue
+        if inside:
+            if line and not line.startswith("    "):
+                break
+            match = re.search(r"cron:\s*[\"'](.+?)[\"']", line)
+            if match:
+                crons.append(match.group(1))
+    return crons
 
-    The condition must name the events that run the job, so an ordinary
-    push to main (the event "push" on a branch that is not a tag) runs it
-    when the condition does not require another event.
+
+def holds(condition, event):
+    """Whether the condition of a job is true for the event.
+
+    The condition is a GitHub expression. It is turned into Python and
+    worked out with the event's values, so the answer says what the job
+    would do, not what its words look like. None comes back when the
+    condition cannot be read.
     """
     if not condition:
         return True
-    # A condition that only holds for other events keeps the push out.
-    other_events = re.findall(r"event_name == '([a-z_]+)'", condition)
-    if not other_events:
-        # No event is named: the condition holds for every event, so a
-        # push to main runs the job unless the tag is required.
-        return not re.search(r"startsWith\(github\.ref, 'refs/tags", condition)
-    if "push" in other_events:
-        # A push runs it only when the ref is a tag, or another event
-        # (schedule, dispatch, a labelled pull request) is named.
-        tag_only = re.search(
-            r"event_name == 'push' && startsWith\(github\.ref, 'refs/tags", condition)
-        return not tag_only
-    # Only other events are named, so a plain push does not run it.
-    return False
+    expression = condition
+    # The functions of GitHub come first, before the values they read.
+    expression = re.sub(
+        r"startsWith\(\s*github\.ref\s*,\s*'([^']*)'\s*\)",
+        r"__startswith(__ref, '\1')",
+        expression,
+    )
+    expression = re.sub(
+        r"contains\(\s*github\.event\.pull_request\.labels\.\*\.name\s*,\s*'([^']*)'\s*\)",
+        r"__contains(__labels, '\1')",
+        expression,
+    )
+    # The values of the event.
+    expression = expression.replace("github.event_name", "__event")
+    expression = expression.replace("github.ref", "__ref")
+    expression = expression.replace("inputs.release != ''", "__release")
+    expression = expression.replace(
+        "needs.pages-config.outputs.enabled == 'true'", "True"
+    )
+    # The operators of GitHub are those of JavaScript, not of Python.
+    expression = expression.replace("||", " or ").replace("&&", " and ")
+    expression = re.sub(r"!(?!=)", " not ", expression)
+    # A function or a value this check does not know: the check then
+    # cannot say what the job would do.
+    if re.search(r"\b(contains|startsWith|endsWith|format)\s*\(", expression):
+        return None
+    if re.search(r"\bgithub\.", expression):
+        return None
+    values = {
+        "__event": event["event_name"],
+        "__ref": event["ref"],
+        "__labels": event["labels"],
+        "__release": False,
+        "__contains": lambda hay, needle: needle in hay,
+        "__startswith": lambda text, prefix: text.startswith(prefix),
+    }
+    try:
+        return bool(eval(expression, {"__builtins__": {}}, values))
+    except Exception:
+        return None
 
 
 def check_rules(build, web):
     """The rules as (name, ok, detail) triples."""
     rules = []
 
-    # 1. and 2. The heavy jobs and their condition.
-    heavy_conditions = {}
+    # 1. The heavy jobs skip an ordinary push to main.
     for name in HEAVY_JOBS:
         block = job_block(build, name)
         condition = condition_of(block)
-        heavy_conditions[name] = condition
-        if not condition:
-            rules.append((f"the {name} job has no condition", False,
-                          f"the {name} job runs on every push"))
-            continue
-        # A push to main must not run it.
-        if runs_on_main_push(condition):
-            rules.append((f"the {name} job runs on ordinary pushes to main",
+        result = holds(condition, MAIN_PUSH)
+        if result is None:
+            rules.append((f"the condition of the {name} job cannot be read",
                           False, condition))
             continue
-        # It must still run for the release paths.
-        runs_on_schedule = "schedule" in condition
-        runs_on_dispatch = "workflow_dispatch" in condition
-        runs_on_tag = "refs/tags/v" in condition
-        runs_on_full_ci = "full-ci" in condition
-        if not (runs_on_schedule or runs_on_dispatch or runs_on_tag):
-            rules.append((f"the {name} job runs on no release path", False,
-                          condition))
-            continue
-        if not runs_on_full_ci:
-            rules.append((f"the {name} job ignores the full-ci label", False,
-                          condition))
+        if result:
+            rules.append((f"the {name} job runs on ordinary pushes to main",
+                          False, condition))
             continue
         rules.append((f"the {name} job skips ordinary pushes to main", True,
                       condition))
 
+    # 2. The heavy jobs still run for the release paths.
+    for name in HEAVY_JOBS:
+        condition = condition_of(job_block(build, name))
+        if not condition:
+            continue
+        for label, event in (
+            ("version tags", TAG_PUSH),
+            ("the daily schedule", SCHEDULE),
+            ("manual runs", DISPATCH),
+            ("a full-ci pull request", PR_FULL_CI),
+        ):
+            result = holds(condition, event)
+            if result is None:
+                rules.append((f"the condition of the {name} job cannot be read",
+                              False, condition))
+                break
+            if not result:
+                rules.append((f"the {name} job does not run for {label}",
+                              False, condition))
+                break
+        else:
+            rules.append((f"the {name} job still runs for the release paths",
+                          True, condition))
+
     # 3. The release job.
     release = job_block(build, "release")
-    release_condition = condition_of(release)
     if not release:
         rules.append(("the release job is missing", False, "no release job"))
     else:
+        release_condition = condition_of(release)
         if "nightly" not in release:
             rules.append(("the release job does not publish the nightly",
-                          False, "no nightly in the release job"))
+                          False, release_condition))
         else:
             rules.append(("the release job publishes the nightly", True,
                           release_condition))
-        if "refs/tags/v" not in release_condition:
-            rules.append(("the release job does not publish version tags",
+        for label, event in (
+            ("version tags", TAG_PUSH),
+            ("the daily schedule", SCHEDULE),
+        ):
+            result = holds(release_condition, event)
+            if result is None:
+                rules.append(("the condition of the release job cannot be read",
+                              False, release_condition))
+                break
+            if not result:
+                rules.append((f"the release job does not run for {label}",
+                              False, release_condition))
+                break
+        else:
+            rules.append(("the release job still runs for the release paths",
+                          True, release_condition))
+        # A push to main must not publish a release any more.
+        result = holds(release_condition, MAIN_PUSH)
+        if result:
+            rules.append(("the release job still runs on ordinary pushes to main",
+                          False, release_condition))
+        elif result is None:
+            rules.append(("the condition of the release job cannot be read",
                           False, release_condition))
         else:
-            rules.append(("the release job publishes version tags", True,
-                          release_condition))
-        if "schedule" not in release_condition:
-            rules.append(("the release job does not run on the daily schedule",
-                          False, release_condition))
-        else:
-            rules.append(("the release job runs on the daily schedule", True,
+            rules.append(("the release job skips ordinary pushes to main", True,
                           release_condition))
 
-    # The web build and the Pages deployment run on a push to main.
+    # 3. and 4. The web build and the Pages deployment run on a push to
+    # main.
     web_condition = condition_of(job_block(build, "web"))
-    if "pull_request" in web_condition and "full-ci" in web_condition:
+    result = holds(web_condition, MAIN_PUSH)
+    if result:
         rules.append(("the web build runs on a push to main", True,
+                      web_condition))
+    elif result is None:
+        rules.append(("the condition of the web job cannot be read", False,
                       web_condition))
     else:
         rules.append(("the web build does not run on a push to main", False,
                       web_condition))
 
     pages_config = job_block(build, "pages-config")
-    if "'push'" in pages_config and "'schedule'" in pages_config:
+    pages_condition = condition_of(pages_config)
+    result = holds(pages_condition, MAIN_PUSH)
+    if result:
         rules.append(("the Pages site is deployed on a push to main", True,
-                      "pages-config"))
+                      pages_condition))
+    elif result is None:
+        rules.append(("the condition of pages-config cannot be read", False,
+                      pages_condition))
     else:
         rules.append(("the Pages site is not deployed on a push to main",
-                      False, "pages-config"))
+                      False, pages_condition))
 
-    # 4. The web-only workflow has its own schedule.
+    # 5. Both workflows have a schedule of their own.
+    build_crons = schedule_crons(build)
+    if build_crons:
+        rules.append(("the main workflow runs on a daily schedule", True,
+                      ", ".join(build_crons)))
+    else:
+        rules.append(("the main workflow runs on no daily schedule", False,
+                      "no schedule"))
+
     triggers = workflow_triggers(web)
     if "schedule" in triggers:
         rules.append(("the web-only workflow runs on a schedule", True,
