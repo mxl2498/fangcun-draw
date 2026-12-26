@@ -36,13 +36,15 @@ fn outside(b: Rect, page: Rect) -> bool {
     b.x0 < page.x0 - EPS || b.x1 > page.x1 + EPS || b.y0 < page.y0 - EPS || b.y1 > page.y1 + EPS
 }
 
-fn low(t: Affine, rect: Rect, w: u32, h: u32, minimum: f64) -> bool {
+pub(crate) fn placed_ppi(t: Affine, rect: Rect, w: u32, h: u32) -> Option<[f64; 2]> {
     let [a, b, c, d, _, _] = t.as_coeffs();
     let across = rect.width().abs() * a.hypot(b) / 25.4;
     let down = rect.height().abs() * c.hypot(d) / 25.4;
-    across > 1e-9
-        && down > 1e-9
-        && (f64::from(w) / across).min(f64::from(h) / down) + 1e-8 < minimum
+    (across > 1e-9 && down > 1e-9).then(|| [f64::from(w) / across, f64::from(h) / down])
+}
+
+fn low(t: Affine, rect: Rect, w: u32, h: u32, minimum: f64) -> bool {
+    placed_ppi(t, rect, w, h).is_some_and(|[x, y]| x.min(y) + 1e-8 < minimum)
 }
 
 fn low_in(shape: &tracedraw_core::Shape, parent: Affine, minimum: f64) -> bool {

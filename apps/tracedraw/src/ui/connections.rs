@@ -8,6 +8,7 @@
 use crate::app::App;
 use crate::assistant::capability_check::{Capability as CheckCapability, Outcome};
 use crate::assistant::provider::{ConfigError, ProviderProtocol};
+use crate::assistant::scale_recommendation::{recommend, Reason};
 use crate::connections::{key_ref_supported, Channel, Connection};
 use crate::i18n::{tr, trf};
 use crate::theme::Tokens;
@@ -54,7 +55,7 @@ pub(crate) fn body(app: &mut App, ui: &mut Ui) {
     capability_checks(app, ui, &keys);
     egui::CollapsingHeader::new(tr("dialog.preview"))
         .id_salt("service_capabilities")
-        .show(ui, capability_preview);
+        .show(ui, |ui| capability_preview(app, ui));
     ui.data_mut(|d| d.insert_temp(Id::new(SESSION_KEYS), keys));
     if previous != app.settings.connections {
         app.autosave_settings(Some(ui.ctx()));
@@ -115,14 +116,83 @@ fn examples() -> Registry<'static> {
     registry
 }
 
-fn capability_preview(ui: &mut Ui) {
-    for entry in examples().0.values() {
+fn selected_resolution(app: &App) -> Result<([f64; 2], u64), &'static str> {
+    let select = "conn.scale_select";
+    let invalid = "conn.scale_invalid";
+    if app.selection.len() != 1 {
+        return Err(select);
+    }
+    let id = app.selected_bitmap().ok_or(select)?;
+    let shape = app.doc().find_shape(id).ok_or(select)?;
+    let tracedraw_core::document::ShapeKind::Bitmap {
+        rect, width_px, height_px, ..
+    } = &shape.kind else {
+        return Err(select);
+    };
+    let transform = app.doc().parent_transform(id).ok_or(invalid)? * shape.transform;
+    let ppi = crate::assistant::reminder::placed_ppi(transform, *rect, *width_px, *height_px)
+        .ok_or(invalid)?;
+    let target = app.settings.preflight.min_dpi;
+    if !ppi.iter().chain([&target]).all(|v| v.is_finite() && *v > 0.0) {
+        return Err(invalid);
+    }
+    Ok((ppi, u64::from(*width_px) * u64::from(*height_px)))
+}
+
+fn recommendation_text(entry: &Capability<'_>, ppi: [f64; 2], target: f64, pixels: u64) -> String {
+    match recommend(ppi, target, pixels, &[entry.scale], Some(entry.max_pixels)) {
+        Ok(1) => tr("conn.scale_met"),
+        Ok(scale) => trf("conn.scale_pick", &[("scale", &scale.to_string())]),
+        Err(Reason::InvalidResolution) => tr("conn.scale_invalid"),
+        Err(Reason::MissingScales) => tr("conn.scale_missing"),
+        Err(Reason::MissingLimit) => tr("conn.scale_limit_missing"),
+        Err(Reason::InsufficientScale) => tr("conn.scale_short"),
+        Err(Reason::PixelLimit) => tr("conn.scale_over"),
+    }
+}
+
+fn display_ppi(current: f64, target: f64, registry: &Registry<'_>) -> String {
+    let rounded = (current * 100.0).round() / 100.0;
+    if rounded <= 0.0 || !rounded.is_finite() || registry.0.values().any(|entry| {
+        let decision = |ppi| recommend([ppi; 2], target, 1, &[entry.scale], Some(entry.max_pixels));
+        decision(current) != decision(rounded)
+    }) {
+        return current.to_string();
+    }
+    format!("{rounded:.2}")
+}
+
+#[test]
+fn displayed_ppi_preserves_target_and_service_thresholds() {
+    let registry = examples();
+    for current in [199.996, 99.996, 49.996, 0.004] {
+        assert_eq!(display_ppi(current, 200.0, &registry), current.to_string());
+    }
+    assert_eq!(display_ppi(200.0, 200.0, &registry), "200.00");
+    assert_eq!(display_ppi(123.456, 200.0, &registry), "123.46");
+}
+
+fn capability_preview(app: &App, ui: &mut Ui) {
+    let registry = examples();
+    let resolution = selected_resolution(app);
+    let target = app.settings.preflight.min_dpi;
+    match resolution {
+        Ok(([x, y], _)) => ui.label(trf(
+            "conn.scale_ppi",
+            &[("current", &display_ppi(x.min(y), target, &registry)), ("target", &target.to_string())],
+        )),
+        Err(key) => ui.label(tr(key)),
+    };
+    for entry in registry.0.values() {
         ui.group(|ui| {
             ui.strong(format!("{} · v{}", entry.service, entry.version));
             ui.label(format!("{}: {}", tr("flow.step_input"), entry.input));
             ui.label(format!("{}: {}", tr("docker.output"), entry.output));
             ui.label(format!("{}: {}×", tr("toolbar.scale"), entry.scale));
             ui.label(format!("{}: {} px", tr("fx.maximum"), entry.max_pixels));
+            if let Ok((ppi, pixels)) = resolution {
+                ui.label(recommendation_text(entry, ppi, target, pixels));
+            }
         });
     }
 }
@@ -420,6 +490,17 @@ fn session_key_for<'a>(capability: CheckCapability, keys: &'a (String, String)) 
 mod render_tests {
     use super::*;
     use crate::assistant::capability_check::{CapabilityChecks, Failure};
+
+    #[test]
+    fn preview_uses_the_capabilities_of_each_service_separately() {
+        let services = examples();
+        let iris = &services.0["mock/iris"];
+        let reed = &services.0["mock/reed"];
+        let preview = |service| recommendation_text(service, [149.0, 300.0], 300.0, 100);
+        assert_eq!(preview(iris), tr("conn.scale_short"));
+        assert_eq!(preview(reed), trf("conn.scale_pick", &[("scale", "4")]));
+        assert_eq!(selected_resolution(&App::headless()), Err("conn.scale_select"));
+    }
 
     fn texts(app: &mut App, width: f32) -> Vec<String> {
         let ctx = crate::theme::ui_context();

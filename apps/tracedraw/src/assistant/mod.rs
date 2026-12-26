@@ -70,6 +70,7 @@ pub mod protected_regions;
 pub mod protocol;
 pub mod provider;
 pub mod request;
+pub(crate) mod scale_recommendation;
 pub mod sequence;
 pub mod snapshot;
 pub mod style;
