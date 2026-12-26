@@ -19,24 +19,28 @@ button) 480 points wide:
 - The description at 13.5 px with 20 px lines, a light separator, then
   the facts as two columns with dim labels: Author, License, Source code
   (a link that opens the repository), Developed with, Special thanks
-  (the GitHub names of `ui::thanks::NAMES`, each a link to its GitHub
-  page).
+  (two groups of `ui::thanks::Person`: `ORIGINAL`, the contributors of the
+  original TraceDraw project, and `TEAM`, Fangcun Draw's developers and
+  helpers; each shows a circular 64 px avatar from `assets/thanks/` and
+  its @login linking to its GitHub page).
 - The copyright line in small dim text and a Close button (Enter or Esc).
 
 ## Special thanks
 
-The ten people who helped TraceDraw the most with their reports, tests,
-code and videos are thanked by their GitHub names in Help > About and,
-once, in a card on the Welcome Screen's Get Started page, under the
-buttons: a gold star, the title, one line of thanks and the names, each
-a link to its GitHub page. The card shows on the first start that has it
-and stays for that session until its cross closes it; it does not come
-back on later starts (`thanks_card_seen` in the settings). It is a plain
-card: no animation, nothing waits for it and nothing else moves.
+The contributors of the original TraceDraw project (`ORIGINAL`) and the
+people developing and helping Fangcun Draw today (`TEAM`) are thanked in
+Help > About and, once, in a card on the Welcome Screen's Get Started
+page, under the buttons: a gold star, the title, one line of thanks and
+two groups (upstream contributors, then our developers and helpers), each
+person shown with a circular avatar and its @login linking to its GitHub
+page. The card shows on the first start that has it and stays for that
+session until its cross closes it; it does not come back on later starts
+(`thanks_card_seen` in the settings). It is a plain card: no animation,
+nothing waits for it and nothing else moves.
 
 - `ui::thanks::tests::the_card_shows_once_with_every_name`
 - `ui::thanks::tests::closing_the_card_hides_it`
-- `ui::thanks::tests::ten_distinct_names`
+- `ui::thanks::tests::fifteen_distinct_people_with_avatars`
 
 ## Splash screen
 
