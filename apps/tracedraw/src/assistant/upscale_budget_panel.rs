@@ -166,9 +166,10 @@ mod tests {
     }
 
     fn idle(panel: &mut BudgetPanel) {
-        let _ = crate::theme::ui_context().run_ui(egui::RawInput::default(), |ui| {
+        let mut out = crate::theme::ui_context().run_ui(egui::RawInput::default(), |ui| {
             panel.show(ui, |_| panic!("sent"), |_| panic!("queried"));
         });
+        out.textures_delta.clear();
     }
 
     fn no_dispatch(panel: &mut BudgetPanel, action: Action) {
@@ -190,9 +191,10 @@ mod tests {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(320.0, 640.0))),
             ..Default::default()
         };
-        let out = ctx.run_ui(input, |ui| {
+        let mut out = ctx.run_ui(input, |ui| {
             review.show(ui, |_| panic!("sent"), |_| panic!("queried"));
         });
+        out.textures_delta.clear();
         let mut labels = Vec::new();
         for shape in out.shapes {
             collect(&shape.shape, &mut labels);
