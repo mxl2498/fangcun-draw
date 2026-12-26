@@ -5607,7 +5607,7 @@ mod tests {
             threaded: true,
             ..Default::default()
         };
-        let mut pass_at = |raster: &mut Raster, revision: u64, dpi: Option<f64>| {
+        let pass_at = |raster: &mut Raster, revision: u64, dpi: Option<f64>| {
             let mut out = None;
             let mut full = ctx.run_ui(egui::RawInput::default(), |ui| {
                 out = raster.texture(
@@ -5632,19 +5632,29 @@ mod tests {
         pass_at(&mut raster, 1, None);
         assert!(raster.job.is_none(), "the first picture is drawn at once");
         assert_eq!(raster.key.as_ref().map(|k| k.revision), Some(1));
+        // Hold the first worker through the burst. Otherwise a frame can
+        // receive its picture before the worker has returned its turn.
+        let hold = std::sync::Arc::new(std::sync::Mutex::new(()));
+        raster.hold_renders(hold.clone());
+        let held = hold.lock().expect("render lock");
         // Changes one after another: each frame answers with the last
         // picture while the next is drawn on its thread.
         for revision in 2..=6 {
             let (_, at) = pass_at(&mut raster, revision, None);
             assert_eq!(at, rect);
             assert!(raster.job.is_some(), "revision {revision}: on its thread");
+            assert_eq!(raster.shown_revision(), Some(1));
             assert_ne!(raster.key.as_ref().map(|k| k.revision), Some(revision));
         }
+        drop(held);
         let mut settled = false;
         for _ in 0..500 {
             std::thread::sleep(std::time::Duration::from_millis(5));
             pass_at(&mut raster, 6, None);
-            if raster.job.is_none() && raster.key.as_ref().map(|k| k.revision) == Some(6) {
+            if raster.job.is_none()
+                && raster.key.as_ref().map(|k| k.revision) == Some(6)
+                && !TURNS.state().busy
+            {
                 settled = true;
                 break;
             }
