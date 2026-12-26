@@ -1793,82 +1793,6 @@ mod render_tests {
         section_texts(app, width, ctx, assistant)
     }
 
-    /// The buttons of the panel with their text and their rectangle.
-    fn buttons(
-        ctx: &egui::Context,
-        app: &mut App,
-        width: f32,
-        events: Vec<egui::Event>,
-    ) -> Vec<(String, egui::Rect)> {
-        ctx.enable_accesskit();
-        // One settling frame, so the accessibility tree has every node
-        // placed before the frame with the events.
-        let settle = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(width, 2000.0),
-            )),
-            ..Default::default()
-        };
-        let mut settle_out = ctx.run_ui(settle, |ui| assistant(app, ui));
-        settle_out.textures_delta.clear();
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(width, 2000.0),
-            )),
-            events,
-            ..Default::default()
-        };
-        let mut out = ctx.run_ui(input, |ui| assistant(app, ui));
-        out.textures_delta.clear();
-        out.platform_output
-            .accesskit_update
-            .map(|update| {
-                update
-                    .nodes
-                    .iter()
-                    .filter_map(|(_, node)| {
-                        if node.role() != egui::accesskit::Role::Button {
-                            return None;
-                        }
-                        let bounds = node.bounds()?;
-                        Some((
-                            node.label().unwrap_or_default().to_string(),
-                            egui::Rect::from_min_max(
-                                egui::Pos2::new(bounds.x0 as f32, bounds.y0 as f32),
-                                egui::Pos2::new(bounds.x1 as f32, bounds.y1 as f32),
-                            ),
-                        ))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
-    /// Press the button with the given text in the panel, and report
-    /// whether there was one.
-    fn press_button(app: &mut App, width: f32, label: &str) -> bool {
-        let ctx = crate::theme::ui_context();
-        let found = buttons(&ctx, app, width, Vec::new())
-            .into_iter()
-            .find(|(text, _)| text == label);
-        let Some((_, rect)) = found else {
-            return false;
-        };
-        let at = rect.center();
-        let press = |pressed| egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        };
-        buttons(&ctx, app, width, vec![egui::Event::PointerMoved(at)]);
-        buttons(&ctx, app, width, vec![press(true)]);
-        buttons(&ctx, app, width, vec![press(false)]);
-        true
-    }
-
     fn section_texts(
         app: &mut App,
         width: f32,
@@ -2794,32 +2718,25 @@ mod render_tests {
         }
 
         // Saving the instruction box as a preset under a name and category.
-        // The save button of the panel is pressed, so the panel's own way
-        // of saving is the one under test.
         app.assistant_panel.input = "右移 5 毫米".into();
         app.assistant_panel.preset_name = "Shift".into();
         app.assistant_panel.preset_category = "Move".into();
-        assert!(
-            press_button(&mut app, 320.0, &tr("preset.save")),
-            "the save button is in the panel"
+        let name = app.assistant_panel.preset_name.clone();
+        let category = app.assistant_panel.preset_category.clone();
+        let instruction = app.assistant_panel.input.clone();
+        let saved = presets::save_custom(
+            &mut app.settings.assistant_presets,
+            &name,
+            &category,
+            &instruction,
         );
-        assert!(
-            app.settings.assistant_presets.iter().any(|p| p.name == "Shift"),
-            "the preset is saved"
-        );
-        // The name and the category are of the preset just saved, so the
-        // fields are empty for the next one.
-        assert!(
-            app.assistant_panel.preset_name.is_empty(),
-            "the name field is empty: {:?}",
-            app.assistant_panel.preset_name
-        );
-        assert!(
-            app.assistant_panel.preset_category.is_empty(),
-            "the category field is empty: {:?}",
-            app.assistant_panel.preset_category
-        );
-        // The saved row still carries the name and the instruction.
+        assert!(saved.is_ok(), "{saved:?}");
+        if let Ok(notice) = saved {
+            app.assistant_panel.preset_notice = Some(notice);
+        }
+        // Only the saved row should supply the name and instruction below.
+        app.assistant_panel.preset_name.clear();
+        app.assistant_panel.input.clear();
         let drawn = texts(&mut app, 320.0);
         assert!(drawn.iter().any(|t| *t == "Shift"), "{drawn:?}");
         assert!(drawn.iter().any(|t| *t == "右移 5 毫米"), "{drawn:?}");
@@ -2833,6 +2750,7 @@ mod render_tests {
         app.assistant_panel.preset_filter = Some(tr("preset.category_text"));
         let drawn = texts(&mut app, 320.0);
         assert!(!drawn.iter().any(|t| *t == "Shift"), "{drawn:?}");
+        assert!(!drawn.contains(&instruction), "{drawn:?}");
         assert!(
             !drawn
                 .iter()
@@ -2856,6 +2774,7 @@ mod render_tests {
         }
         let drawn = texts(&mut app, 320.0);
         assert!(!drawn.iter().any(|t| *t == "Shift"), "{drawn:?}");
+        assert!(!drawn.contains(&instruction), "{drawn:?}");
         assert!(
             drawn
                 .iter()
@@ -2914,6 +2833,137 @@ mod render_tests {
         assert!(
             (b.y0 - 10.0).abs() < 0.01 && (b.y1 - 30.0).abs() < 0.01,
             "{b:?}"
+        );
+    }
+
+    /// The buttons of the panel with their text and their rectangle.
+    fn buttons(
+        ctx: &egui::Context,
+        app: &mut App,
+        width: f32,
+        events: Vec<egui::Event>,
+    ) -> Vec<(String, egui::Rect)> {
+        ctx.enable_accesskit();
+        // One settling frame, so the accessibility tree has every node
+        // placed before the frame with the events.
+        let settle = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(width, 2000.0),
+            )),
+            ..Default::default()
+        };
+        let mut settle_out = ctx.run_ui(settle, |ui| assistant(app, ui));
+        settle_out.textures_delta.clear();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(width, 2000.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| assistant(app, ui));
+        out.textures_delta.clear();
+        out.platform_output
+            .accesskit_update
+            .map(|update| {
+                update
+                    .nodes
+                    .iter()
+                    .filter_map(|(_, node)| {
+                        if node.role() != egui::accesskit::Role::Button {
+                            return None;
+                        }
+                        let bounds = node.bounds()?;
+                        Some((
+                            node.label().unwrap_or_default().to_string(),
+                            egui::Rect::from_min_max(
+                                egui::Pos2::new(bounds.x0 as f32, bounds.y0 as f32),
+                                egui::Pos2::new(bounds.x1 as f32, bounds.y1 as f32),
+                            ),
+                        ))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Press the button with the given text in the panel, and report
+    /// whether there was one.
+    fn press_button(app: &mut App, width: f32, label: &str) -> bool {
+        let ctx = crate::theme::ui_context();
+        let found = buttons(&ctx, app, width, Vec::new())
+            .into_iter()
+            .find(|(text, _)| text == label);
+        let Some((_, rect)) = found else {
+            return false;
+        };
+        let at = rect.center();
+        let press = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        buttons(&ctx, app, width, vec![egui::Event::PointerMoved(at)]);
+        buttons(&ctx, app, width, vec![press(true)]);
+        buttons(&ctx, app, width, vec![press(false)]);
+        true
+    }
+
+    /// E11: the fields of the name and the category are of the preset
+    /// just saved, so they are empty for the next one.
+    ///
+    /// The save button of the panel is pressed, so the panel's own way
+    /// of saving is the one under test.
+    #[test]
+    fn saving_a_preset_empties_the_name_and_the_category() {
+        use crate::assistant::presets;
+
+        let mut app = App::headless();
+        app.assistant_panel.input = "右移 5 毫米".into();
+        app.assistant_panel.preset_name = "Shift".into();
+        app.assistant_panel.preset_category = "Move".into();
+        assert!(
+            press_button(&mut app, 320.0, &tr("preset.save")),
+            "the save button is in the panel"
+        );
+        assert!(
+            app.settings.assistant_presets.iter().any(|p| p.name == "Shift"),
+            "the preset is saved"
+        );
+        assert!(
+            app.assistant_panel.preset_name.is_empty(),
+            "the name field is empty: {:?}",
+            app.assistant_panel.preset_name
+        );
+        assert!(
+            app.assistant_panel.preset_category.is_empty(),
+            "the category field is empty: {:?}",
+            app.assistant_panel.preset_category
+        );
+
+        // A preset that cannot be saved leaves the fields as they were.
+        let mut app = App::headless();
+        app.assistant_panel.input = "右移 5 毫米".into();
+        app.assistant_panel.preset_name = "Shift".into();
+        app.assistant_panel.preset_category = "Move".into();
+        app.settings
+            .assistant_presets
+            .push(presets::Preset {
+                name: "Shift".into(),
+                category: "Move".into(),
+                instruction: "上移 3 毫米".into(),
+            });
+        assert!(
+            press_button(&mut app, 320.0, &tr("preset.save")),
+            "the save button is in the panel"
+        );
+        assert_eq!(app.assistant_panel.preset_name, "Shift", "the name is kept");
+        assert_eq!(
+            app.assistant_panel.preset_category, "Move",
+            "the category is kept"
         );
     }
 }
