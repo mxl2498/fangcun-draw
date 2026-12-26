@@ -1416,7 +1416,8 @@ mod tests {
             assert!(AuditEntry::parse_line(line).is_err(), "{line:?}");
         }
         for byte in [0x00u8, 0x1f, 0x7f, 0xff] {
-            let text = String::from_utf8_lossy(&[byte, b'{', b'}']);
+            let raw = [byte, b'{', b'}'];
+            let text = String::from_utf8_lossy(&raw);
             assert!(AuditEntry::parse_line(&text).is_err());
         }
         // Opening a log made only of malformed lines yields an empty,

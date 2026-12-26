@@ -1,7 +1,7 @@
 # E30 插件审计日志（Issue #200）
 
 - 日期：2026-12-26
-- 基线：`origin/main` `6858270`
+- 基线：`origin/main` `85b4400`
 - 分支：`feat/e30-plugin-audit`
 - 实现：`apps/tracedraw/src/assistant/plugin_audit.rs`（纯逻辑，不依赖界面、网络、时钟或文件系统）
 - 规格来源：Issue #200「插件审计日志」与任务书
