@@ -856,18 +856,13 @@ fn proof_section(app: &mut App, ui: &mut Ui) {
                     .color(Tokens::ACCENT)
                     .size(12.0),
             );
-            let note = match saved.before.as_deref() {
-                Some(hash) => {
-                    let short: String = hash.chars().take(12).collect();
-                    crate::i18n::trf("assistant.proof_original_unchanged", &[("hash", &short)])
-                }
-                None => tr("assistant.proof_no_original"),
-            };
-            ui.label(
-                egui::RichText::new(note)
-                    .color(Tokens::text_dim())
-                    .size(11.0),
-            );
+            if let Some(note) = saved.original_note() {
+                ui.label(
+                    egui::RichText::new(note)
+                        .color(Tokens::text_dim())
+                        .size(11.0),
+                );
+            }
         }
         proof::ProofOutcome::Failed(error) => {
             ui.label(
@@ -1455,6 +1450,18 @@ mod render_tests {
             &[("hash", "0123456789ab")],
         );
         assert!(drawn.iter().any(|t| *t == hash), "{drawn:?}");
+
+        // A stale or unreadable original must not get that same reassurance.
+        for after in [Some("0123456789ab0000".to_string()), None] {
+            let changed = after.is_some();
+            if let Some(ProofOutcome::Saved(proof)) = &mut app.assistant_proof {
+                proof.after = after;
+            }
+            let drawn = texts(&mut app, 320.0);
+            assert!(!drawn.contains(&hash), "{drawn:?}");
+            assert!(!drawn.contains(&tr("assistant.proof_no_original")));
+            assert_eq!(drawn.contains(&tr("assistant.stale_changed")), changed);
+        }
     }
 
     /// A refused proof copy is explained in the panel (B09).

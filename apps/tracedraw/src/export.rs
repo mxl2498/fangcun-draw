@@ -456,6 +456,21 @@ impl ExportWork {
         }
     }
 
+    /// Encode the prepared proof without starting a normal, overwriting export.
+    pub(crate) fn proof_bytes(self) -> Result<Vec<u8>, String> {
+        if let Some(missing) = &self.production_fonts {
+            crate::preflight::ensure_production_ready(&self.doc, missing)?;
+        }
+        document_file_with(
+            &self.doc,
+            self.ext,
+            &self.st,
+            &self.title,
+            self.profile,
+            self.condition,
+        )
+    }
+
     /// Make the files and write them, counting each one done in `done`;
     /// the status line's words.
     pub fn run(mut self, done: &std::sync::atomic::AtomicUsize) -> Result<String, String> {
