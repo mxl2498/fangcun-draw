@@ -1,0 +1,11 @@
+{
+  "entry": "main.js",
+  "name": "grid-layout",
+  "permissions": [
+    "local_edit",
+    "local_read"
+  ],
+  "schema": 1,
+  "version": "1.0.0",
+  "digest": "sha256:0528bdc0fed6f566f27dc7595f0bfebb625146bf2b59e41751395244bd527df5"
+}

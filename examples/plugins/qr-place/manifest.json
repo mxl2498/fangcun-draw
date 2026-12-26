@@ -1,0 +1,10 @@
+{
+  "entry": "main.js",
+  "name": "qr-place",
+  "permissions": [
+    "local_edit"
+  ],
+  "schema": 1,
+  "version": "1.0.0",
+  "digest": "sha256:f170e27a6a6c8e3092672a1e44faa8337875b55eb27d8b8572738a2f448e6220"
+}
