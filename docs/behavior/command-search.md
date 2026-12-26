@@ -74,5 +74,15 @@ of its name and run it, without looking through the menus.
   room for it; a click opens the box. Its right-click menu hides it, as
   do Window > Toolbars > Find Functions Field and Options >
   Customization > Command Bars (`settings.search_field`, on at first).
+- In the browser version the rows show the alternatives of the keys a
+  browser keeps (`shortcuts::shown`), tools and panels too: "Alt+Shift+X"
+  for the Text panel, "Alt+Shift+N" for File > New. Typing such a key
+  finds its row, a hint line under the list says the alternatives apply
+  (`command_search.web_keys`), and the box leaves room for that line.
+  The box keeps asking for the keyboard until its field has it, so the
+  first letter typed after opening is not lost when the browser moves
+  the focus; closing gives the keyboard back. While an input method
+  composes text its keys stay with it (`web.md`, Keyboard). Checks:
+  `ui::command_search::tests::the_browser_version_shows_the_keys_it_can_use`.
 
 Tests: `ui::command_search::tests`.

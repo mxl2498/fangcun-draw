@@ -428,11 +428,18 @@ the browser):
 Each of these keys is bound to nothing else
 (`ui::menus::tests::browser_alternatives_are_free`). Options >
 Customization > Commands says which keys the browser keeps and lists
-their replacements. While typing text, the alignment keys the browser
+their replacements. Help > Find Functions shows the same alternatives
+in its rows, finds a row by the key it shows there, and has a hint
+line under the list saying so
+(`ui::command_search::tests::the_browser_version_shows_the_keys_it_can_use`).
+While an input method composes text, its keys stay with it and with
+the browser; modifier, lock and process keys do too (`web.md`,
+Keyboard). While typing text, the alignment keys the browser
 keeps (Ctrl+N) have their buttons on the property bar. Checks:
 `shortcuts::tests::browser_kept_keys_map_to_alternatives`,
 `ui::menus::tests::browser_kept_shortcuts_have_alternatives_in_the_menus`,
-`web_page::tests::the_editors_tab_keys_and_their_alternatives_are_kept_from_the_browser`.
+`web_page::tests::the_editors_tab_keys_and_their_alternatives_are_kept_from_the_browser`,
+`web_page::tests::composition_and_modifier_keys_are_left_to_the_system`.
 
 ## On macOS
 
