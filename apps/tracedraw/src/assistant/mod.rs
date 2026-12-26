@@ -51,6 +51,7 @@
 //! offline digest check that refuses a changed manifest.
 
 pub mod batch;
+pub mod batch_edit;
 pub mod egress;
 pub mod bitmap_return_guard;
 pub mod capability_check;
