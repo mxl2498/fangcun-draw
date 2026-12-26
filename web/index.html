@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>TraceDraw: open-source vector editor</title>
-  <meta name="description" content="TraceDraw is an open-source vector editor written in Rust that opens .cdr files, here running in the browser. Alpha.">
+  <title>方寸 Draw：开源矢量绘图编辑器</title>
+  <meta name="description" content="方寸 Draw 是开源于 TraceDraw 的矢量绘图编辑器，用 Rust 编写，可在浏览器中打开 .cdr 等文件。预览版。">
   <!-- Installable as an app on tablets and desktops (web/manifest.webmanifest,
        web/sw.js; docs/behavior/web.md, "Installing on a tablet"). -->
   <link rel="manifest" href="manifest.webmanifest">
@@ -12,7 +12,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="TraceDraw">
+  <meta name="apple-mobile-web-app-title" content="方寸 Draw">
   <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="icon" type="image/png" href="icon-256.png">
   <!-- The script and the module start downloading together, not the module
@@ -72,7 +72,7 @@
   <canvas id="tracedraw" tabindex="0"></canvas>
   <div id="loading">
     <!-- The splash screen of the desktop app (src/splash.rs, ui/brand.rs). -->
-    <svg id="splash" viewBox="0 0 640 380" role="img" aria-label="TraceDraw is loading">
+    <svg id="splash" viewBox="0 0 640 380" role="img" aria-label="方寸 Draw 正在加载">
       <defs>
         <linearGradient id="splash-across" x1="0" y1="0" x2="1" y2="0">
           <stop offset="0" stop-color="#244475"/>
@@ -107,28 +107,28 @@
           </g>
         </g>
         <image href="icon-256.png" x="44" y="64" width="96" height="96"/>
-        <text x="164" y="117" font-size="46" font-weight="700" fill="#fff">Trace<tspan fill="#7fc3ff">Draw</tspan></text>
-        <text x="166" y="149" font-size="17" fill="#c9d7ec">Vector illustration editor</text>
+        <text x="164" y="117" font-size="46" font-weight="700" fill="#fff">方寸<tspan dx="12" fill="#7fc3ff">Draw</tspan></text>
+        <text x="166" y="149" font-size="17" fill="#c9d7ec">矢量绘图编辑器</text>
         <rect y="286" width="640" height="94" fill="#0a1222" fill-opacity="0.88"/>
         <line x1="0" y1="286" x2="640" y2="286" stroke="#fff" stroke-opacity="0.086"/>
-        <text id="loading-status" x="44" y="315" font-size="13" fill="#c9d7ec">Loading TraceDraw...</text>
+        <text id="loading-status" x="44" y="315" font-size="13" fill="#c9d7ec">正在加载方寸 Draw…</text>
         <rect x="44" y="326" width="552" height="3" rx="1.5" fill="#fff" fill-opacity="0.12"/>
         <rect id="loading-bar" x="44" y="326" width="0" height="3" rx="1.5" fill="#5caeff"/>
-        <text x="44" y="357" font-size="11.5" fill="#8fa3c0">Copyright &#169; 2026 TraceDraw members and contributors</text>
+        <text x="44" y="357" font-size="11.5" fill="#8fa3c0">&#169; 2026 TraceDraw 贡献者与方寸 Draw 成员</text>
         <text x="596" y="357" font-size="11.5" fill="#8fa3c0" text-anchor="end">v@VERSION@</text>
       </g>
       <rect x="0.5" y="0.5" width="639" height="379" fill="none" stroke="#fff" stroke-opacity="0.157"/>
     </svg>
     <p id="loading-error" role="alert" hidden></p>
-    <p><b>TraceDraw</b> <span class="alpha">alpha</span>: open-source vector editor that opens .cdr files. Written in Rust, free under the MIT or Apache-2.0 license.</p>
-    <p class="notice">TraceDraw is an independent project, not affiliated with, endorsed by or sponsored by Corel Corporation or Alludo. CorelDRAW is a registered trademark of Corel Corporation. .cdr support is implemented independently, for interoperability.</p>
-    <p>Works best in a desktop browser with a mouse and keyboard. On a tablet choose Window &gt; Workspace &gt; Touch; a phone screen is too small for editing.</p>
+    <p><b>方寸 Draw</b> <span class="alpha">预览版</span>：开源于 TraceDraw 的矢量绘图编辑器，用 Rust 编写，可在浏览器中打开 .cdr 等文件，以 MIT 或 Apache-2.0 许可免费提供。</p>
+    <p class="notice">方寸 Draw 是 <a href="https://github.com/tracedraw/tracedraw">TraceDraw</a> 的中文分支，上游项目的署名与许可归其贡献者所有。方寸 Draw 与 Corel Corporation、Alludo 没有关联，也未获其认可或赞助。CorelDRAW 是 Corel Corporation 的注册商标。.cdr 支持为独立实现，仅用于互操作性。</p>
+    <p>建议在配备鼠标和键盘的桌面浏览器中使用。在平板上请选择 Window &gt; Workspace &gt; Touch；手机屏幕过小，不适合编辑。</p>
     <p class="links">
-      <a href="https://github.com/tracedraw/tracedraw/releases/latest">Download the desktop app</a> &middot;
-      <a href="https://github.com/tracedraw/tracedraw">Source code</a> &middot;
-      <a href="https://github.com/tracedraw/tracedraw/issues">Report a problem</a>
+      <a href="https://github.com/mxl2498/fangcun-draw/releases">下载桌面版</a> &middot;
+      <a href="https://github.com/mxl2498/fangcun-draw">源代码</a> &middot;
+      <a href="https://github.com/mxl2498/fangcun-draw/issues">反馈问题</a>
     </p>
-    <noscript><p>TraceDraw needs JavaScript, WebAssembly and WebGL 2 to run in the browser.</p></noscript>
+    <noscript><p>方寸 Draw 需要支持 JavaScript、WebAssembly 和 WebGL 2 的浏览器才能运行。</p></noscript>
   </div>
   <script type="module">
     import init from "./tracedraw.js";
@@ -147,7 +147,7 @@
             const bytes = new Uint8Array(await file.arrayBuffer());
             window.tracedrawLaunched.push({ name: file.name, bytes });
           } catch (e) {
-            console.warn("TraceDraw: a launched file could not be read: " + e);
+            console.warn("方寸 Draw：无法读取随应用启动的文件：" + e);
           }
         }
         window.dispatchEvent(new Event("tracedraw-launched"));
@@ -174,7 +174,7 @@
     async function download() {
       const res = await fetch(new URL("tracedraw_bg.wasm", import.meta.url));
       if (!res.ok) {
-        throw new Error("the editor could not be downloaded (HTTP " + res.status + ")");
+        throw new Error("编辑器下载失败（HTTP " + res.status + "）");
       }
       if (!res.body || !res.body.getReader) {
         return res;
@@ -185,7 +185,7 @@
         async pull(controller) {
           const { done, value } = await reader.read();
           if (done) {
-            say("Preparing the workspace...");
+            say("正在准备工作区…");
             fill(0.95);
             controller.close();
             return;
@@ -194,12 +194,12 @@
           if (total) {
             const pct = Math.min(100, Math.floor((got * 100) / total));
             fill(0.9 * got / total);
-            say("Loading TraceDraw: " + mb(got) + " of " + mb(total) + " MB (" + pct + "%)");
+            say("正在加载方寸 Draw：" + mb(got) + " / " + mb(total) + " MB（" + pct + "%）");
           } else {
             // Without the size, the bar creeps towards 90 % as the
             // megabytes come in.
             fill(0.9 * (1 - Math.exp(-got / 20971520)));
-            say("Loading TraceDraw: " + mb(got) + " MB");
+            say("正在加载方寸 Draw：" + mb(got) + " MB");
           }
           controller.enqueue(value);
         },
@@ -215,9 +215,9 @@
         const response = await download();
         await init({ module_or_path: response });
       } catch (e) {
-        say("TraceDraw could not start");
+        say("方寸 Draw 无法启动");
         bar.setAttribute("fill", "#e0533d");
-        error.textContent = "TraceDraw could not start: " + e + ". A browser with WebAssembly and WebGL 2 is needed; the desktop app works without one.";
+        error.textContent = "方寸 Draw 无法启动：" + e + "。浏览器需要支持 WebAssembly 和 WebGL 2；桌面版没有浏览器也能使用。";
         error.hidden = false;
       }
     }
@@ -233,7 +233,7 @@
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
         navigator.serviceWorker.register("sw.js").catch((e) => {
-          console.warn("TraceDraw: no service worker: " + e);
+          console.warn("方寸 Draw：没有 service worker：" + e);
         });
       });
     }

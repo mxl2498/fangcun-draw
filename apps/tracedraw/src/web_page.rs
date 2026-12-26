@@ -418,8 +418,9 @@ mod tests {
 
     /// The loading page shows the splash screen of the desktop app (name,
     /// tagline, status, progress bar, copyright and version), says what
-    /// TraceDraw is, links to the downloads and the code, and has the
-    /// elements the module and its loader use.
+    /// Fangcun Draw is, keeps the upstream TraceDraw attribution, links to
+    /// the downloads and the code, and has the elements the module and its
+    /// loader use.
     #[test]
     fn the_loading_page_shows_the_splash_and_says_what_it_is() {
         for needed in [
@@ -430,23 +431,40 @@ mod tests {
             "#1a3158",
             "#0e192d",
             "#5caeff",
-            "Trace<tspan fill=\"#7fc3ff\">Draw</tspan>",
-            "Vector illustration editor",
-            "TraceDraw members and contributors",
+            "方寸<tspan dx=\"12\" fill=\"#7fc3ff\">Draw</tspan>",
+            "矢量绘图编辑器",
+            "TraceDraw 贡献者与方寸 Draw 成员",
             "v@VERSION@",
+            // The document itself: the brand, the language and the
+            // home-screen name.
+            "<html lang=\"zh-CN\">",
+            "<title>方寸 Draw",
+            "name=\"apple-mobile-web-app-title\" content=\"方寸 Draw\"",
+            "aria-label=\"方寸 Draw 正在加载\"",
             // What it is, how ready it is, what it is made of and its terms.
-            "open-source vector editor that opens .cdr files",
-            ">alpha<",
-            "Written in Rust",
-            "MIT or Apache-2.0",
-            // Where to go when loading stalls.
-            "https://github.com/tracedraw/tracedraw/releases/latest",
+            ">预览版<",
+            "开源于 TraceDraw 的矢量绘图编辑器",
+            "可在浏览器中打开 .cdr 等文件",
+            "用 Rust 编写",
+            "MIT 或 Apache-2.0",
+            // The upstream project is still named: its licence and its
+            // contributors' work.
             "https://github.com/tracedraw/tracedraw\"",
-            "https://github.com/tracedraw/tracedraw/issues",
+            "中文分支",
+            "CorelDRAW 是 Corel Corporation 的注册商标",
+            // Where to go when loading stalls (this fork's repository).
+            "https://github.com/mxl2498/fangcun-draw/releases",
+            "https://github.com/mxl2498/fangcun-draw\"",
+            "https://github.com/mxl2498/fangcun-draw/issues",
             // Which screens it is for.
-            "desktop browser",
+            "桌面浏览器",
             "Window &gt; Workspace &gt; Touch",
-            "phone",
+            "手机屏幕过小",
+            // The loading and error messages in the page's own language.
+            "正在加载方寸 Draw…",
+            "正在准备工作区…",
+            "正在加载方寸 Draw：",
+            "方寸 Draw 无法启动",
             // The elements web.rs and the loader use.
             "id=\"tracedraw\"",
             "id=\"loading\"",
@@ -466,6 +484,17 @@ mod tests {
             "rel=\"preload\"",
         ] {
             assert!(PAGE.contains(needed), "the page lacks {needed:?}");
+        }
+        // The old English branding is gone from the page.
+        for gone in [
+            "TraceDraw: open-source vector editor",
+            "Vector illustration editor",
+            "Loading TraceDraw",
+            "Preparing the workspace",
+            "https://github.com/tracedraw/tracedraw/releases",
+            "https://github.com/tracedraw/tracedraw/issues",
+        ] {
+            assert!(!PAGE.contains(gone), "the page still says {gone:?}");
         }
         // No word of a demo, and the house style.
         assert!(!PAGE.to_lowercase().contains("demo"));
@@ -497,8 +526,14 @@ mod tests {
 
         let manifest: serde_json::Value =
             serde_json::from_str(MANIFEST).expect("the manifest is JSON");
-        assert_eq!(manifest["name"], "TraceDraw");
-        assert_eq!(manifest["short_name"], "TraceDraw");
+        assert_eq!(manifest["name"], "方寸 Draw");
+        assert_eq!(manifest["short_name"], "方寸 Draw");
+        assert_eq!(manifest["lang"], "zh-CN");
+        let description = manifest["description"].as_str().expect("description");
+        assert!(
+            description.contains(".cdr") && description.contains("TraceDraw"),
+            "the manifest says what it opens and where it comes from"
+        );
         assert_eq!(manifest["display"], "standalone");
         assert_eq!(manifest["orientation"], "any");
         assert_eq!(manifest["start_url"], "./");
