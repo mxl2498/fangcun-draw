@@ -529,10 +529,12 @@ fn results(app: &mut App, ui: &mut Ui) {
         let can_replace = app.ai_source_bitmap().is_some() && !app.ai_image.busy();
         let (insert, replace) = ui.horizontal_wrapped(|ui| {
             let insert = ui
-                .add_enabled(!app.ai_image.busy(), egui::Button::new(tr("aigen.place_again")))
+                .add_enabled_ui(!app.ai_image.busy(), |ui| ui.ibutton("aigen.place_again"))
+                .inner
                 .clicked();
             let replace = ui
-                .add_enabled(can_replace, egui::Button::new(tr("toolbar.replace_bitmap")))
+                .add_enabled_ui(can_replace, |ui| ui.ibutton("toolbar.replace_bitmap"))
+                .inner
                 .rich_tip(tr("aigen.candidate_note"))
                 .clicked();
             (insert, replace)
