@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+  # The daily nightly: ordinary pushes to main only test and build the
+  # web site (E35, #205); the desktop, Android and Flatpak installers run
+  # on version tags, this schedule and manual runs (or a full-ci label on
+  # a pull request), and the release job refreshes the nightly from them.
+  schedule:
+    - cron: "17 2 * * *"
   pull_request:
   # Run by hand (Actions > build > Run workflow): with a version, the run
   # makes the tag and the release itself, with the installers attached.
@@ -15,9 +21,9 @@ on:
         default: ""
 
 # On a pull request only test and app-test run (the required checks); the
-# platform builds, web and Android run on main and tags, or on a pull
-# request labelled full-ci. A newer push to a pull request cancels its
-# older run.
+# platform builds, web and Android run on version tags, the daily nightly
+# schedule and manual runs, or on a pull request labelled full-ci. A newer
+# push to a pull request cancels its older run.
 #
 # One run per branch or tag at a time: a newer push to main cancels the
 # run still going, so two runs never replace the nightly release at once.
@@ -44,6 +50,12 @@ jobs:
         run: |
           python3 scripts/ci/test_check_lang_keys.py
           python3 scripts/ci/check_lang_keys.py
+      # The web-only build stays light and the release path stays whole
+      # (scripts/ci/check_web_workflow.py, E35 #205). Python only.
+      - name: Web workflow
+        run: |
+          python3 scripts/ci/test_check_web_workflow.py
+          python3 scripts/ci/check_web_workflow.py
       # Pinned so the clippy gate matches what contributors run locally;
       # bump it together with the version noted in AGENTS.md.
       - uses: dtolnay/rust-toolchain@1.97.0
@@ -97,7 +109,9 @@ jobs:
 
   build:
     needs: test
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    # Skip ordinary pushes to main (E35, #205): run for version tags,
+    # the daily schedule, manual runs and full-ci pull requests.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'full-ci'))
     continue-on-error: ${{ matrix.experimental == true }}
     strategy:
       fail-fast: false
@@ -383,6 +397,9 @@ jobs:
   # does not hold back the release.
   flatpak:
     needs: build
+    # Same as the build job it takes the Linux package from: skipped on
+    # ordinary pushes to main (E35, #205).
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'full-ci'))
     runs-on: ubuntu-latest
     continue-on-error: true
     container:
@@ -554,7 +571,9 @@ jobs:
   # tracedraw-*): uploading to Play is the owner's step.
   android:
     needs: test
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    # Skip ordinary pushes to main (E35, #205): run for version tags,
+    # the daily schedule, manual runs and full-ci pull requests.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'full-ci'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -657,7 +676,7 @@ jobs:
   # Leave Pages setup to the repository owner. Only request deployment
   # permissions and enter the environment for an Actions-backed site.
   pages-config:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     needs: web
     runs-on: ubuntu-latest
     permissions:
@@ -694,10 +713,12 @@ jobs:
       - id: deploy
         uses: actions/deploy-pages@v4
 
-  # Version tags publish a release; every push to main refreshes the
-  # "nightly" pre-release with the installers of that commit.
+  # Version tags publish a release; the daily nightly schedule (and a
+  # manual run with a version) refreshes the "nightly" pre-release with
+  # the installers of the latest commit. Ordinary pushes to main do not
+  # run the heavy installers any more (E35, #205).
   release:
-    if: (github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')) || (github.event_name == 'workflow_dispatch' && inputs.release != '')
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.release != '')
     needs: [build, web, android, flatpak]
     runs-on: ubuntu-latest
     permissions:
@@ -739,7 +760,7 @@ jobs:
               echo "方寸 Draw ${v}（基于 TraceDraw 上游代码）云端构建版本。" >> release-notes.md
             fi
           else
-            echo "方寸 Draw 开发测试版（基于 TraceDraw 上游代码），由 GitHub Actions 从 main 的 ${GITHUB_SHA} 云端构建，每次推送自动更新。" >> release-notes.md
+            echo "方寸 Draw 开发测试版（基于 TraceDraw 上游代码），由 GitHub Actions 从 main 的 ${GITHUB_SHA} 云端构建，每日定时更新。" >> release-notes.md
           fi
           printf '\nCode signing policy: https://github.com/%s/blob/main/docs/code-signing.md\n' "$GITHUB_REPOSITORY" >> release-notes.md
           cat release-notes.md

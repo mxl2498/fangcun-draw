@@ -1,14 +1,19 @@
 name: fangcun-web
 
 # Web-only build and GitHub Pages deploy for Fangcun Draw (fork of
-# TraceDraw). Run by hand: Actions > fangcun-web > Run workflow.
-# Builds the wasm32 module and the site, uploads the Pages artifact and
-# deploys it, without triggering the desktop, Android or macOS builds.
-# Use this first for updates; preview builds for other platforms wait
-# until the web build is stable.
+# TraceDraw). Run by hand: Actions > fangcun-web > Run workflow, or wait
+# for the daily schedule. Builds the wasm32 module and the site, uploads
+# the Pages artifact and deploys it, without triggering the desktop,
+# Android or macOS builds. Use this first for updates; preview builds for
+# other platforms wait until the web build is stable.
 
 on:
   workflow_dispatch:
+  # Daily web-only build, so an ordinary push to main (which no longer
+  # runs the heavy installers, E35 #205) still gets a fresh Pages site
+  # without waiting for the nightly schedule of the main workflow.
+  schedule:
+    - cron: "23 2 * * *"
 
 permissions:
   contents: read
@@ -26,6 +31,7 @@ env:
 jobs:
   web:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@1.97.0
@@ -140,9 +146,29 @@ jobs:
         with:
           path: site
 
+      # The site is checked before it is published: the module, the page
+      # with its size and version, the app manifest, the service worker
+      # and the language files must all be there, and the page must not
+      # carry a placeholder left over (E35, #205).
+      - name: Check the site
+        run: |
+          test -f site/tracedraw_bg.wasm
+          test -f site/tracedraw.js
+          test -f site/index.html
+          test -f site/manifest.webmanifest
+          test -f site/sw.js
+          test -d site/lang
+          test "$(ls site/lang/*.toml | wc -l)" -ge 20
+          if grep -q "@VERSION@" site/index.html; then exit 1; fi
+          if grep -q "@BUILD@" site/sw.js; then exit 1; fi
+          size=$(wc -c < site/tracedraw_bg.wasm | tr -d ' ')
+          grep -q "data-wasm-size=\"$size\"" site/index.html
+          echo "site ok, wasm $size bytes"
+
   deploy:
     needs: web
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       pages: write
       id-token: write
