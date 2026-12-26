@@ -40,6 +40,12 @@ pub enum StyleError {
 /// again. Only the `size_pt` of each span changes; the text, its font,
 /// bold, italic and the rest of the drawing stay as they were.
 pub fn scale_fonts(app: &mut App, factor: f64) -> Result<usize, StyleError> {
+    super::history::track(app, "assistant.font_choice", |app| {
+        scale_selected_fonts(app, factor)
+    })
+}
+
+fn scale_selected_fonts(app: &mut App, factor: f64) -> Result<usize, StyleError> {
     if !factor.is_finite() || !(factor > 0.0) || factor > MAX_FONT_FACTOR {
         return Err(StyleError::InvalidFactor);
     }
@@ -99,6 +105,10 @@ pub fn scale_fonts(app: &mut App, factor: f64) -> Result<usize, StyleError> {
 /// had `opacity < 1.0` keeps exactly the transparency it had before,
 /// so a transparent red stays a transparent red (spec: 纯色填充保留透明度).
 pub fn fill_solid(app: &mut App, color: Color) -> Result<usize, StyleError> {
+    super::history::track(app, "assistant.history_fill", |app| fill_selection(app, color))
+}
+
+fn fill_selection(app: &mut App, color: Color) -> Result<usize, StyleError> {
     let report = check_app(app, &GuardPolicy::default());
     if !report.can_apply() {
         return Err(StyleError::Blocked);
