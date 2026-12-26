@@ -37,6 +37,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      # Every language file carries each key of en.toml once, with the
+      # placeholders of the English text (scripts/ci/check_lang_keys.py,
+      # #213). Python only, so it runs before the toolchain is set up.
+      - name: Language files
+        run: |
+          python3 scripts/ci/test_check_lang_keys.py
+          python3 scripts/ci/check_lang_keys.py
       # Pinned so the clippy gate matches what contributors run locally;
       # bump it together with the version noted in AGENTS.md.
       - uses: dtolnay/rust-toolchain@1.97.0
