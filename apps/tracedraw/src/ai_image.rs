@@ -313,6 +313,36 @@ pub const REMIX_IDEAS: [(&str, &str); 6] = [
     ("aiimg.remix_recolor", "Recolour the design with a light beige background, yellow and red accents and deep blue details, keep every shape."),
 ];
 
+/// Quick presets under the prompt (Create image): the i18n key of the
+/// name and the prompt template a click puts into the prompt box. They
+/// only fill the prompt; nothing is sent until Generate is pressed.
+pub const QUICK_PRESETS: [(&str, &str); 6] = [
+    (
+        "aigen.preset_landscape_portrait",
+        "Change this landscape image to a portrait composition: keep the subject and style, recompose the scene for a vertical frame, and extend or remove the background as needed.",
+    ),
+    (
+        "aigen.preset_text_fix",
+        "Fix the text in this image: correct misspelled or garbled characters, keep the intended wording, and match the original font style, size and placement.",
+    ),
+    (
+        "aigen.preset_old_photo",
+        "Restore this old photo as if it was taken today with a high-resolution camera: repair scratches and tears, fill in missing areas, clean and sharpen it, keep the faces unchanged.",
+    ),
+    (
+        "aigen.preset_cutout_redraw",
+        "Cut out the main subject from the background and redraw it as a clean, high-resolution image on a plain white background, keeping its shape and colours.",
+    ),
+    (
+        "aigen.preset_blur_hd",
+        "Restore this blurry image to high definition: sharpen the edges, recover fine details and textures, remove noise and blur, keep the original composition and colours.",
+    ),
+    (
+        "aigen.preset_web_to_design",
+        "Redraw this web image as a clean, professional design: simplify the details, use crisp shapes and a harmonious modern colour palette, and keep the main subject.",
+    ),
+];
+
 /// Prompts Inspire Me picks from.
 pub const IDEAS: [&str; 12] = [
     "A lighthouse on a rocky coast at dawn, seagulls, calm sea",
@@ -425,6 +455,28 @@ pub fn compose_prompt(
         out.push_str(words);
     }
     out.chars().take(MAX_PROMPT).collect()
+}
+
+/// Puts a quick preset's template into `prompt`: fills an empty prompt,
+/// else adds it as a new paragraph unless the prompt already holds it.
+/// The result is cut at [`MAX_PROMPT`] characters. Only the prompt is
+/// changed; no request is sent.
+pub fn apply_prompt_preset(prompt: &mut String, template: &str) {
+    let template = template.trim();
+    if template.is_empty() {
+        return;
+    }
+    let kept = prompt.trim_end();
+    if kept.contains(template) {
+        return;
+    }
+    let mut out = String::new();
+    if !kept.is_empty() {
+        out.push_str(kept);
+        out.push_str("\n\n");
+    }
+    out.push_str(template);
+    *prompt = out.chars().take(MAX_PROMPT).collect();
 }
 
 fn headers(prefs: &ImagePrefs, key: &str, json: bool) -> Vec<(String, String)> {
@@ -2359,6 +2411,43 @@ mod tests {
                 .count(),
             MAX_PROMPT
         );
+    }
+
+    /// The six quick presets have a name key and template each, and a
+    /// click fills an empty prompt, adds to one already typed, never
+    /// repeats a template and stays within the prompt limit.
+    #[test]
+    fn quick_presets_fill_and_extend_the_prompt_without_duplicates() {
+        assert_eq!(QUICK_PRESETS.len(), 6);
+        let keys: Vec<_> = QUICK_PRESETS.iter().map(|(key, _)| *key).collect();
+        for (i, key) in keys.iter().enumerate() {
+            assert!(key.starts_with("aigen.preset_"), "{key}");
+            assert!(!keys[..i].contains(key), "{key} is listed twice");
+        }
+        for (key, template) in QUICK_PRESETS {
+            assert!(template.len() > 40, "{key}: {}", template.len());
+            let mut prompt = String::new();
+            apply_prompt_preset(&mut prompt, template);
+            assert_eq!(prompt, template);
+            // A second click of the same preset leaves the prompt as it is.
+            apply_prompt_preset(&mut prompt, template);
+            assert_eq!(prompt, template);
+            // Another preset joins it as a paragraph after what was typed.
+            let mut typed = "a fox".to_string();
+            apply_prompt_preset(&mut typed, template);
+            assert!(typed.starts_with("a fox\n\n"));
+            assert!(typed.contains(template));
+            apply_prompt_preset(&mut typed, template);
+            assert!(typed.starts_with("a fox\n\n"));
+            // Nothing is cut while under the limit; a long prompt is cut
+            // at the limit.
+            let mut long = "x".repeat(MAX_PROMPT);
+            apply_prompt_preset(&mut long, template);
+            assert_eq!(long.chars().count(), MAX_PROMPT);
+        }
+        let mut prompt = "a fox".to_string();
+        apply_prompt_preset(&mut prompt, "   ");
+        assert_eq!(prompt, "a fox");
     }
 
     #[test]

@@ -7773,7 +7773,7 @@ pub(crate) mod tests {
             "{fd:?}"
         );
         assert!(fd.size.x > 200.0 && fd.size.y > 200.0, "{fd:?}");
-        assert_eq!(app.open_dockers, [DockerTab::Properties]);
+        assert_eq!(app.open_dockers, [DockerTab::AiGenerate, DockerTab::Properties]);
         // Dropped at the right edge: back in the default column, in front.
         assert_eq!(
             drop_target(ctx.content_rect(), &[], egui::pos2(1390.0, 400.0)),
@@ -7783,7 +7783,7 @@ pub(crate) mod tests {
         assert!(app.floating_dockers.is_empty());
         assert_eq!(
             app.open_dockers,
-            [DockerTab::Properties, DockerTab::Objects]
+            [DockerTab::AiGenerate, DockerTab::Properties, DockerTab::Objects]
         );
         assert_eq!(app.docker_tab, DockerTab::Objects);
         run(&mut app, Vec::new());

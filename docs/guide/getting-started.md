@@ -153,10 +153,10 @@ From top to bottom and left to right:
   page navigator (first, previous, next, last page and insert page
   buttons), one tab per page, and the scrollbars. The **Navigator**
   button in the corner shows a thumbnail of the page to move around in.
-- **Panels** (dockers), on the right: Hints, Properties and Objects to
-  start with, as tabs down the side. Open others from the **Window**
-  menu or their shortcuts. A click on the tab in front folds the panel
-  area away.
+- **Panels** (dockers), on the right: AI Generate in front, with Hints,
+  Properties and Objects as tabs down the side to start with. Open others
+  from the **Window** menu or their shortcuts. A click on the tab in front
+  folds the panel area away.
 - **Colour palette**, along the bottom: click a colour to fill the
   selection, right-click it for the outline. The **document palette**
   under the drawing window collects the colours your drawing uses.

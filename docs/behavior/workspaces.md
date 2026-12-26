@@ -153,7 +153,8 @@ them back. Values out of range in a file edited by hand are brought into
 range, and names TraceDraw does not know fall back to the defaults.
 Preferences written before the bars shown were kept have no
 `shown_bars`: the built-in workspace's bars show, as before; without
-`dockers` the column holds Hints, Properties and Objects; without
+`dockers` the column holds AI Generate (in front), Hints, Properties and
+Objects; without
 `tools`, `view` or `panels` they start as on a first start. Picking a
 built-in workspace sets its own bars, as it always did.
 Checks: `app::tests::tools_view_snapping_and_dockers_survive_a_restart`,

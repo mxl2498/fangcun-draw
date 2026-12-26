@@ -3470,8 +3470,15 @@ impl DockerTab {
     }
 
     /// Dockers shown in the tab strip by default (the rest open from menus).
+    /// AI Generate stands first and in front: the panel a new drawing
+    /// starts with. Closed by hand, it stays closed with the other dockers.
     pub fn default_strip() -> Vec<DockerTab> {
-        vec![DockerTab::Hints, DockerTab::Properties, DockerTab::Objects]
+        vec![
+            DockerTab::AiGenerate,
+            DockerTab::Hints,
+            DockerTab::Properties,
+            DockerTab::Objects,
+        ]
     }
 }
 
@@ -3981,7 +3988,7 @@ impl App {
             touch_tap: Default::default(),
             copy_fingers: Default::default(),
             touch_bar_shown: Vec::new(),
-            docker_tab: DockerTab::Hints,
+            docker_tab: DockerTab::AiGenerate,
             flyout_open: None,
             toolbox_last: crate::tools::GROUPS.iter().map(|g| g.tools[0]).collect(),
             toolbox_caption_w: 0.0,
@@ -4552,7 +4559,7 @@ impl App {
             docker_stacks: Default::default(),
             locked_dockers: Vec::new(),
             docker_drag: None,
-            docker_last: (DockerTab::Hints, true),
+            docker_last: (DockerTab::AiGenerate, true),
             free_transform_last: Point::ZERO,
             free_transform_mode: FreeTransformMode::Rotation,
             free_transform_duplicate: false,
@@ -16601,6 +16608,14 @@ mod tests {
     fn dockers_move_between_the_columns_and_float() {
         let mut app = App::headless();
         assert_eq!(app.open_dockers, DockerTab::default_strip());
+        assert_eq!(app.docker_tab, DockerTab::AiGenerate);
+        // The three panels the strip held before AI Generate came; the
+        // moves below are the same with them.
+        app.close_docker(DockerTab::AiGenerate);
+        assert_eq!(
+            app.open_dockers,
+            [DockerTab::Hints, DockerTab::Properties, DockerTab::Objects]
+        );
         app.move_docker(DockerTab::Hints, DockerPlace::Left, None);
         assert_eq!(app.left_dockers, [DockerTab::Hints]);
         assert!(app.show_left_dockers && app.left_tab == DockerTab::Hints);
@@ -16680,6 +16695,11 @@ mod tests {
     fn insert_docker_puts_a_tab_among_a_columns_tabs() {
         use DockerTab::*;
         let mut app = App::headless();
+        assert_eq!(app.open_dockers, [AiGenerate, Hints, Properties, Objects]);
+        assert_eq!(app.docker_tab, AiGenerate);
+        // The three panels the strip held before AI Generate came; the
+        // drops below are the same with them.
+        app.close_docker(AiGenerate);
         assert_eq!(app.open_dockers, [Hints, Properties, Objects]);
         app.set_docker_column(DockerPlace::Right, false, Some(Objects));
         app.insert_docker(Properties, DockerPlace::Right, 0);
@@ -16728,6 +16748,14 @@ mod tests {
     fn a_side_holds_a_second_docker_column() {
         let mut app = App::headless();
         assert_eq!(app.open_dockers, DockerTab::default_strip());
+        assert_eq!(app.docker_tab, DockerTab::AiGenerate);
+        // The three panels the strip held before AI Generate came; the
+        // moves below are the same with them.
+        app.close_docker(DockerTab::AiGenerate);
+        assert_eq!(
+            app.open_dockers,
+            [DockerTab::Hints, DockerTab::Properties, DockerTab::Objects]
+        );
         app.move_docker(DockerTab::Properties, DockerPlace::RightInner, None);
         assert_eq!(
             app.docker_place(DockerTab::Properties),
@@ -17109,7 +17137,7 @@ mod tests {
         app.close_docker(DockerTab::Hints);
         assert_eq!(
             app.open_dockers,
-            [DockerTab::Properties, DockerTab::Objects]
+            [DockerTab::AiGenerate, DockerTab::Properties, DockerTab::Objects]
         );
         assert_eq!(app.docker_tab, DockerTab::Properties);
         assert!(app.show_dockers);
@@ -17124,13 +17152,14 @@ mod tests {
         next.apply_settings(saved);
         assert_eq!(
             next.open_dockers,
-            [DockerTab::Properties, DockerTab::Objects]
+            [DockerTab::AiGenerate, DockerTab::Properties, DockerTab::Objects]
         );
         assert_eq!(next.docker_tab, DockerTab::Properties);
         assert!(next.show_dockers);
         // Closing every docker closes the area, and it stays closed.
         next.close_docker(DockerTab::Objects);
         next.close_docker(DockerTab::Properties);
+        next.close_docker(DockerTab::AiGenerate);
         assert!(next.open_dockers.is_empty() && !next.show_dockers);
         next.sync_settings();
         let mut third = App::headless();
@@ -17165,6 +17194,48 @@ mod tests {
         let mut fifth = App::headless();
         fifth.apply_settings(old);
         assert_eq!(fifth.open_dockers, DockerTab::default_strip());
+    }
+
+    /// A first start opens the AI Generate panel in front, expanded and
+    /// in sight, the Assistant and the dockers of the default strip as
+    /// tabs behind it; closed by hand it stays closed next time, and the
+    /// other panels stay open.
+    #[test]
+    fn a_first_start_opens_ai_generate_in_front_and_it_closes_like_a_docker() {
+        let mut app = App::headless();
+        app.apply_settings(crate::settings::Settings::first_run());
+        assert!(app.show_dockers);
+        assert_eq!(app.docker_tab, DockerTab::AiGenerate);
+        assert_eq!(app.open_dockers.first(), Some(&DockerTab::AiGenerate));
+        assert!(app.docker_shown(DockerTab::AiGenerate));
+        for tab in [
+            DockerTab::Assistant,
+            DockerTab::Hints,
+            DockerTab::Properties,
+            DockerTab::Objects,
+        ] {
+            assert!(app.open_dockers.contains(&tab), "{tab:?}");
+        }
+        // Closed by hand: the next tab comes forward and the strip stays.
+        app.close_docker(DockerTab::AiGenerate);
+        assert!(!app.open_dockers.contains(&DockerTab::AiGenerate));
+        assert!(app.show_dockers);
+        assert_eq!(app.docker_tab, DockerTab::Assistant);
+        app.sync_settings();
+        let saved = app.settings.clone();
+        assert_eq!(
+            saved.dockers.as_ref().map(|d| d.front.as_str()),
+            Some("docker.assistant")
+        );
+        assert!(!saved
+            .dockers
+            .as_ref()
+            .is_some_and(|d| d.open.iter().any(|k| k == "docker.ai_generate")));
+        let mut next = App::headless();
+        next.apply_settings(saved);
+        assert!(!next.open_dockers.contains(&DockerTab::AiGenerate));
+        assert!(next.show_dockers);
+        assert_eq!(next.docker_tab, DockerTab::Assistant);
     }
 
     /// Tool settings, what the window shows, snapping and the dockers'
