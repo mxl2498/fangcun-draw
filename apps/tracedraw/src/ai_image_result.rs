@@ -863,4 +863,661 @@ mod tests {
             Err(IngestError::TooManyImages)
         );
     }
+
+    fn gif() -> Vec<u8> {
+        let mut bytes = b"GIF89a".to_vec();
+        bytes.extend_from_slice(b"gif-body");
+        bytes
+    }
+
+    /// Signature detection boundaries for every supported format.
+    #[test]
+    fn image_format_detection_handles_signature_boundaries() {
+        assert_eq!(
+            ImageFormat::detect(b"\x89PNG\r\n\x1a\n"),
+            Some(ImageFormat::Png)
+        );
+        assert_eq!(ImageFormat::detect(b"\x89PNG\r\n\x1a"), None);
+        assert_eq!(ImageFormat::detect(&[0xFF, 0xD8]), None);
+        assert_eq!(ImageFormat::detect(&[0xFF, 0xD8, 0xFF]), Some(ImageFormat::Jpeg));
+        assert_eq!(ImageFormat::detect(b"GIF87a"), Some(ImageFormat::Gif));
+        assert_eq!(ImageFormat::detect(b"GIF89a"), Some(ImageFormat::Gif));
+        assert_eq!(ImageFormat::detect(b"GIF88a"), None);
+        assert_eq!(ImageFormat::detect(b"GIF8"), None);
+        assert_eq!(ImageFormat::detect(b"RIFF\x00\x00\x00\x00WEB"), None);
+        assert_eq!(
+            ImageFormat::detect(b"RIFF\x00\x00\x00\x00WEBP"),
+            Some(ImageFormat::WebP)
+        );
+        assert_eq!(ImageFormat::detect(b"RIFF\x00\x00\x00\x00WEBQ"), None);
+        assert_eq!(ImageFormat::detect(b"RIFF"), None);
+        assert_eq!(ImageFormat::detect(b"BM"), Some(ImageFormat::Bmp));
+        assert_eq!(ImageFormat::detect(b"B"), None);
+        assert_eq!(ImageFormat::detect(b""), None);
+        assert_eq!(ImageFormat::detect(b"<html>"), None);
+        assert_eq!(ImageFormat::Png.name(), "PNG");
+        assert_eq!(ImageFormat::Jpeg.name(), "JPEG");
+        assert_eq!(ImageFormat::Gif.name(), "GIF");
+        assert_eq!(ImageFormat::WebP.name(), "WebP");
+        assert_eq!(ImageFormat::Bmp.name(), "BMP");
+    }
+
+    /// Data addresses accept upper-case media types and parameters around
+    /// `;base64`, while a missing comma or a non-image type is refused.
+    #[test]
+    fn data_urls_accept_case_and_parameter_variants() {
+        let fetcher = FakeFetcher::new(Vec::new());
+        let upper = format!("data:IMAGE/PNG;BASE64,{}", b64(&png()));
+        let body = result_with("b64_json", &upper);
+        let images = ingest_result(&fetcher, &body).expect("an upper-case data address");
+        assert_eq!(images[0].format, ImageFormat::Png);
+        assert_eq!(images[0].source, ImageSource::DataUrl);
+
+        let parameterized = format!("data:image/jpeg;charset=binary;base64,{}", b64(&jpeg()));
+        let body = result_with("b64_json", &parameterized);
+        let images = ingest_result(&fetcher, &body).expect("a data address with parameters");
+        assert_eq!(images[0].format, ImageFormat::Jpeg);
+        assert_eq!(images[0].source, ImageSource::DataUrl);
+
+        let after_base64 = format!("data:image/webp;base64;charset=utf-8,{}", b64(&webp()));
+        let body = result_with("b64_json", &after_base64);
+        let images = ingest_result(&fetcher, &body).expect("a base64 marker before parameters");
+        assert_eq!(images[0].format, ImageFormat::WebP);
+        assert_eq!(images[0].source, ImageSource::DataUrl);
+
+        let raw = b64(&png());
+        let wrapped = format!(
+            "data:image/png;base64,{}\r\n{}\t{}",
+            &raw[..4],
+            &raw[4..8],
+            &raw[8..]
+        );
+        let body = serde_json::json!({"data": [{"b64_json": &wrapped}]}).to_string();
+        let images = ingest_result(&fetcher, &body).expect("wrapped data payload");
+        assert_eq!(images[0].format, ImageFormat::Png);
+        assert_eq!(images[0].source, ImageSource::DataUrl);
+        assert!(fetcher.asked().is_empty(), "no request for data addresses");
+
+        for (text, expected) in [
+            ("data:image/png;base64,", IngestError::BadBase64),
+            ("data:image/png;base64,!!!!", IngestError::BadBase64),
+            ("data:image;base64,AAAA", IngestError::BadDataUrl),
+            ("data:image/png;charset=utf-8,AAAA", IngestError::BadDataUrl),
+            ("data:text/plain;base64,AAAA", IngestError::BadDataUrl),
+            ("data:image/png;base64", IngestError::BadDataUrl),
+            ("data:IMAGE/PNG;BASE64", IngestError::BadDataUrl),
+            ("data:,AAAA", IngestError::BadDataUrl),
+        ] {
+            let body = result_with("b64_json", text);
+            assert_eq!(ingest_result(&fetcher, &body), Err(expected), "{text}");
+        }
+    }
+
+    /// Base64 payloads may carry tabs, CRLF and spaces, but a stray
+    /// non-alphabet character or bad padding is refused.
+    #[test]
+    fn base64_whitespace_is_ignored_and_bad_characters_are_refused() {
+        let fetcher = FakeFetcher::new(Vec::new());
+        let raw = b64(&jpeg());
+        let wrapped = format!(" {}\r\n \t{} \r\n", &raw[..6], &raw[6..]);
+        let body = serde_json::json!({"data": [{"b64_json": &wrapped}]}).to_string();
+        let images = ingest_result(&fetcher, &body).expect("wrapped base64");
+        assert_eq!(images[0].format, ImageFormat::Jpeg);
+        assert_eq!(images[0].bytes, jpeg());
+        assert_eq!(images[0].source, ImageSource::Base64);
+
+        let good = b64(&png());
+        for bad in [
+            format!("{good}!!!!"),
+            format!("{good}*"),
+            format!("{good}\u{00e9}"),
+            "AAAAA".to_string(),
+            "A".to_string(),
+            "AA=A".to_string(),
+        ] {
+            let body = serde_json::json!({"data": [{"b64_json": &bad}]}).to_string();
+            assert_eq!(
+                ingest_result(&fetcher, &body),
+                Err(IngestError::BadBase64),
+                "{bad}"
+            );
+        }
+    }
+
+    /// Public HTTPS links accept mixed-case hosts, trailing dots, ports,
+    /// bracketed public IPv6 addresses and the exact maximum length.
+    #[test]
+    fn accepted_public_https_links_are_bounded_at_the_edges() {
+        for url in [
+            "https://IMAGES.EXAMPLE.COM/Out.PNG",
+            "https://images.example.com./a.png",
+            "https://img_1.example.com/a.png",
+            "https://images.example.com:1/a.png",
+            "https://images.example.com:65535/a.png",
+            "https://images.example.com?a=1",
+            "https://images.example.com/a%20b.png",
+            "https://[2001:db8::1]/a.png",
+            "https://[2001:db8::1]:8443/a.png",
+            "https://[::ffff:8.8.8.8]/a.png",
+            "https://[2606:4700:4700::1111]/a.png",
+            "https://1.1.1.1/a.png",
+            "https://100.63.255.255/a.png",
+            "https://100.128.0.1/a.png",
+            "https://172.15.255.255/a.png",
+            "https://172.32.0.1/a.png",
+            "https://192.0.1.1/a.png",
+            "https://198.17.255.255/a.png",
+            "https://198.20.0.1/a.png",
+            "https://223.255.255.255/a.png",
+        ] {
+            let fetcher = FakeFetcher::new(vec![reply(200, Some("image/png"), None, png())]);
+            let body = result_with("url", url);
+            let images = ingest_result(&fetcher, &body).expect(url);
+            assert_eq!(images.len(), 1, "{url}");
+            assert_eq!(images[0].format, ImageFormat::Png, "{url}");
+            assert_eq!(images[0].source, ImageSource::Url, "{url}");
+            assert_eq!(fetcher.asked(), vec![url.to_string()], "{url}");
+        }
+
+        // Surrounding whitespace on a link is trimmed before validation
+        // and before the request.
+        let fetcher = FakeFetcher::new(vec![reply(200, Some("image/png"), None, png())]);
+        let body = serde_json::json!({"data": [{"url": "  https://images.example.com/a.png \n"}]})
+            .to_string();
+        let images = ingest_result(&fetcher, &body).expect("a trimmed link");
+        assert_eq!(images[0].source, ImageSource::Url);
+        assert_eq!(fetcher.asked(), vec!["https://images.example.com/a.png"]);
+
+        let prefix = "https://images.example.com/";
+        let exact = format!("{}{}", prefix, "a".repeat(MAX_URL_CHARS - prefix.len()));
+        assert_eq!(exact.chars().count(), MAX_URL_CHARS);
+        let fetcher = FakeFetcher::new(vec![reply(200, Some("image/png"), None, png())]);
+        let body = result_with("url", &exact);
+        let images = ingest_result(&fetcher, &body).expect("the maximum link length");
+        assert_eq!(images[0].source, ImageSource::Url);
+        assert_eq!(fetcher.asked(), vec![exact.clone()]);
+        let too_long = format!("{exact}a");
+        let fetcher = FakeFetcher::new(Vec::new());
+        let body = result_with("url", &too_long);
+        assert_eq!(ingest_result(&fetcher, &body), Err(IngestError::BadUrl));
+        assert!(fetcher.asked().is_empty());
+    }
+
+    /// Malformed or non-HTTPS links are refused as `BadUrl` before a
+    /// request is sent.
+    #[test]
+    fn malformed_or_plain_links_are_refused_before_a_request() {
+        for bad in [
+            "ftp://images.example.com/a.png",
+            "http://images.example.com/a.png",
+            "//images.example.com/a.png",
+            "images.example.com/a.png",
+            "https:/images.example.com/a.png",
+            "https://",
+            "https:///a.png",
+            "https://user@images.example.com/a.png",
+            "https://user:pass@images.example.com/a.png",
+            "https://images.example.com\\a.png",
+            "https://images.example.com/a b.png",
+            "https://images.example.com/a\u{0001}.png",
+            "https://images.example.com:0/a.png",
+            "https://images.example.com:65536/a.png",
+            "https://images.example.com:/a.png",
+            "https://images.example.com:44a/a.png",
+            "https://images.example.com:443:80/a.png",
+            "https://:443/a.png",
+            "https://./a.png",
+            "https://exa*mple.com/a.png",
+            "https://\u{4f8b}\u{5b50}.example.com/a.png",
+            "https://[::1/a.png",
+            "https://[::1]x/a.png",
+            "https://[]/a.png",
+            "https://[gg::1]/a.png",
+            "https://[::1]:/a.png",
+        ] {
+            let fetcher = FakeFetcher::new(Vec::new());
+            let body = serde_json::json!({"data": [{"url": bad}]}).to_string();
+            assert_eq!(ingest_result(&fetcher, &body), Err(IngestError::BadUrl), "{bad}");
+            assert!(fetcher.asked().is_empty(), "{bad}");
+        }
+    }
+
+    /// Local, private, link-local, multicast, reserved and ambiguous
+    /// numeric or IPv6-mapped hosts are refused as `BlockedHost`.
+    #[test]
+    fn blocked_host_variants_are_refused_before_a_request() {
+        for url in [
+            "https://localhost/a.png",
+            "https://LOCALHOST/a.png",
+            "https://localhost./a.png",
+            "https://App.LocalHost/a.png",
+            "https://localhost.:443/a.png",
+            "https://ip6-localhost/a.png",
+            "https://ip6-loopback/a.png",
+            "https://printer.local/a.png",
+            "https://router.LOCAL./a.png",
+            "https://a.b.local/a.png",
+            "https://intranet/a.png",
+            "https://intranet./a.png",
+            "https://myserver:8443/a.png",
+            "https://0x7f000001/a.png",
+            "https://example.0x10/a.png",
+            "https://127.1/a.png",
+            "https://127.0.0.1./a.png",
+            "https://2130706433/a.png",
+            "https://1.2.3.4.5/a.png",
+            "https://256.0.0.1/a.png",
+            "https://1.2.3.256/a.png",
+            "https://0.0.0.0/a.png",
+            "https://0.1.2.3/a.png",
+            "https://10.0.0.1/a.png",
+            "https://10.255.255.255/a.png",
+            "https://100.64.0.1/a.png",
+            "https://100.127.255.255/a.png",
+            "https://127.0.0.1/a.png",
+            "https://169.254.0.1/a.png",
+            "https://172.16.0.1/a.png",
+            "https://172.31.255.255/a.png",
+            "https://192.0.0.1/a.png",
+            "https://192.0.0.8/a.png",
+            "https://192.168.0.1/a.png",
+            "https://198.18.0.1/a.png",
+            "https://198.19.255.255/a.png",
+            "https://224.0.0.1/a.png",
+            "https://239.255.255.255/a.png",
+            "https://240.0.0.1/a.png",
+            "https://255.255.255.255/a.png",
+            "https://[::]/a.png",
+            "https://[::1]/a.png",
+            "https://[0:0:0:0:0:0:0:1]/a.png",
+            "https://[fc00::1]/a.png",
+            "https://[fdff::1]/a.png",
+            "https://[fe80::1]/a.png",
+            "https://[febf::1]/a.png",
+            "https://[fec0::1]/a.png",
+            "https://[feff::1]/a.png",
+            "https://[ff02::1]/a.png",
+            "https://[::ffff:127.0.0.1]/a.png",
+            "https://[::ffff:10.0.0.1]/a.png",
+            "https://[::ffff:192.168.1.1]/a.png",
+            "https://[::ffff:7f00:1]/a.png",
+            "https://[::127.0.0.1]/a.png",
+            "https://[::10.0.0.1]/a.png",
+        ] {
+            let fetcher = FakeFetcher::new(Vec::new());
+            let body = serde_json::json!({"data": [{"url": url}]}).to_string();
+            assert_eq!(
+                ingest_result(&fetcher, &body),
+                Err(IngestError::BlockedHost),
+                "{url}"
+            );
+            assert!(fetcher.asked().is_empty(), "{url}");
+        }
+    }
+
+    /// Relative redirects resolve against the current hop, and exactly
+    /// `MAX_REDIRECTS` redirects followed by a 200 succeeds.
+    #[test]
+    fn relative_redirects_resolve_against_the_current_hop() {
+        let fetcher = FakeFetcher::new(vec![
+            redirect("/root.png"),
+            reply(200, Some("image/png"), None, png()),
+        ]);
+        let body = result_with("url", "https://images.example.com/a/start.png?token=abc");
+        let images = ingest_result(&fetcher, &body).expect("root relative redirect");
+        assert_eq!(images[0].source, ImageSource::Url);
+        assert_eq!(
+            fetcher.asked(),
+            vec![
+                "https://images.example.com/a/start.png?token=abc",
+                "https://images.example.com/root.png",
+            ]
+        );
+
+        // Three redirects are the limit and still succeed; a bare file
+        // name stays in the directory of the current hop.
+        let fetcher = FakeFetcher::new(vec![
+            redirect("/a/b/1.png"),
+            redirect("2.png"),
+            redirect("sub/3.png"),
+            reply(200, Some("image/png"), None, png()),
+        ]);
+        let body = result_with("url", "https://images.example.com/start.png");
+        let images = ingest_result(&fetcher, &body).expect("three redirects");
+        assert_eq!(images[0].format, ImageFormat::Png);
+        assert_eq!(
+            fetcher.asked(),
+            vec![
+                "https://images.example.com/start.png",
+                "https://images.example.com/a/b/1.png",
+                "https://images.example.com/a/b/2.png",
+                "https://images.example.com/a/b/sub/3.png",
+            ]
+        );
+
+        // A base without any path gets a slash before the relative target;
+        // a protocol-relative target is upgraded to HTTPS.
+        let fetcher = FakeFetcher::new(vec![
+            redirect("first.png"),
+            redirect("//cdn.example.com/second.png"),
+            reply(200, Some("image/png"), None, png()),
+        ]);
+        let body = result_with("url", "https://images.example.com");
+        assert!(ingest_result(&fetcher, &body).is_ok());
+        assert_eq!(
+            fetcher.asked(),
+            vec![
+                "https://images.example.com",
+                "https://images.example.com/first.png",
+                "https://cdn.example.com/second.png",
+            ]
+        );
+    }
+
+    /// HTTP status boundaries: 200 and 299 are success, 300 to 399 need a
+    /// Location and are followed when present, other statuses are errors.
+    #[test]
+    fn http_status_boundaries_are_classified() {
+        let body = result_with("url", "https://images.example.com/a.png");
+        for status in [200u16, 201, 299] {
+            let fetcher = FakeFetcher::new(vec![reply(status, Some("image/png"), None, png())]);
+            let images = ingest_result(&fetcher, &body).expect("a success status");
+            assert_eq!(images[0].format, ImageFormat::Png, "{status}");
+        }
+        for status in [100u16, 199, 400, 418, 500, 503] {
+            let fetcher = FakeFetcher::new(vec![reply(status, Some("image/png"), None, png())]);
+            assert_eq!(
+                ingest_result(&fetcher, &body),
+                Err(IngestError::Http(status)),
+                "{status}"
+            );
+            assert_eq!(fetcher.asked().len(), 1, "{status}");
+        }
+        for status in [300u16, 307, 308, 399] {
+            let fetcher = FakeFetcher::new(vec![
+                reply(status, None, Some("/next.png"), Vec::new()),
+                reply(200, Some("image/png"), None, png()),
+            ]);
+            let images = ingest_result(&fetcher, &body).expect("a redirect status");
+            assert_eq!(images[0].format, ImageFormat::Png, "{status}");
+            assert_eq!(fetcher.asked().len(), 2, "{status}");
+        }
+        for status in [300u16, 304, 399] {
+            let fetcher = FakeFetcher::new(vec![reply(status, None, None, Vec::new())]);
+            assert_eq!(
+                ingest_result(&fetcher, &body),
+                Err(IngestError::BadRedirect),
+                "{status}"
+            );
+            assert_eq!(fetcher.asked().len(), 1, "{status}");
+        }
+    }
+
+    /// Content-Type matching is case-insensitive, ignores parameters and
+    /// surrounding spaces, and treats an empty or non-image type as an
+    /// error; the format comes from the picture signature.
+    #[test]
+    fn content_type_parameters_and_case_are_handled() {
+        let body = result_with("url", "https://images.example.com/a.png");
+        for (content_type, bytes, format) in [
+            ("IMAGE/PNG", png(), ImageFormat::Png),
+            (" image/jpeg ; charset=utf-8 ", jpeg(), ImageFormat::Jpeg),
+            ("image/webp;charset=binary", webp(), ImageFormat::WebP),
+            ("image/gif;", gif(), ImageFormat::Gif),
+            ("image/bmp", b"BMbmp-body".to_vec(), ImageFormat::Bmp),
+        ] {
+            let fetcher = FakeFetcher::new(vec![reply(200, Some(content_type), None, bytes)]);
+            let images = ingest_result(&fetcher, &body).expect(content_type);
+            assert_eq!(images[0].format, format, "{content_type}");
+        }
+        for content_type in [
+            "",
+            "   ",
+            "; charset=binary",
+            "image",
+            "imagex/png",
+            "text/html; charset=utf-8",
+            "application/octet-stream",
+        ] {
+            let fetcher = FakeFetcher::new(vec![reply(200, Some(content_type), None, png())]);
+            assert_eq!(
+                ingest_result(&fetcher, &body),
+                Err(IngestError::BadContentType),
+                "{content_type}"
+            );
+        }
+    }
+
+    /// Inline pictures and links keep the answer order, an inline picture
+    /// wins over a link in the same entry, and a blank inline field falls
+    /// back to the link.
+    #[test]
+    fn mixed_results_keep_order_and_prefer_inline_data() {
+        let fetcher = FakeFetcher::new(vec![reply(200, Some("image/jpeg"), None, jpeg())]);
+        let gif_data_url = format!("data:image/gif;base64,{}", b64(&gif()));
+        let body = serde_json::json!({"data": [
+            {"b64_json": b64(&png())},
+            {"url": "https://images.example.com/2.jpg"},
+            {"b64_json": &gif_data_url},
+        ]})
+        .to_string();
+        let images = ingest_result(&fetcher, &body).expect("three mixed pictures");
+        assert_eq!(images.len(), 3);
+        assert_eq!(images[0].format, ImageFormat::Png);
+        assert_eq!(images[0].source, ImageSource::Base64);
+        assert_eq!(images[1].format, ImageFormat::Jpeg);
+        assert_eq!(images[1].source, ImageSource::Url);
+        assert_eq!(images[1].bytes, jpeg());
+        assert_eq!(images[2].format, ImageFormat::Gif);
+        assert_eq!(images[2].source, ImageSource::DataUrl);
+        assert_eq!(fetcher.asked(), vec!["https://images.example.com/2.jpg"]);
+
+        let fetcher = FakeFetcher::new(Vec::new());
+        let body = serde_json::json!({"data": [
+            {
+                "b64_json": b64(&png()),
+                "url": "https://images.example.com/should-not-fetch.png",
+            },
+        ]})
+        .to_string();
+        let images = ingest_result(&fetcher, &body).expect("inline wins");
+        assert_eq!(images[0].source, ImageSource::Base64);
+        assert!(fetcher.asked().is_empty(), "the link is not fetched");
+
+        let fetcher = FakeFetcher::new(vec![reply(200, Some("image/png"), None, png())]);
+        let body = serde_json::json!({"data": [
+            {"b64_json": "  ", "url": " https://images.example.com/fallback.png "},
+        ]})
+        .to_string();
+        let images = ingest_result(&fetcher, &body).expect("link fallback");
+        assert_eq!(images[0].source, ImageSource::Url);
+        assert_eq!(
+            fetcher.asked(),
+            vec!["https://images.example.com/fallback.png"]
+        );
+    }
+
+    /// A failing picture fails the whole answer: no partial list is
+    /// returned and no request is made for a refused or invalid entry.
+    #[test]
+    fn a_failing_picture_fails_the_whole_answer_without_partial_output() {
+        let fetcher = FakeFetcher::new(Vec::new());
+        let body = serde_json::json!({"data": [
+            {"b64_json": b64(&png())},
+            {"b64_json": b64(b"<html>not a picture")},
+        ]})
+        .to_string();
+        assert_eq!(
+            ingest_result(&fetcher, &body),
+            Err(IngestError::UnsupportedFormat)
+        );
+        assert!(fetcher.asked().is_empty());
+
+        let body = serde_json::json!({"data": [
+            {"url": "https://images.example.com/1.png"},
+            {"url": "https://127.0.0.1/2.png"},
+        ]})
+        .to_string();
+        let fetcher = FakeFetcher::new(vec![reply(200, Some("image/png"), None, png())]);
+        assert_eq!(
+            ingest_result(&fetcher, &body),
+            Err(IngestError::BlockedHost)
+        );
+        assert_eq!(fetcher.asked(), vec!["https://images.example.com/1.png"]);
+
+        let body = serde_json::json!({"data": [
+            {"url": "https://images.example.com/1.png"},
+            {"url": "https://images.example.com/2.png"},
+        ]})
+        .to_string();
+        let fetcher = FakeFetcher::new(vec![
+            reply(200, Some("image/png"), None, png()),
+            reply(404, Some("text/plain"), None, Vec::new()),
+        ]);
+        assert_eq!(ingest_result(&fetcher, &body), Err(IngestError::Http(404)));
+        assert_eq!(fetcher.asked().len(), 2);
+    }
+
+    /// Exactly the maximum number of pictures is accepted; one more is
+    /// refused before any picture is decoded or any link requested.
+    #[test]
+    fn the_image_count_limit_is_checked_before_any_work() {
+        let fetcher = FakeFetcher::new(Vec::new());
+        let entries: Vec<Value> = (0..MAX_RESULT_IMAGES)
+            .map(|_| serde_json::json!({"b64_json": b64(&png())}))
+            .collect();
+        let body = serde_json::json!({"data": entries}).to_string();
+        let images = ingest_result(&fetcher, &body).expect("exactly the limit");
+        assert_eq!(images.len(), MAX_RESULT_IMAGES);
+        assert!(fetcher.asked().is_empty());
+
+        let entries: Vec<Value> = (0..=MAX_RESULT_IMAGES)
+            .map(|n| {
+                if n == 0 {
+                    serde_json::json!({"b64_json": "not base64!"})
+                } else {
+                    serde_json::json!({"url": format!("https://images.example.com/{n}.png")})
+                }
+            })
+            .collect();
+        let body = serde_json::json!({"data": entries}).to_string();
+        let fetcher = FakeFetcher::new(Vec::new());
+        assert_eq!(
+            ingest_result(&fetcher, &body),
+            Err(IngestError::TooManyImages)
+        );
+        assert!(
+            fetcher.asked().is_empty(),
+            "the count is refused before any fetch"
+        );
+    }
+
+    /// Unreadable answers, missing data lists, blank fields, non-object
+    /// entries and non-string values yield their own errors; non-object
+    /// entries are skipped when a picture is present.
+    #[test]
+    fn unreadable_and_empty_answers_are_classified() {
+        let fetcher = FakeFetcher::new(Vec::new());
+        for body in [
+            "null",
+            "42",
+            "\"text\"",
+            "[]",
+            "{\"data\":null}",
+            "{\"data\":{}}",
+            "{\"data\":\"x\"}",
+            "{\"data\":[1,null,\"x\",[]]}",
+            "{\"data\":[{\"b64_json\":\"   \"}]}",
+            "{\"data\":[{\"url\":\" \\n\\t \"}]}",
+            "{\"data\":[{\"b64_json\":42}]}",
+            "{\"data\":[{\"b64_json\":{},\"url\":false}]}",
+            "{\"data\":[{\"prompt\":\"a poster\"}]}",
+        ] {
+            assert_eq!(ingest_result(&fetcher, body), Err(IngestError::NoImage), "{body}");
+        }
+        for body in ["", "   ", "not json", "{", "{\"data\":[}", "{'data':[]}"] {
+            assert_eq!(
+                ingest_result(&fetcher, body),
+                Err(IngestError::UnreadableReply),
+                "{body}"
+            );
+        }
+        let body =
+            serde_json::json!({"data": [null, 7, "x", {"b64_json": b64(&png())}]}).to_string();
+        let images = ingest_result(&fetcher, &body).expect("skips non-objects");
+        assert_eq!(images.len(), 1);
+        assert_eq!(images[0].format, ImageFormat::Png);
+        assert!(fetcher.asked().is_empty());
+    }
+
+    /// Redirect hops that error, carry whitespace in the target or point
+    /// at a host the URL check refuses are refused before the next
+    /// request; a padded Location and an upper-case HTTPS scheme are
+    /// accepted.
+    #[test]
+    fn redirect_location_edge_cases_are_refused_or_trimmed() {
+        let body = result_with("url", "https://images.example.com/start.png");
+        for location in ["", "   ", "/a b.png", "/a\tb.png", "/a\u{0001}.png"] {
+            let fetcher = FakeFetcher::new(vec![redirect(location)]);
+            assert_eq!(
+                ingest_result(&fetcher, &body),
+                Err(IngestError::BadRedirect),
+                "{location:?}"
+            );
+            assert_eq!(fetcher.asked().len(), 1, "{location:?}");
+        }
+        let fetcher = FakeFetcher::new(vec![
+            redirect("  /cdn/x.png  "),
+            redirect("  HTTPS://img.example.com/y.png  "),
+            reply(200, Some("image/png"), None, png()),
+        ]);
+        assert!(ingest_result(&fetcher, &body).is_ok());
+        assert_eq!(
+            fetcher.asked(),
+            vec![
+                "https://images.example.com/start.png",
+                "https://images.example.com/cdn/x.png",
+                "HTTPS://img.example.com/y.png",
+            ]
+        );
+
+        let fetcher = FakeFetcher::new(vec![
+            redirect("/next.png"),
+            Err("the connection was reset".to_string()),
+        ]);
+        assert_eq!(
+            ingest_result(&fetcher, &body),
+            Err(IngestError::Fetch("the connection was reset".to_string()))
+        );
+        assert_eq!(fetcher.asked().len(), 2);
+    }
+
+    /// Any URL check failure on a redirect target becomes `BlockedRedirect`
+    /// and sends no further request.
+    #[test]
+    fn redirect_targets_with_invalid_or_blocked_urls_are_blocked_redirects() {
+        for location in [
+            "https://user:pass@images.example.com/x.png",
+            "https://images.example.com:0/x.png",
+            "https://images.example.com:70000/x.png",
+            "https://exa*mple.com/x.png",
+            "https://",
+            "https://[::1/x.png",
+            "https://[::1]x/x.png",
+            "https://LOCALHOST./x.png",
+            "//localhost/x.png",
+            "https://[::ffff:7f00:1]/x.png",
+            "https://100.127.255.255/x.png",
+            "https://images.example.com\\x.png",
+        ] {
+            let fetcher = FakeFetcher::new(vec![redirect(location)]);
+            let body = result_with("url", "https://images.example.com/start.png");
+            assert_eq!(
+                ingest_result(&fetcher, &body),
+                Err(IngestError::BlockedRedirect),
+                "{location}"
+            );
+            assert_eq!(fetcher.asked().len(), 1, "{location}");
+        }
+    }
 }

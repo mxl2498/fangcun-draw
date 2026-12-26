@@ -665,4 +665,502 @@ mod tests {
         );
         assert_eq!(small.used(), 1);
     }
+
+    /// Names, classes, grants, path flags and error codes cover every
+    /// contract item, and empty arguments pass for every tool once the
+    /// grants are given.
+    #[test]
+    fn contract_names_classes_and_codes_are_exhaustive() {
+        let mut names: Vec<&str> = Tool::ALL.iter().map(|tool| tool.name()).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), Tool::ALL.len(), "tool names are unique");
+        for tool in Tool::ALL {
+            assert_eq!(Tool::parse(tool.name()), Some(tool), "{tool:?}");
+        }
+        assert_eq!(Tool::parse(""), None);
+        assert_eq!(Tool::parse(" inspect"), None, "names have no surrounding blanks");
+        assert_eq!(Tool::parse("inspect "), None);
+
+        for (tool, class) in [
+            (Tool::Inspect, ToolClass::ReadOnly),
+            (Tool::Brief, ToolClass::ReadOnly),
+            (Tool::Preflight, ToolClass::ReadOnly),
+            (Tool::CreatePage, ToolClass::LayoutDraft),
+            (Tool::AddText, ToolClass::LayoutDraft),
+            (Tool::AddShape, ToolClass::LayoutDraft),
+            (Tool::PlaceImage, ToolClass::LayoutDraft),
+            (Tool::Impose, ToolClass::LayoutDraft),
+            (Tool::GenerateImage, ToolClass::PaidImage),
+            (Tool::ExportBatch, ToolClass::DiskOutput),
+        ] {
+            assert_eq!(tool.class(), class, "{tool:?}");
+        }
+        assert_eq!(ToolClass::ReadOnly.name(), "read_only");
+        assert_eq!(ToolClass::LayoutDraft.name(), "layout_draft");
+        assert_eq!(ToolClass::PaidImage.name(), "paid_image");
+        assert_eq!(ToolClass::DiskOutput.name(), "disk_output");
+        assert_eq!(Grant::Paid.name(), "paid");
+        assert_eq!(Grant::Outbound.name(), "outbound");
+        assert_eq!(Grant::WriteDisk.name(), "write_disk");
+
+        assert_eq!(
+            Tool::GenerateImage.requires().to_vec(),
+            vec![Grant::Paid, Grant::Outbound]
+        );
+        assert_eq!(Tool::ExportBatch.requires().to_vec(), vec![Grant::WriteDisk]);
+        for tool in Tool::ALL {
+            if !matches!(tool, Tool::GenerateImage | Tool::ExportBatch) {
+                assert!(tool.requires().is_empty(), "{tool:?}");
+            }
+            assert_eq!(
+                tool.forbids_paths(),
+                matches!(tool, Tool::PlaceImage | Tool::ExportBatch),
+                "{tool:?}"
+            );
+        }
+        let info = catalog();
+        assert_eq!(info.len(), Tool::ALL.len());
+        for (entry, tool) in info.iter().zip(Tool::ALL) {
+            assert_eq!(entry.tool, tool);
+            assert_eq!(entry.name, tool.name());
+            assert_eq!(entry.class, tool.class());
+            assert_eq!(entry.requires, tool.requires());
+        }
+        for (error, code) in [
+            (ToolError::UnknownTool("x".to_string()), "unknown_tool"),
+            (
+                ToolError::MissingGrants {
+                    tool: Tool::GenerateImage,
+                    missing: vec![Grant::Paid],
+                },
+                "missing_grants",
+            ),
+            (ToolError::BadArguments, "bad_arguments"),
+            (ToolError::ArgumentsTooLarge, "arguments_too_large"),
+            (ToolError::ForbiddenField("url".to_string()), "forbidden_field"),
+            (ToolError::PathNotAllowed, "path_not_allowed"),
+            (ToolError::BudgetExhausted, "budget_exhausted"),
+        ] {
+            assert_eq!(error.code(), code);
+        }
+
+        let all = Grants::none()
+            .with(Grant::Paid)
+            .with(Grant::Outbound)
+            .with(Grant::WriteDisk);
+        let mut budget = CallBudget::new();
+        for tool in Tool::ALL {
+            let call = validate_call(tool.name(), "{}", &all, &mut budget)
+                .expect("empty arguments with all grants");
+            assert_eq!(call.tool, tool);
+            assert_eq!(call.arguments, "{}");
+        }
+        assert_eq!(budget.used(), Tool::ALL.len());
+    }
+
+    /// The grant builder is order independent and idempotent, and every
+    /// combination of grants reports exactly the missing ones.
+    #[test]
+    fn grant_builder_combinations_are_additive() {
+        assert_eq!(Grants::none(), Grants::default());
+        let none = Grants::none();
+        for grant in [Grant::Paid, Grant::Outbound, Grant::WriteDisk] {
+            assert!(!none.allows(grant), "{grant:?}");
+            assert!(Grants::none().with(grant).allows(grant), "{grant:?}");
+        }
+        let all_a = Grants::none()
+            .with(Grant::Paid)
+            .with(Grant::Outbound)
+            .with(Grant::WriteDisk);
+        let all_b = Grants::none()
+            .with(Grant::WriteDisk)
+            .with(Grant::Outbound)
+            .with(Grant::Paid);
+        assert_eq!(all_a, all_b);
+        assert_eq!(all_a, all_a.with(Grant::Paid).with(Grant::WriteDisk));
+        assert_eq!(
+            all_a,
+            Grants {
+                paid: true,
+                outbound: true,
+                write_disk: true,
+            }
+        );
+        for tool in Tool::ALL {
+            assert!(all_a.missing(tool).is_empty(), "{tool:?}");
+            assert_eq!(
+                none.missing(tool).to_vec(),
+                tool.requires().to_vec(),
+                "{tool:?}"
+            );
+        }
+        let mut partial = Grants::none();
+        partial.grant(Grant::Paid);
+        partial.grant(Grant::WriteDisk);
+        assert!(partial.paid && !partial.outbound && partial.write_disk);
+        assert_eq!(partial.missing(Tool::GenerateImage), vec![Grant::Outbound]);
+        assert!(partial.missing(Tool::ExportBatch).is_empty());
+        let outbound_only = Grants::none().with(Grant::Outbound);
+        assert_eq!(
+            outbound_only.missing(Tool::GenerateImage),
+            vec![Grant::Paid],
+            "missing grants keep the tool's declared order"
+        );
+        let disk_and_outbound = outbound_only.with(Grant::WriteDisk);
+        assert_eq!(
+            disk_and_outbound.missing(Tool::GenerateImage),
+            vec![Grant::Paid]
+        );
+        assert!(disk_and_outbound.missing(Tool::ExportBatch).is_empty());
+
+        let mut budget = CallBudget::new();
+        assert_eq!(
+            validate_call("generate_image", r#"{"prompt":"a poster"}"#, &partial, &mut budget),
+            Err(ToolError::MissingGrants {
+                tool: Tool::GenerateImage,
+                missing: vec![Grant::Outbound],
+            })
+        );
+        assert_eq!(budget.used(), 0);
+        assert!(validate_call("export_batch", r#"{"format":"png"}"#, &partial, &mut budget).is_ok());
+        assert_eq!(budget.used(), 1);
+    }
+
+    /// Budget accounting: zero limit refuses everything, remaining counts
+    /// down, refused calls never consume budget and check order is fixed.
+    #[test]
+    fn call_budget_limits_and_check_order_are_exact() {
+        let grants = Grants::none();
+        let fresh = CallBudget::new();
+        assert_eq!(fresh, CallBudget::default());
+        assert_eq!(fresh.used(), 0);
+        assert_eq!(fresh.limit(), MAX_TOOL_CALLS_PER_ORDER);
+        assert_eq!(fresh.remaining(), MAX_TOOL_CALLS_PER_ORDER);
+
+        let mut zero = CallBudget::with_limit(0);
+        assert_eq!(zero.limit(), 0);
+        assert_eq!(zero.remaining(), 0);
+        // Arguments and grants are checked before the budget.
+        assert_eq!(
+            validate_call("inspect", "not json", &grants, &mut zero),
+            Err(ToolError::BadArguments)
+        );
+        let oversized = "x".repeat(MAX_ARGUMENT_BYTES + 1);
+        assert_eq!(
+            validate_call("inspect", &oversized, &grants, &mut zero),
+            Err(ToolError::ArgumentsTooLarge)
+        );
+        assert_eq!(
+            validate_call("generate_image", r#"{"prompt":"a poster"}"#, &grants, &mut zero),
+            Err(ToolError::MissingGrants {
+                tool: Tool::GenerateImage,
+                missing: vec![Grant::Paid, Grant::Outbound],
+            })
+        );
+        assert_eq!(
+            validate_call("inspect", r#"{"path":"x"}"#, &grants, &mut zero),
+            Err(ToolError::ForbiddenField("path".to_string()))
+        );
+        assert_eq!(
+            validate_call("inspect", "{}", &grants, &mut zero),
+            Err(ToolError::BudgetExhausted)
+        );
+        assert_eq!(zero.used(), 0);
+        assert_eq!(zero.remaining(), 0);
+
+        let mut small = CallBudget::with_limit(3);
+        for index in 0..3 {
+            let args = format!(r#"{{"n":{index}}}"#);
+            assert!(validate_call("inspect", &args, &grants, &mut small).is_ok());
+            assert_eq!(small.used(), index + 1);
+            assert_eq!(small.remaining(), 2 - index);
+        }
+        assert_eq!(
+            validate_call("inspect", "[]", &grants, &mut small),
+            Err(ToolError::BadArguments)
+        );
+        assert_eq!(small.used(), 3);
+        assert_eq!(small.remaining(), 0);
+        assert_eq!(
+            validate_call("inspect", "{}", &grants, &mut small),
+            Err(ToolError::BudgetExhausted)
+        );
+        assert_eq!(small.used(), 3, "a refused extra call is not counted");
+        let paid = Grants::none().with(Grant::Paid);
+        assert_eq!(
+            validate_call("generate_image", r#"{"prompt":"a poster"}"#, &paid, &mut small),
+            Err(ToolError::MissingGrants {
+                tool: Tool::GenerateImage,
+                missing: vec![Grant::Outbound],
+            })
+        );
+        let both = paid.with(Grant::Outbound);
+        assert_eq!(
+            validate_call("generate_image", r#"{"prompt":"a poster"}"#, &both, &mut small),
+            Err(ToolError::BudgetExhausted)
+        );
+    }
+
+    /// Shallow argument objects pass, whitespace outside strings is
+    /// trimmed and compacted away, non-objects fail, and unknown names
+    /// are refused before the arguments are read.
+    #[test]
+    fn argument_shape_and_compaction_are_bounded() {
+        let grants = Grants::none();
+        let mut budget = CallBudget::new();
+        for name in ["", "INSPECT", "Inspect", " inspect", "inspect ", "delete_everything"] {
+            assert_eq!(
+                validate_call(name, "{}", &grants, &mut budget),
+                Err(ToolError::UnknownTool(name.to_string())),
+                "{name:?}"
+            );
+        }
+        let ok = validate_call("inspect", "{}", &grants, &mut budget).expect("an empty object");
+        assert_eq!(ok.tool, Tool::Inspect);
+        assert_eq!(ok.arguments, "{}");
+        let padded = " \n\t { \"scope\" : \"selection\" } \r\n ";
+        let ok = validate_call("inspect", padded, &grants, &mut budget).expect("padded object");
+        assert_eq!(ok.arguments, r#"{"scope":"selection"}"#);
+        let whitespace_inside = "{\n  \"scope\": \"selection\",\n  \"n\": 1\n}";
+        let ok = validate_call("inspect", whitespace_inside, &grants, &mut budget)
+            .expect("newlines outside strings are allowed");
+        let parsed: Value = serde_json::from_str(&ok.arguments).expect("compact JSON");
+        assert_eq!(parsed["scope"], serde_json::json!("selection"));
+        assert_eq!(parsed["n"], serde_json::json!(1));
+        for bad in [
+            "null",
+            "true",
+            "false",
+            "[]",
+            "[{}]",
+            "\"{}\"",
+            "{} {}",
+            "{\"a\":}",
+            "{\"a\":1,}",
+        ] {
+            assert_eq!(
+                validate_call("inspect", bad, &grants, &mut budget),
+                Err(ToolError::BadArguments),
+                "{bad}"
+            );
+        }
+        assert_eq!(budget.used(), 3, "only the valid calls used budget");
+    }
+
+    /// The argument limit counts UTF-8 bytes of the trimmed text, and the
+    /// limit itself is accepted.
+    #[test]
+    fn argument_size_limit_is_measured_in_bytes_after_trimming() {
+        let grants = Grants::none();
+        let prefix = r#"{"note":""#;
+        let suffix = r#""}"#;
+        let fill = MAX_ARGUMENT_BYTES - prefix.len() - suffix.len();
+        let exact = format!("{prefix}{}{suffix}", "x".repeat(fill));
+        assert_eq!(exact.len(), MAX_ARGUMENT_BYTES);
+        let mut budget = CallBudget::new();
+        assert!(validate_call("brief", &exact, &grants, &mut budget).is_ok());
+        assert_eq!(budget.used(), 1);
+        let padded = format!("  \n{exact}\t ");
+        assert!(
+            validate_call("brief", &padded, &grants, &mut budget).is_ok(),
+            "the trimmed size is what counts"
+        );
+        let too_long = format!("{prefix}{}{suffix}", "x".repeat(fill + 1));
+        assert_eq!(too_long.len(), MAX_ARGUMENT_BYTES + 1);
+        assert_eq!(
+            validate_call("brief", &too_long, &grants, &mut budget),
+            Err(ToolError::ArgumentsTooLarge)
+        );
+        let wide = format!("{{\"note\":\"{}\"}}", "方".repeat(MAX_ARGUMENT_BYTES / 3));
+        assert!(wide.chars().count() < MAX_ARGUMENT_BYTES);
+        assert!(wide.len() > MAX_ARGUMENT_BYTES);
+        assert_eq!(
+            validate_call("brief", &wide, &grants, &mut budget),
+            Err(ToolError::ArgumentsTooLarge),
+            "multi-byte characters count as their UTF-8 bytes"
+        );
+        let garbage = "x".repeat(MAX_ARGUMENT_BYTES + 1);
+        assert_eq!(
+            validate_call("brief", &garbage, &grants, &mut budget),
+            Err(ToolError::ArgumentsTooLarge),
+            "oversized text is refused before JSON parsing"
+        );
+        assert_eq!(
+            validate_call("no_such_tool", &garbage, &grants, &mut budget),
+            Err(ToolError::UnknownTool("no_such_tool".to_string()))
+        );
+        assert_eq!(budget.used(), 2, "refused arguments used no budget");
+    }
+
+    /// Forbidden keys are matched after trimming and ASCII case folding,
+    /// inside nested objects and arrays, after JSON unescaping, and the
+    /// original key is echoed back.
+    #[test]
+    fn forbidden_field_variants_match_after_trim_and_case_fold() {
+        let grants = Grants::none();
+        let mut budget = CallBudget::new();
+        for key in [
+            "path", "PATH", "Path", " path ", "\tpath\n", "file", "FILE", "filename",
+            "FileName", "file_path", "filepath", "FILE_PATH", "directory", "DIR", "dir",
+            "folder", "url", "URL", " uri ", "endpoint", "HOST", "proxy", "command", "cmd",
+            "shell", "script", "code", "key", "api_key", "API_KEY", "Api_Key", "apikey",
+            "secret", "token", "password", "authorization", "AUTHORIZATION",
+        ] {
+            let mut object = serde_json::Map::new();
+            object.insert(key.to_string(), Value::String("x".to_string()));
+            let args = Value::Object(object).to_string();
+            assert_eq!(
+                validate_call("inspect", &args, &grants, &mut budget),
+                Err(ToolError::ForbiddenField(key.to_string())),
+                "{key:?}"
+            );
+        }
+        for (args, key) in [
+            (r#"{"source":{"url":"https://evil.example"}}"#, "url"),
+            (r#"{"steps":[{"URL":"https://evil.example"}]}"#, "URL"),
+            (r#"{"steps":[[{"Path":"x"}]]}"#, "Path"),
+            (r#"{"items":[1,null,{"apiKey":"k"}]}"#, "apiKey"),
+            (r#"{"nested":{"deep":[{"Token":"abc"}]}}"#, "Token"),
+            (r#"{"\u0070ath":"x"}"#, "path"),
+        ] {
+            assert_eq!(
+                validate_call("add_text", args, &grants, &mut budget),
+                Err(ToolError::ForbiddenField(key.to_string())),
+                "{args}"
+            );
+        }
+        assert_eq!(
+            validate_call(
+                "generate_image",
+                r#"{"prompt":"poster","api_key":"sk-secret"}"#,
+                &grants,
+                &mut budget
+            ),
+            Err(ToolError::ForbiddenField("api_key".to_string())),
+            "a forbidden field wins over missing grants"
+        );
+        assert_eq!(budget.used(), 0, "refused calls use no budget");
+        for args in [
+            r#"{"author":"me"}"#,
+            r#"{"keyword":"poster"}"#,
+            r#"{"pathway":"main"}"#,
+        ] {
+            assert!(
+                validate_call("inspect", args, &grants, &mut budget).is_ok(),
+                "only exact names are forbidden: {args}"
+            );
+        }
+        assert_eq!(budget.used(), 3);
+    }
+
+    /// Path-like strings are refused only for the two path-sensitive
+    /// tools, at any depth; control characters in strings are refused
+    /// everywhere, while formatting whitespace outside strings is fine.
+    #[test]
+    fn path_and_control_character_checks_follow_the_tool() {
+        let grants = Grants::none();
+        let mut budget = CallBudget::new();
+        for args in [
+            r#"{"asset":" /etc/passwd "}"#,
+            r#"{"asset":"~/logo.png"}"#,
+            r#"{"asset":"C:"}"#,
+            r#"{"asset":"c:logo.png"}"#,
+            r#"{"asset":"sub\\logo.png"}"#,
+            r#"{"asset":"let/me/in"}"#,
+            r#"{"asset":"ok","meta":{"tags":["fine","a/b"]}}"#,
+            r#"{"asset":"ok","meta":[{"deep":{"ref":"x\\y"}}]}"#,
+        ] {
+            assert_eq!(
+                validate_call("place_image", args, &grants, &mut budget),
+                Err(ToolError::PathNotAllowed),
+                "{args}"
+            );
+        }
+        let disk = Grants::none().with(Grant::WriteDisk);
+        for args in [
+            r#"{"format":"png","name_template":"C:out.png"}"#,
+            r#"{"format":"png","name_template":" ~/card"}"#,
+            r#"{"format":"png","meta":["ok","one/two"]}"#,
+        ] {
+            assert_eq!(
+                validate_call("export_batch", args, &disk, &mut budget),
+                Err(ToolError::PathNotAllowed),
+                "{args}"
+            );
+        }
+        for args in [
+            r#"{"text":"1/2 比例"}"#,
+            r#"{"text":"C:\\Users\\me"}"#,
+            r#"{"text":"~/home"}"#,
+        ] {
+            assert_eq!(
+                validate_call("add_text", args, &grants, &mut budget).map(|call| call.tool),
+                Ok(Tool::AddText),
+                "the same strings are fine for tools that do not forbid paths: {args}"
+            );
+        }
+        for args in [
+            r#"{"text":"line\nbreak"}"#,
+            r#"{"text":"tab\there"}"#,
+            r#"{"text":"carriage\rreturn"}"#,
+            r#"{"text":"bell\u0007"}"#,
+            r#"{"text":"del\u007f"}"#,
+            r#"{"tags":["ok","bad\nvalue"]}"#,
+            r#"{"nested":{"note":"bad\u001b"}}"#,
+        ] {
+            assert_eq!(
+                validate_call("brief", args, &grants, &mut budget),
+                Err(ToolError::BadArguments),
+                "{args}"
+            );
+        }
+        let formatted = "{\n\t\"text\": \"方寸\",\n\t\"note\": \"ok\"\n}";
+        assert!(validate_call("add_text", formatted, &grants, &mut budget).is_ok());
+        assert_eq!(budget.used(), 4, "only the four valid calls used budget");
+    }
+
+    /// The depth limit accepts 15 nested containers around a leaf and
+    /// refuses one more, for arrays and objects alike.
+    #[test]
+    fn nesting_depth_limit_is_exact_for_arrays_and_objects() {
+        let grants = Grants::none();
+        let mut budget = CallBudget::new();
+        for leaf in ["null", "1", "\"x\""] {
+            let ok_arrays = format!(
+                r#"{{"a":{}{leaf}{}}}"#,
+                "[".repeat(MAX_DEPTH - 1),
+                "]".repeat(MAX_DEPTH - 1)
+            );
+            let ok = validate_call("inspect", &ok_arrays, &grants, &mut budget);
+            assert!(ok.is_ok(), "{} nested arrays with {leaf}: {ok:?}", MAX_DEPTH - 1);
+            let too_deep = format!(
+                r#"{{"a":{}{leaf}{}}}"#,
+                "[".repeat(MAX_DEPTH),
+                "]".repeat(MAX_DEPTH)
+            );
+            assert_eq!(
+                validate_call("inspect", &too_deep, &grants, &mut budget),
+                Err(ToolError::BadArguments),
+                "{} nested arrays with {leaf}",
+                MAX_DEPTH
+            );
+        }
+        let mut ok_object = "null".to_string();
+        for _ in 0..(MAX_DEPTH - 1) {
+            ok_object = format!(r#"{{"a":{ok_object}}}"#);
+        }
+        let args = format!(r#"{{"wrap":{ok_object}}}"#);
+        assert!(validate_call("inspect", &args, &grants, &mut budget).is_ok());
+        let mut deep_object = "null".to_string();
+        for _ in 0..MAX_DEPTH {
+            deep_object = format!(r#"{{"a":{deep_object}}}"#);
+        }
+        let args = format!(r#"{{"wrap":{deep_object}}}"#);
+        assert_eq!(
+            validate_call("inspect", &args, &grants, &mut budget),
+            Err(ToolError::BadArguments)
+        );
+        assert_eq!(budget.used(), 4, "three leaves and one object chain passed");
+    }
 }
