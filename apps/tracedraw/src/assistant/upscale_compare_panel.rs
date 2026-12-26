@@ -288,9 +288,10 @@ mod tests {
     fn focused_slider_moves_one_physical_column() {
         let ctx = crate::theme::ui_context();
         let mut split = 120;
-        let _ = ctx.run_ui(Default::default(), |ui| {
+        let mut out = ctx.run_ui(Default::default(), |ui| {
             slider(ui, &mut split, 768).request_focus();
         });
+        out.textures_delta.clear();
         let mut input = egui::RawInput::default();
         input.events.push(egui::Event::Key {
             key: egui::Key::ArrowRight,
@@ -299,9 +300,10 @@ mod tests {
             repeat: false,
             modifiers: egui::Modifiers::NONE,
         });
-        let _ = ctx.run_ui(input, |ui| {
+        let mut out = ctx.run_ui(input, |ui| {
             slider(ui, &mut split, 768);
         });
+        out.textures_delta.clear();
         assert_eq!(split, 121);
     }
 
@@ -312,10 +314,11 @@ mod tests {
         let output = Bitmap::solid(600, 64, [20; 4]).unwrap();
         let mut panel = Panel::new(SourceId::capture(&input), &input, &output).unwrap();
         let frame = |panel: &mut Panel<'_>| {
-            let _ = ctx.run_ui(Default::default(), |ui| {
+            let mut out = ctx.run_ui(Default::default(), |ui| {
                 ui.set_width(120.0);
                 panel.show(ui);
             });
+            out.textures_delta.clear();
             let text = panel.text.tile.as_ref().unwrap();
             let edge = panel.edge.tile.as_ref().unwrap();
             (text.before.id(), text.after.id(), edge.before.id())
