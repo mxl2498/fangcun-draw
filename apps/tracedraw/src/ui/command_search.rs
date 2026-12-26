@@ -29,6 +29,10 @@ const LIST_H: f32 = 340.0;
 /// The smallest box the corner can drag it to, points.
 const MIN_W: f32 = 300.0;
 const MIN_LIST_H: f32 = 90.0;
+/// The text box, the frame and the corner under the list, points.
+const FRAME_H: f32 = 90.0;
+/// The browser version's key hint line under the list, points.
+const WEB_HINT_H: f32 = 22.0;
 
 /// The box's width and list height: the size the user left it at with
 /// the corner, else the usual one, kept inside the window. The list
@@ -38,8 +42,14 @@ pub fn box_size(saved: Option<[f32; 2]>, screen: egui::Vec2) -> egui::Vec2 {
     let [w, h] = saved.unwrap_or([WIDTH, LIST_H]);
     let max_w = (screen.x - 24.0).max(MIN_W);
     // The box hangs 72 points from the top; the text box, the frame and
-    // the corner take about 90 more.
-    let max_h = (screen.y - 72.0 - 90.0).max(MIN_LIST_H);
+    // the corner take about 90 more, and the browser version's key hint
+    // about 22.
+    let frame_h = if crate::shortcuts::web_keys() {
+        FRAME_H + WEB_HINT_H
+    } else {
+        FRAME_H
+    };
+    let max_h = (screen.y - 72.0 - frame_h).max(MIN_LIST_H);
     egui::vec2(
         if w.is_finite() { w } else { WIDTH }.clamp(MIN_W, max_w),
         if h.is_finite() { h } else { LIST_H }.clamp(MIN_LIST_H, max_h),
@@ -158,7 +168,9 @@ impl Found {
     /// A tool of the toolbox, picked when chosen.
     pub fn tool(tool: crate::tools::Tool) -> Self {
         let key = format!("tool.{}", tool.id());
-        let shortcut = tool.shortcut().unwrap_or_default().to_string();
+        let shortcut = crate::shortcuts::shown(
+            tool.shortcut().unwrap_or_default().to_string(),
+        );
         let mut f = Found::new(
             &key,
             tool.name(),
@@ -177,7 +189,7 @@ impl Found {
             tr("menu.window"),
             tr("menu.window.dockers").trim_end_matches("...")
         );
-        let shortcut = tab.shortcut().to_string();
+        let shortcut = crate::shortcuts::shown(tab.shortcut().to_string());
         let mut f = Found::new(tab.key(), tr(tab.key()), place, shortcut);
         f.target = Target::Panel(tab);
         f.category = Category::Panel;
@@ -270,6 +282,7 @@ impl CommandSearch {
         self.open = false;
         self.query.clear();
         self.entries.clear();
+        self.focus = false;
     }
 }
 
@@ -679,8 +692,15 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     .hint_text(tr("command_search.hint"))
                     .desired_width(f32::INFINITY),
             );
-            if std::mem::take(&mut st.focus) {
-                edit.request_focus();
+            // Keep asking for the keyboard until the box has it: the first
+            // frame of the browser version may pass to another element, and
+            // a box without the focus would lose the first typed letter.
+            if st.focus {
+                if edit.has_focus() {
+                    st.focus = false;
+                } else {
+                    edit.request_focus();
+                }
             }
             let edit = edit.rich_tip(tr("command_search.keys"));
             if edit.changed() {
@@ -823,6 +843,20 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         }
                     }
                 });
+            // The browser version: the keys a browser keeps are shown with
+            // their alternatives here too, so say where the list's keys come
+            // from.
+            if crate::shortcuts::web_keys() {
+                ui.add_space(3.0);
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(tr("command_search.web_keys"))
+                            .color(Tokens::text_dim())
+                            .size(10.5),
+                    )
+                    .wrap(),
+                );
+            }
             // The corner under the list: dragged, it makes the box
             // bigger or smaller and the size is kept; a double-click
             // gives back the usual size.
@@ -1378,5 +1412,86 @@ mod tests {
         assert_eq!(app.settings.search_recent, recent);
         frame(&mut app, key(Key::Escape, Modifiers::NONE));
         assert!(!app.command_search.open, "Esc closes the box");
+    }
+
+    /// The browser version's list shows the alternative key of every row
+    /// whose desktop key a browser keeps, panels and tools too, finds the
+    /// row by the key it shows, keeps the keyboard in the box, and leaves
+    /// room for the hint line under the list.
+    #[test]
+    fn the_browser_version_shows_the_keys_it_can_use() {
+        crate::i18n::set_language("en");
+        let ctx = crate::theme::ui_context();
+        let mut app = App::headless();
+        app.show_welcome = false;
+        let frame = |app: &mut App, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1600.0, 1000.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| crate::ui::root(app, ui));
+            out.textures_delta.clear();
+        };
+        let key_event = |k: Key, pressed: bool, modifiers: Modifiers| egui::Event::Key {
+            key: k,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        };
+        crate::shortcuts::set_web_keys_for_test(true);
+        frame(&mut app, Vec::new());
+        app.command_search.open();
+        frame(&mut app, Vec::new());
+        frame(&mut app, Vec::new());
+        assert!(
+            ctx.memory(|m| m.focused().is_some()),
+            "the text box keeps the keyboard"
+        );
+        let st = &app.command_search;
+        let panel = st
+            .entries
+            .iter()
+            .find(|f| f.target == Target::Panel(crate::app::DockerTab::Text))
+            .expect("the Text panel is listed");
+        assert_eq!(panel.shortcut, "Alt+Shift+X", "Ctrl+T stays with the browser");
+        assert!(
+            ranked(&st.entries, "alt+shift+x")
+                .iter()
+                .any(|&i| st.entries[i].target == Target::Panel(crate::app::DockerTab::Text)),
+            "found by the key it shows"
+        );
+        let new_doc = st
+            .entries
+            .iter()
+            .find(|f| f.key == "menu.file.new")
+            .expect("File > New");
+        assert_eq!(new_doc.shortcut, "Alt+Shift+N");
+        let small = egui::vec2(800.0, 450.0);
+        assert_eq!(
+            box_size(None, small).y,
+            450.0 - 72.0 - 90.0 - 22.0,
+            "the hint line leaves room for the list"
+        );
+        // Esc closes the box and gives the keyboard back: the next
+        // shortcut opens it again.
+        frame(&mut app, vec![key_event(Key::Escape, true, Modifiers::NONE)]);
+        frame(&mut app, vec![key_event(Key::Escape, false, Modifiers::NONE)]);
+        assert!(!app.command_search.open, "Esc closes the box");
+        let search = Modifiers::COMMAND | Modifiers::SHIFT;
+        frame(
+            &mut app,
+            vec![key_event(Key::P, true, search), key_event(Key::P, false, search)],
+        );
+        frame(&mut app, Vec::new());
+        assert!(
+            app.command_search.open,
+            "the keyboard is back: Ctrl+Shift+P opens the box again"
+        );
+        crate::shortcuts::set_web_keys_for_test(false);
     }
 }
