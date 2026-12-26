@@ -79,6 +79,7 @@ pub mod protocol;
 pub mod content_hint;
 pub mod provider;
 pub mod request;
+pub mod request_budget;
 pub(crate) mod scale_recommendation;
 pub mod sequence;
 pub mod smart_select;
