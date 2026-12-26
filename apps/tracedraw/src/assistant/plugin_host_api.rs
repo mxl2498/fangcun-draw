@@ -489,6 +489,7 @@ pub fn read_pages(
             size_mm: (page.size.width, page.size.height),
             shape_count,
             truncated: shape_count > shapes.len(),
+            shapes,
         });
     }
     Ok(PageSummaries {
@@ -705,7 +706,7 @@ fn summarize(doc: &Document, id: ShapeId) -> Option<ShapeSummary> {
     Some(ShapeSummary {
         id,
         kind: ShapeKindTag::of(&shape.kind),
-        name: bounded_name(shape.name.as_deref()),
+        name: shape.name.as_deref().and_then(bounded_name),
         bounds,
         locked: shape.locked,
         hidden: !shape.visible,
