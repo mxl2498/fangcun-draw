@@ -1,0 +1,30 @@
+[
+  {
+    "name": "My Plugin",
+    "version": "1.0",
+    "permissions": ["plugin.access_page", "plugin.access_edit"],
+    "category": "plugin.category_drawing",
+    "description": "plugin.example_template"
+  },
+  {
+    "name": "Boxes",
+    "version": "1.0",
+    "permissions": ["plugin.access_edit"],
+    "category": "plugin.category_drawing",
+    "description": "plugin.example_boxes"
+  },
+  {
+    "name": "Layer tools",
+    "version": null,
+    "permissions": ["plugin.access_layer"],
+    "category": "plugin.category_layers",
+    "description": "plugin.example_layer"
+  },
+  {
+    "name": "Reference points",
+    "version": null,
+    "permissions": ["plugin.access_pointer"],
+    "category": "plugin.category_canvas",
+    "description": "plugin.example_points"
+  }
+]

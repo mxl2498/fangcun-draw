@@ -10,6 +10,8 @@ use crate::app::App;
 use crate::i18n::{tr, trf};
 use crate::scripting::{self, Plugin};
 
+mod catalog;
+
 /// What Tools > Plugins > New Plugin puts in the Scripts panel.
 pub const TEMPLATE: &str = r#"// A plugin adds its commands to Tools > Plugins.
 // Edit it, then click "Install as Plugin".
@@ -421,7 +423,21 @@ pub fn manager(app: &mut App, ctx: &egui::Context, close: &mut bool) {
     let mut install = false;
     let mut new = false;
     crate::ui::dialogs::window(ctx, tr("dialog.plugins")).show(ctx, |ui| {
-        ui.set_min_width(440.0);
+        ui.set_width((ctx.content_rect().width() - 72.0).clamp(242.0, 440.0));
+        if catalog::show(ui) {
+            ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .button(tr("dialog.close"))
+                        .rich_tip(crate::ui::tips::keyed("dialog.close"))
+                        .clicked()
+                    {
+                        *close = true;
+                    }
+                });
+            });
+            return;
+        }
         ui.label(
             egui::RichText::new(tr("dialog.plugins_hint")).color(crate::theme::Tokens::text_dim()),
         );
