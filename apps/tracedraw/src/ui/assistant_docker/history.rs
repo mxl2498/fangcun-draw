@@ -9,64 +9,71 @@ use egui::{RichText, Ui};
 
 pub(super) fn show(app: &mut App, ui: &mut Ui) -> egui::Response {
     let target = history::target(app);
-    let title = RichText::new(tr("assistant.history_section")).font(crate::theme::bold(13.0));
-    let button = |ui: &mut Ui| {
-        ui.push_id(("assistant_history", app.engine.instance(), target), |ui| {
-            ui.add_enabled(
-                target.is_some(),
-                Ib::new("assistant.history_undo").min_size(egui::vec2(0.0, 28.0)),
-            )
-            .rich_tip_always(tr("assistant.history_undo_desc"))
-        })
-        .inner
-    };
-    // Keep the full button label on one line in narrow dockers.
-    let undo = if ui.available_width() < 300.0 {
-        ui.label(title);
-        button(ui)
-    } else {
-        ui.horizontal(|ui| {
-            ui.label(title);
-            button(ui)
-        })
-        .inner
-    };
-    if let Some(step) = target.filter(|_| undo.clicked()) {
-        history::undo(app, step);
-    }
-    ui.label(
-        RichText::new(tr(history::status(app)))
-            .size(12.0)
-            .color(Tokens::text_dim()),
-    );
-    if history::recent(app).next().is_none() {
-        return undo;
-    }
-    ui.add_space(4.0);
-    egui::ScrollArea::vertical()
-        .id_salt(("assistant_entries", app.engine.instance()))
-        .max_height(ui.text_style_height(&egui::TextStyle::Small) * 8.0)
-        .auto_shrink([false, true])
-        .show(ui, |ui| {
-            for entry in history::recent(app) {
-                let summary = trf(
-                    "assistant.history_row",
-                    &[
-                        ("time", &entry.time),
-                        ("action", &tr(entry.name)),
-                        ("n", &entry.count.to_string()),
-                    ],
+    let title = tr("assistant.history_section");
+    let status_text = tr(history::status(app));
+    super::card(ui, |ui| {
+        super::section_header(ui, &title);
+        // The full-width pill keeps its label on one line in narrow dockers.
+        let undo = ui
+            .push_id(("assistant_history", app.engine.instance(), target), |ui| {
+                let width = ui.available_width();
+                let response = ui.add_enabled(
+                    target.is_some(),
+                    Ib::new("assistant.history_undo").min_size(egui::vec2(width, 32.0)),
                 );
-                let text = if app.engine.step_in_effect(entry.step) {
-                    RichText::new(summary)
-                } else {
-                    RichText::new(trf("assistant.history_inactive", &[("row", &summary)]))
-                        .color(Tokens::text_dim())
-                };
-                ui.add(egui::Label::new(text.size(12.0)).wrap());
-            }
-        });
-    undo
+                crate::ui::keyboard_actions::mark(ui, &response);
+                response.rich_tip_always(tr("assistant.history_undo_desc"))
+            })
+            .inner;
+        if let Some(step) = target.filter(|_| undo.clicked()) {
+            history::undo(app, step);
+        }
+        if history::recent(app).next().is_none() {
+            ui.add_space(6.0);
+            super::note(
+                ui,
+                RichText::new(status_text)
+                    .size(12.0)
+                    .color(Tokens::text_dim()),
+            );
+            return undo;
+        }
+        ui.add_space(6.0);
+        super::hint(ui, &status_text);
+        ui.add_space(4.0);
+        egui::ScrollArea::vertical()
+            .id_salt(("assistant_entries", app.engine.instance()))
+            .max_height(ui.text_style_height(&egui::TextStyle::Small) * 8.0)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                for entry in history::recent(app) {
+                    let summary = trf(
+                        "assistant.history_row",
+                        &[
+                            ("time", &entry.time),
+                            ("action", &tr(entry.name)),
+                            ("n", &entry.count.to_string()),
+                        ],
+                    );
+                    if app.engine.step_in_effect(entry.step) {
+                        super::timeline_row(
+                            ui,
+                            Tokens::ACCENT,
+                            RichText::new(summary).size(12.0).color(Tokens::text()),
+                        );
+                    } else {
+                        let text = trf("assistant.history_inactive", &[("row", &summary)]);
+                        super::timeline_row(
+                            ui,
+                            Tokens::text_dim(),
+                            RichText::new(text).size(12.0).color(Tokens::text_dim()),
+                        );
+                    }
+                    ui.add_space(4.0);
+                }
+            });
+        undo
+    })
 }
 
 #[cfg(test)]

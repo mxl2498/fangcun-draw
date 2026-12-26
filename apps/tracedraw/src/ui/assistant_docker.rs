@@ -34,53 +34,341 @@ pub fn assistant(app: &mut App, ui: &mut Ui) {
         return;
     }
     ui.add_space(4.0);
-    ui.label(
-        egui::RichText::new(tr("assistant.tagline"))
-            .color(Tokens::text_dim())
-            .size(11.0),
-    );
-    ui.add_space(6.0);
-    context_bar(app, ui);
+    hero_card(app, ui);
+    ui.add_space(10.0);
     crate::assistant::reminder::show(app, ui);
-    crate::assistant::panel::show(app, ui);
-    let locate_key = "assistant.locate_selection";
-    if ui
-        .add_enabled(
-            !app.selection.is_empty(),
-            crate::ui::btn_icons::Ib::with_text(locate_key, tr(locate_key)),
-        )
-        .clicked()
-    {
-        app.zoom_to_selection();
-    }
-    ui.add_space(8.0);
-    ui.separator();
-    ui.add_space(6.0);
+    panel_card(app, ui);
+    ui.add_space(10.0);
     instruction_section(app, ui);
-    ui.add_space(8.0);
-    ui.separator();
-    ui.add_space(6.0);
-    selection_list(app, ui);
-    ui.add_space(8.0);
+    ui.add_space(10.0);
+    selection_card(app, ui);
+    ui.add_space(10.0);
     guard_section(app, ui);
-    ui.add_space(8.0);
-    ui.separator();
-    ui.add_space(6.0);
+    ui.add_space(10.0);
     move_form(app, ui);
-    ui.add_space(8.0);
-    ui.separator();
-    ui.add_space(6.0);
+    ui.add_space(10.0);
     sequence_section(app, ui);
     preview_section(app, ui);
-    ui.add_space(8.0);
-    ui.separator();
-    ui.add_space(6.0);
+    ui.add_space(10.0);
     history::show(app, ui);
-    ui.add_space(8.0);
-    ui.separator();
-    ui.add_space(6.0);
+    ui.add_space(10.0);
     proof_section(app, ui);
-    crate::ui::connections::section(app, ui);
+    ui.add_space(10.0);
+    connections_card(app, ui);
+}
+
+// ---- Fangcun Assistant look: rounded cards, chips, badges and banners ----
+
+/// A colour token at partial opacity, for tinted cards and banners that
+/// stay readable in every light or dark theme.
+fn with_alpha(color: egui::Color32, alpha: u8) -> egui::Color32 {
+    egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha)
+}
+
+/// One section of the panel in a rounded card: the panel colour, a 1 px
+/// border and a 12 px inner margin.
+fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    egui::Frame::new()
+        .fill(Tokens::panel())
+        .stroke(egui::Stroke::new(1.0, Tokens::border()))
+        .corner_radius(10.0)
+        .inner_margin(egui::Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui)
+        })
+        .inner
+}
+
+/// A section heading: a short accent bar and the title in bold.
+fn section_header(ui: &mut Ui, title: &str) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 7.0;
+        let (bar, _) = ui.allocate_exact_size(egui::vec2(4.0, 15.0), egui::Sense::hover());
+        ui.painter()
+            .rect_filled(bar, egui::CornerRadius::same(2), Tokens::ACCENT);
+        ui.label(
+            egui::RichText::new(title)
+                .font(crate::theme::bold(13.5))
+                .color(Tokens::text()),
+        );
+    });
+    ui.add_space(6.0);
+}
+
+/// A small coloured status dot inside a banner or chip.
+fn dot(ui: &mut Ui, color: egui::Color32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(9.0, 9.0), egui::Sense::hover());
+    ui.painter().circle_filled(rect.center(), 3.5, color);
+}
+
+/// A rounded, tinted notice bar with a coloured dot.
+fn banner(ui: &mut Ui, tone: egui::Color32, text: impl Into<egui::WidgetText>) {
+    egui::Frame::new()
+        .fill(with_alpha(tone, 26))
+        .stroke(egui::Stroke::new(1.0, with_alpha(tone, 96)))
+        .corner_radius(8.0)
+        .inner_margin(egui::Margin::symmetric(9, 7))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 7.0;
+                dot(ui, tone);
+                ui.add(egui::Label::new(text).wrap());
+            });
+        });
+}
+
+/// A rounded inset box for a value, a hint or an empty state.
+fn note(ui: &mut Ui, text: impl Into<egui::WidgetText>) {
+    egui::Frame::new()
+        .fill(Tokens::control_fill())
+        .stroke(egui::Stroke::new(1.0, Tokens::border()))
+        .corner_radius(8.0)
+        .inner_margin(egui::Margin::symmetric(9, 7))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.add(egui::Label::new(text).wrap());
+        });
+}
+
+/// A timeline or step row: a rounded inset box with a coloured dot and
+/// the entry's text.
+fn timeline_row(ui: &mut Ui, marker: egui::Color32, text: impl Into<egui::WidgetText>) {
+    egui::Frame::new()
+        .fill(Tokens::control_fill())
+        .corner_radius(8.0)
+        .inner_margin(egui::Margin::symmetric(9, 6))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 7.0;
+                dot(ui, marker);
+                ui.add(egui::Label::new(text).wrap());
+            });
+        });
+}
+
+/// Small dim helper text.
+fn hint(ui: &mut Ui, text: &str) {
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(text)
+                .color(Tokens::text_dim())
+                .size(11.5),
+        )
+        .wrap(),
+    );
+}
+
+/// A full-width primary action: accent tint, accent outline and bold
+/// accent text, with the button's usual picture when it has one.
+fn primary_button(
+    ui: &mut Ui,
+    enabled: bool,
+    key: &str,
+    text: impl Into<String>,
+    height: f32,
+) -> egui::Response {
+    let width = ui.available_width();
+    let text = text.into();
+    let response = if enabled {
+        let label = egui::RichText::new(text)
+            .color(crate::theme::link_color())
+            .font(crate::theme::bold(13.5));
+        let fill = with_alpha(Tokens::ACCENT, 34);
+        let hover = with_alpha(Tokens::ACCENT, 68);
+        let stroke = egui::Stroke::new(1.25, Tokens::ACCENT);
+        ui.scope(|ui| {
+            let widgets = &mut ui.visuals_mut().widgets;
+            let hovered_fill = hover;
+            widgets.inactive.weak_bg_fill = fill;
+            widgets.inactive.bg_fill = fill;
+            widgets.inactive.bg_stroke = stroke;
+            widgets.inactive.corner_radius = egui::CornerRadius::same(10);
+            widgets.hovered.weak_bg_fill = hovered_fill;
+            widgets.hovered.bg_fill = hovered_fill;
+            widgets.hovered.bg_stroke = stroke;
+            widgets.hovered.corner_radius = egui::CornerRadius::same(10);
+            widgets.active.weak_bg_fill = hovered_fill;
+            widgets.active.bg_fill = hovered_fill;
+            widgets.active.bg_stroke = stroke;
+            widgets.active.corner_radius = egui::CornerRadius::same(10);
+            ui.add(
+                crate::ui::btn_icons::Ib::with_text(key, label)
+                    .min_size(egui::vec2(width, height)),
+            )
+        })
+        .inner
+    } else {
+        let label = egui::RichText::new(text)
+            .color(Tokens::text_dim())
+            .size(13.0);
+        ui.add_enabled(
+            false,
+            crate::ui::btn_icons::Ib::with_text(key, label).min_size(egui::vec2(width, height)),
+        )
+    };
+    super::keyboard_actions::mark(ui, &response);
+    response
+}
+
+/// A full-width secondary action in the ordinary button look.
+fn secondary_button(
+    ui: &mut Ui,
+    enabled: bool,
+    key: &str,
+    text: impl Into<egui::WidgetText>,
+    height: f32,
+) -> egui::Response {
+    let width = ui.available_width();
+    let response = ui.add_enabled(
+        enabled,
+        crate::ui::btn_icons::Ib::with_text(key, text).min_size(egui::vec2(width, height)),
+    );
+    super::keyboard_actions::mark(ui, &response);
+    response
+}
+
+/// The hero header: the brand icon, the panel's name and tagline, the
+/// drawing context as rounded chips, and the edit-readiness badge.
+fn hero_card(app: &App, ui: &mut Ui) {
+    use crate::assistant::guard::{check_app, GuardPolicy};
+
+    let (title, page_no, selected, locked) = context(app);
+    let report = check_app(app, &GuardPolicy::default());
+    egui::Frame::new()
+        .fill(Tokens::ACCENT)
+        .stroke(egui::Stroke::new(
+            1.0,
+            with_alpha(egui::Color32::WHITE, 64),
+        ))
+        .corner_radius(12.0)
+        .inner_margin(egui::Margin::same(14))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 11.0;
+                let (tile, _) =
+                    ui.allocate_exact_size(egui::vec2(42.0, 42.0), egui::Sense::hover());
+                ui.painter().rect(
+                    tile,
+                    egui::CornerRadius::same(10),
+                    with_alpha(egui::Color32::WHITE, 34),
+                    egui::Stroke::new(1.0, with_alpha(egui::Color32::WHITE, 88)),
+                    egui::StrokeKind::Inside,
+                );
+                let icon = crate::ui::brand::icon(ui.ctx());
+                crate::ui::brand::paint_icon(ui.painter(), icon.as_ref(), tile.shrink(5.0));
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 3.0;
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(tr("docker.assistant"))
+                                .color(egui::Color32::WHITE)
+                                .font(crate::theme::bold(17.0)),
+                        )
+                        .truncate(),
+                    );
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(tr("assistant.tagline"))
+                                .color(crate::ui::brand::TAGLINE)
+                                .size(11.0),
+                        )
+                        .wrap(),
+                    );
+                });
+            });
+            ui.add_space(10.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                hero_chip(ui, &tr("assistant.context_file"), &title);
+                hero_chip(ui, &tr("assistant.context_page"), &page_no);
+                hero_chip(ui, &tr("assistant.context_selected"), &selected);
+                hero_chip(ui, &tr("assistant.context_locked"), &locked);
+            });
+            ui.add_space(9.0);
+            let ready = report.can_apply();
+            let badge = if ready || !app.selection.is_empty() {
+                report.headline()
+            } else {
+                tr("assistant.status_waiting_selection")
+            };
+            hero_status(ui, ready, &badge);
+        });
+}
+
+/// One rounded chip of the hero: a dim label and its bold value.
+fn hero_chip(ui: &mut Ui, label: &str, value: &str) {
+    egui::Frame::new()
+        .fill(with_alpha(egui::Color32::WHITE, 30))
+        .stroke(egui::Stroke::new(
+            1.0,
+            with_alpha(egui::Color32::WHITE, 68),
+        ))
+        .corner_radius(12.0)
+        .inner_margin(egui::Margin::symmetric(9, 4))
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 5.0;
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(label)
+                            .color(crate::ui::brand::TAGLINE)
+                            .size(10.5),
+                    )
+                    .truncate(),
+                );
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(value)
+                            .color(egui::Color32::WHITE)
+                            .size(12.0)
+                            .strong(),
+                    )
+                    .truncate(),
+                );
+            });
+        });
+}
+
+/// The hero's edit-readiness badge: white pill, coloured dot and the
+/// guard headline.
+fn hero_status(ui: &mut Ui, ready: bool, text: &str) {
+    let accent = Tokens::ACCENT;
+    let warn = ui.visuals().warn_fg_color;
+    let marker = if ready { accent } else { warn };
+    egui::Frame::new()
+        .fill(Tokens::PAGE)
+        .stroke(egui::Stroke::new(1.0, with_alpha(marker, 140)))
+        .corner_radius(9.0)
+        .inner_margin(egui::Margin::symmetric(10, 6))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 7.0;
+                dot(ui, marker);
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(text)
+                            .color(accent)
+                            .font(crate::theme::bold(11.5)),
+                    )
+                    .wrap(),
+                );
+            });
+        });
+}
+
+/// The offline instruction panel in a card.
+fn panel_card(app: &mut App, ui: &mut Ui) {
+    card(ui, |ui| crate::assistant::panel::show(app, ui));
+}
+
+/// The connections manager in a card.
+fn connections_card(app: &mut App, ui: &mut Ui) {
+    card(ui, |ui| crate::ui::connections::section(app, ui));
 }
 
 /// The instruction box (B08): Enter submits, Shift+Enter adds a line, an
@@ -90,13 +378,7 @@ pub fn assistant(app: &mut App, ui: &mut Ui) {
 fn instruction_section(app: &mut App, ui: &mut Ui) {
     use crate::assistant::panel_input::{self, BoxAction, BoxContext, PanelStatus};
 
-    ui.label(
-        egui::RichText::new(tr("assistant.input_section"))
-            .color(Tokens::text_dim())
-            .size(11.0),
-    );
     let box_id = egui::Id::new("assistant_instruction_box");
-
     let has_focus_now = ui.memory(|memory| memory.has_focus(box_id));
     let composing = if has_focus_now {
         ui.input(|input| app.assistant_panel.ime.observe(&input.events))
@@ -127,119 +409,161 @@ fn instruction_section(app: &mut App, ui: &mut Ui) {
         BoxAction::None
     };
 
-    let edit = egui::TextEdit::multiline(&mut app.assistant_panel.input)
-        .id(box_id)
-        .desired_width(f32::INFINITY)
-        .desired_rows(2)
-        // Keep one overflow character so a clipped paste cannot become a
-        // valid instruction after losing its final placeholder.
-        .char_limit(crate::assistant::variables::MAX_TEMPLATE_LEN + 1)
-        .hint_text(tr("assistant.input_hint"));
-    let response = ui.add(edit);
-    let has_focus = response.has_focus();
-    if app.assistant_panel.was_focused && !has_focus {
-        panel_input::restore_canvas_focus(ui.ctx(), box_id);
-    }
-    app.assistant_panel.was_focused = has_focus;
-    let anchor = egui::pos2(response.rect.left(), response.rect.bottom() + 4.0);
+    let title = tr("assistant.input_section");
+    card(ui, |ui| {
+        section_header(ui, &title);
+        let edit_frame = egui::Frame::new()
+            .fill(Tokens::field())
+            .stroke(egui::Stroke::new(
+                if has_focus_now { 1.5 } else { 1.0 },
+                if has_focus_now {
+                    Tokens::ACCENT
+                } else {
+                    Tokens::control_border()
+                },
+            ))
+            .corner_radius(10.0)
+            .inner_margin(egui::Margin::symmetric(9, 8));
+        let edit = egui::TextEdit::multiline(&mut app.assistant_panel.input)
+            .id(box_id)
+            .desired_width(f32::INFINITY)
+            .desired_rows(3)
+            .font(egui::FontId::proportional(14.0))
+            .frame(edit_frame)
+            // Keep one overflow character so a clipped paste cannot become a
+            // valid instruction after losing its final placeholder.
+            .char_limit(crate::assistant::variables::MAX_TEMPLATE_LEN + 1)
+            .hint_text(tr("assistant.input_hint"));
+        let response = ui.add(edit);
+        let has_focus = response.has_focus();
+        if app.assistant_panel.was_focused && !has_focus {
+            panel_input::restore_canvas_focus(ui.ctx(), box_id);
+        }
+        app.assistant_panel.was_focused = has_focus;
+        let anchor = egui::pos2(response.rect.left(), response.rect.bottom() + 4.0);
 
-    let mut stop_clicked = false;
-    let mut submit_clicked = false;
-    let mut cancel_clicked = false;
-    let valid_template = variable_preview(app, ui);
-    let can_submit = valid_template && !composing && !app.assistant_panel.input.trim().is_empty();
-    let submit_key = "assistant.input_submit";
-    let cancel_key = "assistant.preview_cancel";
-    ui.horizontal_wrapped(|ui| {
-        if ui
-            .add_enabled(
-                can_submit,
-                crate::ui::btn_icons::Ib::with_text(submit_key, tr(submit_key)),
-            )
-            .clicked()
-        {
+        ui.add_space(6.0);
+        let mut stop_clicked = false;
+        let mut submit_clicked = false;
+        let mut cancel_clicked = false;
+        let valid_template = variable_preview(app, ui);
+        let can_submit =
+            valid_template && !composing && !app.assistant_panel.input.trim().is_empty();
+        let submit_key = "assistant.input_submit";
+        let cancel_key = "assistant.preview_cancel";
+        ui.add_space(6.0);
+        if primary_button(ui, can_submit, submit_key, tr(submit_key), 36.0).clicked() {
             submit_clicked = true;
         }
-        if request_pending {
-            stop_clicked = ui
-                .add(crate::ui::btn_icons::Ib::new("docker.stop"))
-                .clicked();
+        if request_pending || preview_open || app.assistant_panel.clarification.is_some() {
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                if request_pending {
+                    stop_clicked = ui
+                        .add(
+                            crate::ui::btn_icons::Ib::new("docker.stop")
+                                .min_size(egui::vec2(0.0, 30.0)),
+                        )
+                        .clicked();
+                }
+                if preview_open || app.assistant_panel.clarification.is_some() {
+                    if ui
+                        .add(
+                            crate::ui::btn_icons::Ib::with_text(cancel_key, tr(cancel_key))
+                                .min_size(egui::vec2(0.0, 30.0)),
+                        )
+                        .clicked()
+                    {
+                        cancel_clicked = true;
+                    }
+                }
+            });
         }
-        if preview_open || app.assistant_panel.clarification.is_some() {
-            if ui
-                .add_enabled(
-                    true,
-                    crate::ui::btn_icons::Ib::with_text(cancel_key, tr(cancel_key)),
-                )
-                .clicked()
-            {
-                cancel_clicked = true;
-            }
-        }
-    });
 
-    let status = panel_input::status(app);
-    let color = match status {
-        PanelStatus::NeedsClarification | PanelStatus::PreviewStale | PanelStatus::Failed => {
-            Tokens::text()
-        }
-        PanelStatus::WaitingForApply { .. } | PanelStatus::Applied { .. } => Tokens::ACCENT,
-        _ => Tokens::text_dim(),
-    };
-    // A previous "applied" notice should not read like a result of this draft.
-    let idle = matches!(
-        status,
-        PanelStatus::Ready { .. } | PanelStatus::Applied { .. }
-    );
-    if !idle || !app.assistant_panel.input.contains(['{', '}']) {
-        ui.label(
-            egui::RichText::new(panel_input::status_text(app))
-                .color(color)
-                .size(12.0),
+        let status = panel_input::status(app);
+        // A previous "applied" notice should not read like a result of this draft.
+        let idle = matches!(
+            status,
+            PanelStatus::Ready { .. } | PanelStatus::Applied { .. }
         );
-    }
-    if let Some(notice) = app.assistant_panel.notice {
-        if let Some(text) = panel_input::notice_text(notice) {
-            ui.label(
-                egui::RichText::new(text)
-                    .color(Tokens::text_dim())
-                    .size(11.0),
-            );
-        }
-    }
-
-    if stop_clicked || action == BoxAction::CancelRequest {
-        if current_request.is_some_and(|id| app.assistant_requests.cancel(id)) {
-            app.assistant_panel.notice = Some(panel_input::Notice::Cancelled);
-            panel_input::restore_canvas_focus(ui.ctx(), box_id);
-        }
-        return;
-    }
-    match action {
-        BoxAction::CloseOverlay => {
-            if let Some(clarification) = app.assistant_panel.clarification.as_mut() {
-                clarification.overlay_open = false;
+        if !idle || !app.assistant_panel.input.contains(['{', '}']) {
+            ui.add_space(6.0);
+            let text = panel_input::status_text(app);
+            let warn = ui.visuals().warn_fg_color;
+            match status {
+                PanelStatus::NeedsClarification
+                | PanelStatus::PreviewStale
+                | PanelStatus::Failed => {
+                    banner(
+                        ui,
+                        warn,
+                        egui::RichText::new(text).color(Tokens::text()).size(12.0),
+                    );
+                }
+                PanelStatus::WaitingForApply { .. } | PanelStatus::Applied { .. } => {
+                    banner(
+                        ui,
+                        Tokens::ACCENT,
+                        egui::RichText::new(text)
+                            .color(crate::theme::link_color())
+                            .size(12.0),
+                    );
+                }
+                _ => {
+                    note(
+                        ui,
+                        egui::RichText::new(text)
+                            .color(Tokens::text_dim())
+                            .size(12.0),
+                    );
+                }
             }
-            // egui surrendered the focus on Esc; keep typing in the box so
-            // the next Esc can cancel the pending request.
-            ui.memory_mut(|memory| memory.request_focus(box_id));
-            app.assistant_panel.was_focused = true;
         }
-        BoxAction::CancelPreview => {
-            panel_input::cancel_pending(app);
-            panel_input::restore_canvas_focus(ui.ctx(), box_id);
+        if let Some(notice) = app.assistant_panel.notice {
+            if let Some(text) = panel_input::notice_text(notice) {
+                ui.add_space(6.0);
+                note(
+                    ui,
+                    egui::RichText::new(text)
+                        .color(Tokens::text_dim())
+                        .size(11.5),
+                );
+            }
         }
-        _ => {}
-    }
-    if cancel_clicked {
-        app.assistant_panel.clarification = None;
-        panel_input::cancel_pending(app);
-    }
-    if can_submit && (submit_clicked || action == BoxAction::Submit) {
-        let _ = panel_input::submit(app);
-    }
 
-    clarification_ui(app, ui, anchor);
+        if stop_clicked || action == BoxAction::CancelRequest {
+            if current_request.is_some_and(|id| app.assistant_requests.cancel(id)) {
+                app.assistant_panel.notice = Some(panel_input::Notice::Cancelled);
+                panel_input::restore_canvas_focus(ui.ctx(), box_id);
+            }
+            return;
+        }
+        match action {
+            BoxAction::CloseOverlay => {
+                if let Some(clarification) = app.assistant_panel.clarification.as_mut() {
+                    clarification.overlay_open = false;
+                }
+                // egui surrendered the focus on Esc; keep typing in the box so
+                // the next Esc can cancel the pending request.
+                ui.memory_mut(|memory| memory.request_focus(box_id));
+                app.assistant_panel.was_focused = true;
+            }
+            BoxAction::CancelPreview => {
+                panel_input::cancel_pending(app);
+                panel_input::restore_canvas_focus(ui.ctx(), box_id);
+            }
+            _ => {}
+        }
+        if cancel_clicked {
+            app.assistant_panel.clarification = None;
+            panel_input::cancel_pending(app);
+        }
+        if can_submit && (submit_clicked || action == BoxAction::Submit) {
+            let _ = panel_input::submit(app);
+        }
+
+        clarification_ui(app, ui, anchor);
+    });
 }
 
 /// Render only local data. A literal or malformed template stays editable,
@@ -252,11 +576,7 @@ fn variable_preview(app: &mut App, ui: &mut Ui) -> bool {
         && app.assistant_sequence.is_none()
         && app.assistant_preview.is_none()
     {
-        ui.label(
-            egui::RichText::new(tr("assistant.variable_help"))
-                .color(Tokens::text_dim())
-                .size(11.0),
-        );
+        hint(ui, &tr("assistant.variable_help"));
     }
     if app.assistant_panel.input.contains("{n}") {
         ui.horizontal_wrapped(|ui| {
@@ -288,14 +608,24 @@ fn variable_preview(app: &mut App, ui: &mut Ui) -> bool {
             (key, None, false)
         }
     };
-    let color = if ready {
-        Tokens::text_dim()
+    if ready {
+        note(
+            ui,
+            egui::RichText::new(tr(key))
+                .color(Tokens::text_dim())
+                .size(11.5),
+        );
     } else {
-        ui.visuals().warn_fg_color
-    };
-    ui.label(egui::RichText::new(tr(key)).color(color).size(12.0));
+        let warn = ui.visuals().warn_fg_color;
+        banner(
+            ui,
+            warn,
+            egui::RichText::new(tr(key)).color(Tokens::text()).size(12.0),
+        );
+    }
     if let Some(value) = value {
-        ui.add(egui::Label::new(egui::RichText::new(value).color(Tokens::text())).wrap());
+        ui.add_space(4.0);
+        note(ui, egui::RichText::new(value).color(Tokens::text()).size(12.5));
     }
     ready
 }
@@ -346,16 +676,30 @@ fn clarification_ui(app: &mut App, ui: &mut Ui, anchor: egui::Pos2) {
                 });
             });
     } else {
-        ui.label(
+        ui.add_space(6.0);
+        banner(
+            ui,
+            Tokens::ACCENT,
             egui::RichText::new(question)
-                .color(Tokens::text_dim())
-                .size(11.0),
+                .color(crate::theme::link_color())
+                .size(11.5),
         );
-        ui.horizontal(|ui| {
-            if ui.add(Ib::new("assistant.clarify_reopen")).clicked() {
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add(
+                    Ib::new("assistant.clarify_reopen").min_size(egui::vec2(0.0, 30.0)),
+                )
+                .clicked()
+            {
                 reopen = true;
             }
-            if ui.add(Ib::new("assistant.clarify_cancel")).clicked() {
+            if ui
+                .add(
+                    Ib::new("assistant.clarify_cancel").min_size(egui::vec2(0.0, 30.0)),
+                )
+                .clicked()
+            {
                 cancel = true;
             }
         });
@@ -386,181 +730,216 @@ fn sequence_section(app: &mut App, ui: &mut Ui) {
     let Some(preview) = app.assistant_sequence.clone() else {
         return;
     };
-    ui.label(
-        egui::RichText::new(tr("assistant.sequence_section"))
-            .color(Tokens::text_dim())
-            .size(11.0),
-    );
-    let steps = preview.len().to_string();
-    let objects = preview.snapshot.len().to_string();
-    ui.label(
-        egui::RichText::new(crate::i18n::trf(
-            "assistant.sequence_summary",
-            &[("steps", &steps), ("n", &objects)],
-        ))
-        .size(12.0),
-    );
-    for (index, step) in preview.steps.iter().enumerate() {
-        let i = (index + 1).to_string();
-        let n = step.ids.len().to_string();
-        let text = match step.intent {
-            Intent::Move {
-                direction,
-                distance_mm,
-            } => {
-                let dir = tr(direction.name_key());
-                let mm = format!("{:.2}", distance_mm);
-                crate::i18n::trf(
-                    "assistant.sequence_step_move",
-                    &[("i", &i), ("dir", &dir), ("mm", &mm), ("n", &n)],
-                )
-            }
-            Intent::ScaleFont { factor } => {
-                let factor = format!("{:.2}", factor);
-                crate::i18n::trf(
-                    "assistant.sequence_step_font",
-                    &[("i", &i), ("factor", &factor), ("n", &n)],
-                )
-            }
-        };
-        ui.label(egui::RichText::new(text).size(12.0));
-    }
-    if let Some(reason) = preview.stale_reason(app) {
-        ui.label(
-            egui::RichText::new(tr(reason))
-                .color(Tokens::text())
-                .size(12.0),
+    let title = tr("assistant.sequence_section");
+    card(ui, |ui| {
+        section_header(ui, &title);
+        let steps = preview.len().to_string();
+        let objects = preview.snapshot.len().to_string();
+        note(
+            ui,
+            egui::RichText::new(crate::i18n::trf(
+                "assistant.sequence_summary",
+                &[("steps", &steps), ("n", &objects)],
+            ))
+            .color(Tokens::text())
+            .size(12.0),
         );
-        let cancel_key = "assistant.preview_cancel";
-        if ui
-            .add_enabled(
-                true,
-                crate::ui::btn_icons::Ib::with_text(cancel_key, tr(cancel_key)),
-            )
-            .clicked()
-        {
-            panel_input::cancel_pending(app);
-        }
-        return;
-    }
-    let mut set_before: Option<bool> = None;
-    if ui
-        .selectable_label(preview.show_before, tr("assistant.preview_before"))
-        .clicked()
-    {
-        set_before = Some(true);
-    }
-    if ui
-        .selectable_label(!preview.show_before, tr("assistant.preview_after"))
-        .clicked()
-    {
-        set_before = Some(false);
-    }
-    if let Some(flag) = set_before {
-        if let Some(state) = app.assistant_sequence.as_mut() {
-            state.show_before = flag;
-        }
-    }
-    let show_before = app
-        .assistant_sequence
-        .as_ref()
-        .map(|state| state.show_before)
-        .unwrap_or(preview.show_before);
-    let bounds = if show_before {
-        preview.before
-    } else {
-        preview.after
-    };
-    let side = tr(if show_before {
-        "assistant.preview_before"
-    } else {
-        "assistant.preview_after"
-    });
-    let x = format!("{:.2}", bounds.x0);
-    let y = format!("{:.2}", bounds.y0);
-    let w = format!("{:.2}", bounds.x1 - bounds.x0);
-    let h = format!("{:.2}", bounds.y1 - bounds.y0);
-    ui.label(
-        egui::RichText::new(crate::i18n::trf(
-            "assistant.preview_box",
-            &[("side", &side), ("x", &x), ("y", &y), ("w", &w), ("h", &h)],
-        ))
-        .size(12.0),
-    );
-    let [do_apply, do_cancel] = preview_actions(ui, &objects);
-    if do_cancel {
-        panel_input::cancel_pending(app);
-        return;
-    }
-    if do_apply {
-        let box_id = egui::Id::new("assistant_instruction_box");
-        if let ApplyOutcome::Applied { steps, count } = panel_input::apply_current(app) {
-            let steps_text = steps.to_string();
-            let count_text = count.to_string();
-            app.status = crate::i18n::trf(
-                "assistant.sequence_applied",
-                &[("steps", &steps_text), ("n", &count_text)],
+        ui.add_space(6.0);
+        for (index, step) in preview.steps.iter().enumerate() {
+            let i = (index + 1).to_string();
+            let n = step.ids.len().to_string();
+            let text = match step.intent {
+                Intent::Move {
+                    direction,
+                    distance_mm,
+                } => {
+                    let dir = tr(direction.name_key());
+                    let mm = format!("{:.2}", distance_mm);
+                    crate::i18n::trf(
+                        "assistant.sequence_step_move",
+                        &[("i", &i), ("dir", &dir), ("mm", &mm), ("n", &n)],
+                    )
+                }
+                Intent::ScaleFont { factor } => {
+                    let factor = format!("{:.2}", factor);
+                    crate::i18n::trf(
+                        "assistant.sequence_step_font",
+                        &[("i", &i), ("factor", &factor), ("n", &n)],
+                    )
+                }
+            };
+            timeline_row(
+                ui,
+                Tokens::ACCENT,
+                egui::RichText::new(text).color(Tokens::text()).size(12.0),
             );
-            panel_input::restore_canvas_focus(ui.ctx(), box_id);
+            ui.add_space(4.0);
         }
-    }
-}
-
-/// The context bar: the drawing's name, the page, how many objects are
-/// selected and how many of them are locked. Read-only in this step.
-fn context_bar(app: &App, ui: &mut Ui) {
-    let (title, page_no, selected, locked) = context(app);
-    egui::Grid::new("assistant_context")
-        .num_columns(2)
-        .spacing([10.0, 4.0])
-        .show(ui, |ui| {
-            ui.label(tr("assistant.context_file"));
-            ui.label(title);
-            ui.end_row();
-            ui.label(tr("assistant.context_page"));
-            ui.label(page_no);
-            ui.end_row();
-            ui.label(tr("assistant.context_selected"));
-            ui.label(selected);
-            ui.end_row();
-            ui.label(tr("assistant.context_locked"));
-            ui.label(locked);
-            ui.end_row();
+        ui.add_space(2.0);
+        if let Some(reason) = preview.stale_reason(app) {
+            let warn = ui.visuals().warn_fg_color;
+            banner(
+                ui,
+                warn,
+                egui::RichText::new(tr(reason)).color(Tokens::text()).size(12.0),
+            );
+            ui.add_space(6.0);
+            let cancel_key = "assistant.preview_cancel";
+            if secondary_button(ui, true, cancel_key, tr(cancel_key), 32.0).clicked() {
+                panel_input::cancel_pending(app);
+            }
+            return;
+        }
+        let mut set_before: Option<bool> = None;
+        egui::Frame::new()
+            .fill(Tokens::control_fill())
+            .stroke(egui::Stroke::new(1.0, Tokens::border()))
+            .corner_radius(10.0)
+            .inner_margin(egui::Margin::same(4))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    for (flag, key) in [
+                        (true, "assistant.preview_before"),
+                        (false, "assistant.preview_after"),
+                    ] {
+                        let selected = preview.show_before == flag;
+                        if ui
+                            .add(
+                                egui::Button::selectable(
+                                    selected,
+                                    egui::RichText::new(tr(key)).size(12.0),
+                                )
+                                .min_size(egui::vec2(0.0, 26.0))
+                                .corner_radius(8.0),
+                            )
+                            .clicked()
+                        {
+                            set_before = Some(flag);
+                        }
+                    }
+                });
+            });
+        if let Some(flag) = set_before {
+            if let Some(state) = app.assistant_sequence.as_mut() {
+                state.show_before = flag;
+            }
+        }
+        let show_before = app
+            .assistant_sequence
+            .as_ref()
+            .map(|state| state.show_before)
+            .unwrap_or(preview.show_before);
+        let bounds = if show_before {
+            preview.before
+        } else {
+            preview.after
+        };
+        let side = tr(if show_before {
+            "assistant.preview_before"
+        } else {
+            "assistant.preview_after"
         });
+        let x = format!("{:.2}", bounds.x0);
+        let y = format!("{:.2}", bounds.y0);
+        let w = format!("{:.2}", bounds.x1 - bounds.x0);
+        let h = format!("{:.2}", bounds.y1 - bounds.y0);
+        ui.add_space(6.0);
+        note(
+            ui,
+            egui::RichText::new(crate::i18n::trf(
+                "assistant.preview_box",
+                &[("side", &side), ("x", &x), ("y", &y), ("w", &w), ("h", &h)],
+            ))
+            .color(Tokens::text())
+            .size(12.0),
+        );
+        ui.add_space(8.0);
+        let [do_apply, do_cancel] = preview_actions(ui, &objects);
+        if do_cancel {
+            panel_input::cancel_pending(app);
+            return;
+        }
+        if do_apply {
+            let box_id = egui::Id::new("assistant_instruction_box");
+            if let ApplyOutcome::Applied { steps, count } = panel_input::apply_current(app) {
+                let steps_text = steps.to_string();
+                let count_text = count.to_string();
+                app.status = crate::i18n::trf(
+                    "assistant.sequence_applied",
+                    &[("steps", &steps_text), ("n", &count_text)],
+                );
+                panel_input::restore_canvas_focus(ui.ctx(), box_id);
+            }
+        }
+    });
+    ui.add_space(10.0);
 }
 
 /// The list of the selected objects, each with its kind and its size,
-/// read from a snapshot of the selection (A05).
-fn selection_list(app: &App, ui: &mut Ui) {
+/// read from a snapshot of the selection (A05), with the button that
+/// brings the selection into view. An empty selection is an empty-state
+/// card of its own.
+fn selection_card(app: &mut App, ui: &mut Ui) {
     let snapshot = crate::assistant::snapshot::SelectionSnapshot::take(app);
-    if snapshot.is_empty() {
-        ui.label(egui::RichText::new(tr("assistant.nothing_selected")).color(Tokens::text_dim()));
-        return;
-    }
-    ui.label(
-        egui::RichText::new(tr("assistant.objects"))
-            .color(Tokens::text_dim())
-            .size(11.0),
-    );
-    egui::Grid::new("assistant_objects")
-        .num_columns(3)
-        .spacing([10.0, 3.0])
-        .show(ui, |ui| {
-            for object in &snapshot.objects {
-                ui.label(egui::RichText::new(tr(object.kind.name())).size(12.0));
-                ui.label(egui::RichText::new(format_size(object.bounds)).size(12.0));
-                ui.label(
-                    egui::RichText::new(if object.locked {
-                        tr("assistant.locked").to_string()
-                    } else {
-                        String::new()
-                    })
-                    .size(12.0)
-                    .color(Tokens::text_dim()),
-                );
-                ui.end_row();
-            }
-        });
+    let title = tr("assistant.objects");
+    let empty_text = tr("assistant.nothing_selected");
+    let locate_key = "assistant.locate_selection";
+    card(ui, |ui| {
+        if snapshot.is_empty() {
+            note(
+                ui,
+                egui::RichText::new(empty_text)
+                    .color(Tokens::text_dim())
+                    .size(12.0),
+            );
+        } else {
+            section_header(ui, &title);
+            egui::Frame::new()
+                .fill(Tokens::control_fill())
+                .stroke(egui::Stroke::new(1.0, Tokens::border()))
+                .corner_radius(8.0)
+                .inner_margin(egui::Margin::symmetric(9, 7))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    egui::Grid::new("assistant_objects")
+                        .num_columns(3)
+                        .spacing([10.0, 4.0])
+                        .show(ui, |ui| {
+                            for object in &snapshot.objects {
+                                ui.label(egui::RichText::new(tr(object.kind.name())).size(12.0));
+                                ui.label(
+                                    egui::RichText::new(format_size(object.bounds)).size(12.0),
+                                );
+                                ui.label(
+                                    egui::RichText::new(if object.locked {
+                                        tr("assistant.locked").to_string()
+                                    } else {
+                                        String::new()
+                                    })
+                                    .size(12.0)
+                                    .color(Tokens::text_dim()),
+                                );
+                                ui.end_row();
+                            }
+                        });
+                });
+        }
+        ui.add_space(8.0);
+        let width = ui.available_width();
+        let enabled = !app.selection.is_empty();
+        let locate = ui.add_enabled(
+            enabled,
+            crate::ui::btn_icons::Ib::with_text(locate_key, tr(locate_key))
+                .min_size(egui::vec2(width, 32.0)),
+        );
+        super::keyboard_actions::mark(ui, &locate);
+        if locate.clicked() {
+            app.zoom_to_selection();
+        }
+    });
+    ui.add_space(10.0);
 }
 
 /// The target guard (A06): why the selection cannot be edited yet, or
@@ -570,43 +949,71 @@ fn guard_section(app: &App, ui: &mut Ui) {
     use crate::assistant::guard::{check_app, GuardPolicy};
 
     let report = check_app(app, &GuardPolicy::default());
-    ui.label(
-        egui::RichText::new(tr("assistant.guard_section"))
-            .color(Tokens::text_dim())
-            .size(11.0),
-    );
-    let headline_color = if report.can_apply() {
-        Tokens::ACCENT
-    } else {
-        Tokens::text()
-    };
-    ui.label(
-        egui::RichText::new(report.headline())
-            .color(headline_color)
-            .size(12.0),
-    );
-
-    let with_issues: Vec<_> = report
-        .objects
-        .iter()
-        .filter(|o| !o.issues.is_empty())
-        .collect();
-    for object in with_issues.iter().take(8) {
-        let messages: Vec<String> = object.issues.iter().map(|i| i.message()).collect();
-        ui.label(
-            egui::RichText::new(format!("{}: {}", object.label(), messages.join("; ")))
-                .size(12.0)
-                .color(Tokens::text()),
-        );
-    }
-    if with_issues.len() > 8 {
-        let more = (with_issues.len() - 8).to_string();
-        ui.label(
-            egui::RichText::new(crate::i18n::trf("assistant.guard_more", &[("n", &more)]))
-                .size(11.0)
-                .color(Tokens::text_dim()),
-        );
-    }
+    let ready = report.can_apply();
+    let title = tr("assistant.guard_section");
+    card(ui, |ui| {
+        section_header(ui, &title);
+        let warn = ui.visuals().warn_fg_color;
+        if ready {
+            banner(
+                ui,
+                Tokens::ACCENT,
+                egui::RichText::new(report.headline())
+                    .color(crate::theme::link_color())
+                    .size(12.0),
+            );
+        } else {
+            banner(
+                ui,
+                warn,
+                egui::RichText::new(report.headline())
+                    .color(Tokens::text())
+                    .size(12.0),
+            );
+        }
+        let with_issues: Vec<_> = report
+            .objects
+            .iter()
+            .filter(|o| !o.issues.is_empty())
+            .collect();
+        if !with_issues.is_empty() {
+            ui.add_space(6.0);
+        }
+        for object in with_issues.iter().take(8) {
+            let messages: Vec<String> = object.issues.iter().map(|i| i.message()).collect();
+            let text = format!("{}: {}", object.label(), messages.join("; "));
+            egui::Frame::new()
+                .fill(with_alpha(warn, 22))
+                .stroke(egui::Stroke::new(1.0, with_alpha(warn, 84)))
+                .corner_radius(8.0)
+                .inner_margin(egui::Margin::symmetric(9, 6))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 7.0;
+                        dot(ui, warn);
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(text.as_str())
+                                    .size(12.0)
+                                    .color(Tokens::text()),
+                            )
+                            .wrap(),
+                        );
+                    });
+                });
+            ui.add_space(4.0);
+        }
+        if with_issues.len() > 8 {
+            let more = (with_issues.len() - 8).to_string();
+            ui.add_space(2.0);
+            hint(
+                ui,
+                &crate::i18n::trf("assistant.guard_more", &[("n", &more)]),
+            );
+        }
+    });
+    ui.add_space(10.0);
 }
 
 /// The exact move form (A07): a local form that moves the selected
@@ -617,94 +1024,116 @@ fn move_form(app: &mut App, ui: &mut Ui) {
     use crate::assistant::guard::{check_app, GuardPolicy};
     use crate::assistant::movement::{apply, displacement, parse_distance, MoveDirection};
 
-    ui.label(
-        egui::RichText::new(tr("assistant.move_section"))
-            .color(Tokens::text_dim())
-            .size(11.0),
-    );
-    let mut input_changed = false;
-    ui.horizontal_wrapped(|ui| {
-        for direction in MoveDirection::ALL {
+    let title = tr("assistant.move_section");
+    card(ui, |ui| {
+        section_header(ui, &title);
+        let mut input_changed = false;
+        egui::Frame::new()
+            .fill(Tokens::control_fill())
+            .stroke(egui::Stroke::new(1.0, Tokens::border()))
+            .corner_radius(10.0)
+            .inner_margin(egui::Margin::same(4))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
+                    for direction in MoveDirection::ALL {
+                        let selected = app.assistant_move.direction == direction;
+                        if ui
+                            .add(
+                                egui::Button::selectable(
+                                    selected,
+                                    egui::RichText::new(tr(direction.name_key())).size(12.5),
+                                )
+                                .min_size(egui::vec2(0.0, 28.0))
+                                .corner_radius(8.0),
+                            )
+                            .clicked()
+                        {
+                            app.assistant_move.direction = direction;
+                            input_changed = true;
+                        }
+                    }
+                });
+            });
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.label(
+                egui::RichText::new(tr("assistant.move_distance"))
+                    .color(Tokens::text_dim())
+                    .size(12.0),
+            );
+            let field = egui::Frame::new()
+                .fill(Tokens::field())
+                .stroke(egui::Stroke::new(1.0, Tokens::control_border()))
+                .corner_radius(8.0)
+                .inner_margin(egui::Margin::symmetric(9, 6));
             if ui
-                .selectable_value(
-                    &mut app.assistant_move.direction,
-                    direction,
-                    tr(direction.name_key()),
+                .add(
+                    egui::TextEdit::singleline(&mut app.assistant_move.distance_text)
+                        .desired_width(76.0)
+                        .font(egui::FontId::proportional(14.0))
+                        .frame(field)
+                        .hint_text("3.00"),
                 )
-                .clicked()
+                .changed()
             {
                 input_changed = true;
             }
-        }
-    });
-    ui.horizontal(|ui| {
-        ui.label(tr("assistant.move_distance"));
-        if ui
-            .add(
-                egui::TextEdit::singleline(&mut app.assistant_move.distance_text)
-                    .desired_width(72.0)
-                    .hint_text("3.00"),
-            )
-            .changed()
-        {
-            input_changed = true;
-        }
-        ui.label("mm");
-    });
-    if input_changed {
-        crate::assistant::teaching::exit(app);
-        crate::assistant::preview::cancel(app);
-    }
-
-    let parsed = parse_distance(&app.assistant_move.distance_text);
-    let report = check_app(app, &GuardPolicy::default());
-    let direction = app.assistant_move.direction;
-    match parsed {
-        Ok(distance) => {
-            let (dx, dy) = displacement(direction, distance);
-            let dx_text = format!("{:+.2}", dx);
-            let dy_text = format!("{:+.2}", dy);
-            let offsets = crate::i18n::trf(
-                "assistant.move_offsets",
-                &[("dx", &dx_text), ("dy", &dy_text)],
-            );
             ui.label(
-                egui::RichText::new(offsets)
+                egui::RichText::new("mm")
                     .color(Tokens::text_dim())
-                    .size(11.0),
+                    .size(12.0),
             );
+        });
+        if input_changed {
+            crate::assistant::teaching::exit(app);
+            crate::assistant::preview::cancel(app);
         }
-        Err(error) if !app.assistant_move.distance_text.trim().is_empty() => {
-            ui.label(
-                egui::RichText::new(tr(error.key()))
-                    .color(Tokens::text())
-                    .size(11.0),
-            );
-        }
-        Err(_) => {
-            ui.label(
-                egui::RichText::new(tr("assistant.move_hint"))
-                    .color(Tokens::text_dim())
-                    .size(11.0),
-            );
-        }
-    }
 
-    let ready = parsed.is_ok() && report.can_apply();
-    if crate::assistant::teaching::show(app, ui, ready) {
-        return;
-    }
-    let apply_key = "assistant.move_apply";
-    let preview_key = "assistant.preview_btn";
-    let mut preview_clicked = false;
-    ui.horizontal(|ui| {
-        if ui
-            .add_enabled(
-                ready,
-                crate::ui::btn_icons::Ib::with_text(apply_key, tr(apply_key)),
-            )
-            .clicked()
-        {
+        let parsed = parse_distance(&app.assistant_move.distance_text);
+        let report = check_app(app, &GuardPolicy::default());
+        let direction = app.assistant_move.direction;
+        ui.add_space(6.0);
+        match parsed {
+            Ok(distance) => {
+                let (dx, dy) = displacement(direction, distance);
+                let dx_text = format!("{:+.2}", dx);
+                let dy_text = format!("{:+.2}", dy);
+                let offsets = crate::i18n::trf(
+                    "assistant.move_offsets",
+                    &[("dx", &dx_text), ("dy", &dy_text)],
+                );
+                note(
+                    ui,
+                    egui::RichText::new(offsets)
+                        .color(Tokens::text())
+                        .size(12.0),
+                );
+            }
+            Err(error) if !app.assistant_move.distance_text.trim().is_empty() => {
+                let warn = ui.visuals().warn_fg_color;
+                banner(
+                    ui,
+                    warn,
+                    egui::RichText::new(tr(error.key()))
+                        .color(Tokens::text())
+                        .size(12.0),
+                );
+            }
+            Err(_) => {
+                hint(ui, &tr("assistant.move_hint"));
+            }
+        }
+
+        let ready = parsed.is_ok() && report.can_apply();
+        if crate::assistant::teaching::show(app, ui, ready) {
+            return;
+        }
+        ui.add_space(8.0);
+        let apply_key = "assistant.move_apply";
+        let preview_key = "assistant.preview_btn";
+        if primary_button(ui, ready, apply_key, tr(apply_key), 36.0).clicked() {
             if let Ok(distance) = parsed {
                 if let Some(moved) = apply(app, direction, distance) {
                     let dir = tr(direction.name_key());
@@ -721,37 +1150,26 @@ fn move_form(app: &mut App, ui: &mut Ui) {
                 }
             }
         }
-        if ui
-            .add_enabled(
-                ready,
-                crate::ui::btn_icons::Ib::with_text(preview_key, tr(preview_key)),
-            )
-            .clicked()
-        {
-            preview_clicked = true;
+        ui.add_space(6.0);
+        if secondary_button(ui, ready, preview_key, tr(preview_key), 32.0).clicked() {
+            if let Ok(distance) = parsed {
+                let built = crate::assistant::preview::build(app, direction, distance);
+                app.assistant_preview = built.ok();
+                crate::assistant::panel_input::remember_move_preview(app);
+            }
         }
     });
-    if preview_clicked {
-        if let Ok(distance) = parsed {
-            let built = crate::assistant::preview::build(app, direction, distance);
-            app.assistant_preview = built.ok();
-            crate::assistant::panel_input::remember_move_preview(app);
-        }
-    }
+    ui.add_space(10.0);
 }
 
 fn preview_actions(ui: &mut Ui, count: &str) -> [bool; 2] {
-    use crate::ui::btn_icons::Ib;
     let apply = "assistant.preview_apply";
     let cancel = "assistant.preview_cancel";
-    super::keyboard_actions::row(
-        ui,
-        [
-            Ib::with_text(apply, crate::i18n::trf(apply, &[("n", count)])),
-            Ib::with_text(cancel, tr(cancel)),
-        ],
-    )
-    .map(|response| response.clicked())
+    let do_apply =
+        primary_button(ui, true, apply, crate::i18n::trf(apply, &[("n", count)]), 36.0).clicked();
+    ui.add_space(6.0);
+    let do_cancel = secondary_button(ui, true, cancel, tr(cancel), 32.0).clicked();
+    [do_apply, do_cancel]
 }
 
 /// The isolated preview area (A08): shows the old and the previewed boxes
@@ -761,110 +1179,131 @@ fn preview_actions(ui: &mut Ui, count: &str) -> [bool; 2] {
 fn preview_section(app: &mut App, ui: &mut Ui) {
     use crate::assistant::preview::{apply, cancel};
 
-    let Some(preview) = app.assistant_preview.as_ref() else {
-        ui.label(
-            egui::RichText::new(tr("assistant.preview_hint"))
-                .color(Tokens::text_dim())
-                .size(11.0),
-        );
-        return;
-    };
-    ui.label(
-        egui::RichText::new(tr("assistant.preview_section"))
-            .color(Tokens::text_dim())
-            .size(11.0),
-    );
-    let direction = preview.direction;
-    let distance = preview.distance_mm;
-    let count = preview.len();
-    let n = count.to_string();
-    let dir = tr(direction.name_key());
-    let mm = format!("{:.2}", distance);
-    ui.label(
-        egui::RichText::new(crate::i18n::trf(
-            "assistant.preview_summary",
-            &[("dir", &dir), ("mm", &mm), ("n", &n)],
-        ))
-        .size(12.0),
-    );
-    ui.label(
-        egui::RichText::new(tr("assistant.preview_isolated_note"))
-            .color(Tokens::text_dim())
-            .size(11.0),
-    );
-
-    let stale = preview.stale_reason(app);
-    let mut set_before: Option<bool> = None;
-    let mut do_apply = false;
-    let do_cancel;
-    let cancel_key = "assistant.preview_cancel";
-    if let Some(reason) = stale {
-        ui.label(
-            egui::RichText::new(tr(reason))
-                .color(Tokens::text())
-                .size(12.0),
-        );
-        do_cancel = ui
-            .add_enabled(
-                true,
-                crate::ui::btn_icons::Ib::with_text(cancel_key, tr(cancel_key)),
-            )
-            .clicked();
-    } else {
-        ui.horizontal(|ui| {
-            if ui
-                .selectable_label(preview.show_before, tr("assistant.preview_before"))
-                .clicked()
-            {
-                set_before = Some(true);
-            }
-            if ui
-                .selectable_label(!preview.show_before, tr("assistant.preview_after"))
-                .clicked()
-            {
-                set_before = Some(false);
-            }
-        });
-        let side_key = if preview.show_before {
-            "assistant.preview_before"
-        } else {
-            "assistant.preview_after"
+    let title = tr("assistant.preview_section");
+    let empty_text = tr("assistant.preview_hint");
+    card(ui, |ui| {
+        let Some(preview) = app.assistant_preview.as_ref() else {
+            note(
+                ui,
+                egui::RichText::new(empty_text)
+                    .color(Tokens::text_dim())
+                    .size(11.5),
+            );
+            return;
         };
-        let side = tr(side_key);
-        let bounds = preview.shown_bounds();
-        let x = format!("{:.2}", bounds.x0);
-        let y = format!("{:.2}", bounds.y0);
-        let w = format!("{:.2}", bounds.x1 - bounds.x0);
-        let h = format!("{:.2}", bounds.y1 - bounds.y0);
-        ui.label(
+        section_header(ui, &title);
+        let direction = preview.direction;
+        let distance = preview.distance_mm;
+        let count = preview.len();
+        let n = count.to_string();
+        let dir = tr(direction.name_key());
+        let mm = format!("{:.2}", distance);
+        note(
+            ui,
             egui::RichText::new(crate::i18n::trf(
-                "assistant.preview_box",
-                &[("side", &side), ("x", &x), ("y", &y), ("w", &w), ("h", &h)],
+                "assistant.preview_summary",
+                &[("dir", &dir), ("mm", &mm), ("n", &n)],
             ))
+            .color(Tokens::text())
             .size(12.0),
         );
-        [do_apply, do_cancel] = preview_actions(ui, &n);
-    }
-    if let Some(flag) = set_before {
-        if let Some(state) = app.assistant_preview.as_mut() {
-            state.show_before = flag;
-        }
-    }
-    if do_cancel {
-        crate::assistant::teaching::exit(app);
-        cancel(app);
-        return;
-    }
-    if do_apply {
-        if let Some(moved) = apply(app) {
-            let applied = moved.to_string();
-            app.status = crate::i18n::trf(
-                "assistant.preview_applied",
-                &[("dir", &dir), ("mm", &mm), ("n", &applied)],
+        ui.add_space(4.0);
+        hint(ui, &tr("assistant.preview_isolated_note"));
+
+        let stale = preview.stale_reason(app);
+        let mut set_before: Option<bool> = None;
+        let mut do_apply = false;
+        let do_cancel;
+        let cancel_key = "assistant.preview_cancel";
+        ui.add_space(8.0);
+        if let Some(reason) = stale {
+            let warn = ui.visuals().warn_fg_color;
+            banner(
+                ui,
+                warn,
+                egui::RichText::new(tr(reason)).color(Tokens::text()).size(12.0),
             );
-            crate::assistant::panel_input::remember_move_applied(app, direction, distance, moved);
+            ui.add_space(6.0);
+            do_cancel = secondary_button(ui, true, cancel_key, tr(cancel_key), 32.0).clicked();
+        } else {
+            egui::Frame::new()
+                .fill(Tokens::control_fill())
+                .stroke(egui::Stroke::new(1.0, Tokens::border()))
+                .corner_radius(10.0)
+                .inner_margin(egui::Margin::same(4))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        for (flag, key) in [
+                            (true, "assistant.preview_before"),
+                            (false, "assistant.preview_after"),
+                        ] {
+                            let selected = preview.show_before == flag;
+                            if ui
+                                .add(
+                                    egui::Button::selectable(
+                                        selected,
+                                        egui::RichText::new(tr(key)).size(12.0),
+                                    )
+                                    .min_size(egui::vec2(0.0, 26.0))
+                                    .corner_radius(8.0),
+                                )
+                                .clicked()
+                            {
+                                set_before = Some(flag);
+                            }
+                        }
+                    });
+                });
+            let side_key = if preview.show_before {
+                "assistant.preview_before"
+            } else {
+                "assistant.preview_after"
+            };
+            let side = tr(side_key);
+            let bounds = preview.shown_bounds();
+            let x = format!("{:.2}", bounds.x0);
+            let y = format!("{:.2}", bounds.y0);
+            let w = format!("{:.2}", bounds.x1 - bounds.x0);
+            let h = format!("{:.2}", bounds.y1 - bounds.y0);
+            ui.add_space(6.0);
+            note(
+                ui,
+                egui::RichText::new(crate::i18n::trf(
+                    "assistant.preview_box",
+                    &[("side", &side), ("x", &x), ("y", &y), ("w", &w), ("h", &h)],
+                ))
+                .color(Tokens::text())
+                .size(12.0),
+            );
+            ui.add_space(8.0);
+            [do_apply, do_cancel] = preview_actions(ui, &n);
         }
-    }
+        if let Some(flag) = set_before {
+            if let Some(state) = app.assistant_preview.as_mut() {
+                state.show_before = flag;
+            }
+        }
+        if do_cancel {
+            crate::assistant::teaching::exit(app);
+            cancel(app);
+            return;
+        }
+        if do_apply {
+            if let Some(moved) = apply(app) {
+                let applied = moved.to_string();
+                app.status = crate::i18n::trf(
+                    "assistant.preview_applied",
+                    &[("dir", &dir), ("mm", &mm), ("n", &applied)],
+                );
+                crate::assistant::panel_input::remember_move_applied(
+                    app, direction, distance, moved,
+                );
+            }
+        }
+    });
+    ui.add_space(10.0);
 }
 
 /// The proof copy section (B09): save the current page as a PDF at a new
@@ -873,79 +1312,90 @@ fn preview_section(app: &mut App, ui: &mut Ui) {
 fn proof_section(app: &mut App, ui: &mut Ui) {
     use crate::assistant::proof;
 
-    ui.label(
-        egui::RichText::new(tr("assistant.proof_section"))
-            .color(Tokens::text_dim())
-            .size(11.0),
-    );
-    ui.label(
-        egui::RichText::new(tr("assistant.proof_hint"))
-            .color(Tokens::text_dim())
-            .size(11.0),
-    );
-    let ready = app.drawing_shown() && !app.doc().pages.is_empty();
-    let button_key = "assistant.proof_button";
-    if ui
-        .add_enabled(
-            ready,
-            crate::ui::btn_icons::Ib::with_text(button_key, tr(button_key)),
-        )
-        .clicked()
-    {
-        let dir = app.settings.last_export_dir.clone().or_else(|| {
-            app.file
-                .as_deref()
-                .and_then(|p| p.parent())
-                .map(|p| p.to_path_buf())
-        });
-        let name = proof::suggested_name(app, dir.as_deref());
-        let mut dialog = crate::files::Dialog::new()
-            .set_title(tr("assistant.proof_dialog_title"))
-            .add_filter("PDF", &["pdf"])
-            .set_file_name(name);
-        if let Some(dir) = dir {
-            dialog = dialog.set_directory(dir);
+    let title = tr("assistant.proof_section");
+    let hint_text = tr("assistant.proof_hint");
+    card(ui, |ui| {
+        section_header(ui, &title);
+        hint(ui, &hint_text);
+        ui.add_space(8.0);
+        let ready = app.drawing_shown() && !app.doc().pages.is_empty();
+        let button_key = "assistant.proof_button";
+        if primary_button(ui, ready, button_key, tr(button_key), 34.0).clicked() {
+            let dir = app.settings.last_export_dir.clone().or_else(|| {
+                app.file
+                    .as_deref()
+                    .and_then(|p| p.parent())
+                    .map(|p| p.to_path_buf())
+            });
+            let name = proof::suggested_name(app, dir.as_deref());
+            let mut dialog = crate::files::Dialog::new()
+                .set_title(tr("assistant.proof_dialog_title"))
+                .add_filter("PDF", &["pdf"])
+                .set_file_name(name);
+            if let Some(dir) = dir {
+                dialog = dialog.set_directory(dir);
+            }
+            dialog.save_file(app, move |app, path| {
+                let outcome = match proof::save_proof(app, &path) {
+                    Ok(saved) => {
+                        app.status = proof::saved_message(&saved);
+                        proof::ProofOutcome::Saved(saved)
+                    }
+                    Err(error) => {
+                        app.status = error.message();
+                        proof::ProofOutcome::Failed(error)
+                    }
+                };
+                app.assistant_proof = Some(outcome);
+            });
         }
-        dialog.save_file(app, move |app, path| {
-            let outcome = match proof::save_proof(app, &path) {
-                Ok(saved) => {
-                    app.status = proof::saved_message(&saved);
-                    proof::ProofOutcome::Saved(saved)
+        let Some(outcome) = app.assistant_proof.as_ref() else {
+            return;
+        };
+        ui.add_space(8.0);
+        match outcome {
+            proof::ProofOutcome::Saved(saved) => {
+                banner(
+                    ui,
+                    Tokens::ACCENT,
+                    egui::RichText::new(proof::saved_message(saved))
+                        .color(crate::theme::link_color())
+                        .size(12.0),
+                );
+                if let Some(note_text) = saved.original_note() {
+                    ui.add_space(6.0);
+                    if saved.original_unchanged() {
+                        note(
+                            ui,
+                            egui::RichText::new(note_text)
+                                .color(Tokens::text_dim())
+                                .size(11.0),
+                        );
+                    } else {
+                        let warn = ui.visuals().warn_fg_color;
+                        banner(
+                            ui,
+                            warn,
+                            egui::RichText::new(note_text)
+                                .color(Tokens::text())
+                                .size(11.5),
+                        );
+                    }
                 }
-                Err(error) => {
-                    app.status = error.message();
-                    proof::ProofOutcome::Failed(error)
-                }
-            };
-            app.assistant_proof = Some(outcome);
-        });
-    }
-    let Some(outcome) = app.assistant_proof.as_ref() else {
-        return;
-    };
-    match outcome {
-        proof::ProofOutcome::Saved(saved) => {
-            ui.label(
-                egui::RichText::new(proof::saved_message(saved))
-                    .color(Tokens::ACCENT)
-                    .size(12.0),
-            );
-            if let Some(note) = saved.original_note() {
-                ui.label(
-                    egui::RichText::new(note)
-                        .color(Tokens::text_dim())
-                        .size(11.0),
+            }
+            proof::ProofOutcome::Failed(error) => {
+                let warn = ui.visuals().warn_fg_color;
+                banner(
+                    ui,
+                    warn,
+                    egui::RichText::new(error.message())
+                        .color(Tokens::text())
+                        .size(12.0),
                 );
             }
         }
-        proof::ProofOutcome::Failed(error) => {
-            ui.label(
-                egui::RichText::new(error.message())
-                    .color(Tokens::text())
-                    .size(12.0),
-            );
-        }
-    }
+    });
+    ui.add_space(10.0);
 }
 
 /// A box in mm, as the interface writes it: two decimals.
