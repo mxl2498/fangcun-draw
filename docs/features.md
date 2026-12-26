@@ -56,7 +56,7 @@ Counts: works 299, partly 1 (saving `.cdr`: round trip in every version, checked
 | Connectors: straight, right-angle, rounded right-angle, attached (they follow the objects they join), with a bar (kind, corner radius, outline); Anchor Editing tool (add, move, delete anchors; connectors snap to them) (see `behavior/connectors-and-anchors.md`) | works |
 | Text (artistic and paragraph), Table | works |
 | Vertical text for CJK typesetting (columns top to bottom, right to left or left to right, #1986; ideographs, kana and hangul upright, Latin turned; carets, selection and editing keys follow the columns), offered with a Japanese or Chinese interface language or for text in those scripts | works (see `behavior/text.md`, Vertical text) |
-| Browser version (WebAssembly, WebGL 2): opens, edits and exports documents with uploads and downloads | works |
+| Browser version (WebAssembly, WebGL 2): shows download progress and elapsed time, opens, edits and exports documents with uploads and downloads | works |
 | Import of HPGL plotter files (PLT) and export of pages as pen strokes | works |
 | Import of TXT, RTF and DOCX as paragraph text with run formatting | works |
 | Export to PSD with one raster layer per document layer | works |

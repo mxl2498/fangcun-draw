@@ -502,6 +502,28 @@ mod tests {
     }
 
     #[test]
+    fn loading_counts_decoded_bytes_and_defers_the_offline_copy() {
+        for hook in [
+            "id=\"loading-elapsed\"",
+            "id=\"loading-size\"",
+            "performance.now()",
+            "document.body.dataset.wasmSize",
+            "value.byteLength",
+            "controller.enqueue(value)",
+            "await editorStarted",
+        ] {
+            assert!(PAGE.contains(hook), "missing loading hook {hook}");
+        }
+        // The network length can describe gzip or Brotli bytes. The stream
+        // emits decoded bytes, which the built page must count in the same unit.
+        assert!(PAGE.contains("Number.isSafeInteger(total)") && PAGE.contains("fill(percent / 100)"));
+        assert!(CHECK.contains("wasmBytes") && CHECK.contains("data-wasm-size"));
+        let ready = PAGE.find("await editorStarted");
+        let install = PAGE.find("navigator.serviceWorker.register");
+        assert!(matches!((ready, install), (Some(r), Some(i)) if r < i));
+    }
+
+    #[test]
     fn the_web_shell_reports_startup_and_failures_in_chinese() {
         for needed in [
             "编辑器下载失败",

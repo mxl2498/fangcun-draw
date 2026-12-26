@@ -91,20 +91,43 @@ While the module downloads, the page shows the desktop app's splash
 screen on the grey of the drawing window: the same artwork (`splash.rs`,
 `ui/brand.rs`), name, tagline, copyright and version, in this fork's
 branding (方寸 Draw; the copyright line names the upstream TraceDraw
-contributors too), with the status "正在加载方寸 Draw：3.5 / 5.7 MB（61%）"
-and the progress bar under it
-(the build writes the module's size into the page as `data-wasm-size`
-and the version for `@VERSION@`; without the size the page counts the
-megabytes and the bar creeps towards 90 %). The download fills the bar
-to 90 %, "正在准备工作区…" the rest while the browser
-finishes compiling the module; the splash goes when the editor is up.
-The page starts the download of the module together with its script
+contributors too). The status, decoded MiB and elapsed time appear in
+separate columns. The percentage and bar both count decoded bytes
+against the build's `data-wasm-size`. The release check compares it
+with the actual file size. A compressed transfer can be much smaller.
+Without a reliable total the page shows the bytes received and time
+without guessing a percentage. On a streaming download the bar reaches
+100% only at end of stream. "正在准备工作区…" then stays visible until
+the editor removes the splash. Elapsed time starts at navigation and
+stops on success or error. The build replaces `@VERSION@` with the version.
+The page requests the module and its script together at high priority
 (`modulepreload` and `preload`) and hands the bytes to the browser as they
 arrive, in a response of the type `application/wasm`, so the browser
 compiles the module while it downloads, not after: the wait after the
 last byte is what is left of the compiling, and a server that sends the
-module with another type makes no difference. Under the
-splash, small: "方寸 Draw 预览版：开源于 TraceDraw 的矢量绘图编辑器，用
+module with another type makes no difference. Progress updates are
+limited to ten per second while all chunks still reach the compiler.
+The first offline copy waits for both page load and editor startup.
+
+A local comparison used the same published `0.64.0-dev.0b124b8`
+module (50,382,606 bytes) and script (95,324 bytes) for both pages.
+The HTML grew from 13,917 to 15,143 bytes. The module measured 20,329,296
+bytes with gzip level 6 and 16,681,815 with Brotli level 5. These are
+transfer estimates. Keep the normal Wasm URL so streaming, cache keys
+and servers without compression continue to work. No new build split
+is needed to defer the offline copy. Fonts stay on demand so a visitor
+does not have to download fonts for other languages before starting.
+
+In Ego on loopback, use fresh paths, Brotli, a 3 ms delay per 64 KiB
+and an enabled service worker. Over five runs per page the medians
+before and after were 128 and 120 ms for first paint, 1,340 and 1,047 ms
+to the end of the Wasm request, and 2,302 and 1,644 ms to removal of
+the splash (observe `#loading` with a MutationObserver). Median progress
+bar writes fell from 558 to 11. This measures startup with shared test
+assets, excluding later font loads. Compilation caches and network
+conditions can change the outcome on a live site.
+
+Under the splash, small: "方寸 Draw 预览版：开源于 TraceDraw 的矢量绘图编辑器，用
 Rust 编写，可在浏览器中打开 .cdr 等文件，以 MIT 或 Apache-2.0 许可免费
 提供。", a notice that it is a Chinese branch of TraceDraw (`https://github.com/tracedraw/tracedraw`,
 whose contributors keep its attribution and licence), that it is
@@ -217,7 +240,7 @@ in a cache of their own once fetched, and leaves every other address
 the old one when it takes over; the new worker waits until the old one's
 pages are closed, so a page that is up never gets the new deploy's
 script with the old module or the other way round. The page registers
-the worker after it has loaded, so the module's download comes first;
+the worker after the page loads and the editor removes the splash;
 served from disk or over plain http away from localhost the page has no
 worker and works as before.
 Checks: `web_page::tests::the_page_is_installable_as_an_app`,

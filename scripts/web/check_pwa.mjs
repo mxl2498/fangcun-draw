@@ -32,8 +32,10 @@ const need = (name) => {
 };
 
 // The module.
+let wasmBytes;
 if (need("tracedraw_bg.wasm")) {
   const bytes = read("tracedraw_bg.wasm");
+  wasmBytes = bytes.byteLength;
   if (!WebAssembly.validate(bytes)) {
     problem("tracedraw_bg.wasm is not a valid WebAssembly module");
   }
@@ -54,6 +56,8 @@ if (need("index.html")) {
     ["the Fangcun description", '<meta name="description" content="方寸 Draw'],
     ["the home-screen name", '<meta name="apple-mobile-web-app-title" content="方寸 Draw">'],
     ["the loading message", "正在加载方寸 Draw"],
+    ["the download size", 'id="loading-size"'],
+    ["the elapsed time", 'id="loading-elapsed"'],
     ["the startup error", "方寸 Draw 无法启动"],
     ["the script error", "无法加载编辑器脚本"],
     ["the upstream credit", "TraceDraw 贡献者与方寸 Draw 成员"],
@@ -72,8 +76,9 @@ if (need("index.html")) {
   if (page.includes("@VERSION@")) {
     problem("index.html still has @VERSION@");
   }
-  if (/data-wasm-size="0"/.test(page)) {
-    problem("index.html still has data-wasm-size=\"0\"");
+  const declared = /<body\b[^>]*\bdata-wasm-size="(\d+)"/i.exec(page);
+  if (!declared || !Number(declared[1]) || Number(declared[1]) !== wasmBytes) {
+    problem("index.html data-wasm-size must match the uncompressed tracedraw_bg.wasm byte count");
   }
 }
 
