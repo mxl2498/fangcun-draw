@@ -1436,7 +1436,14 @@ mod tests {
         }
         frame(&ctx, &mut app);
         assert!(dark(&app) > dark_before + 500, "the outline is drawn");
-        // The canvas drew it in the same frame.
+        // The canvas drew it in the same frame, or the next one when the
+        // dialog's preview lands after the canvas in the frame.
+        for _ in 0..2 {
+            if app.raster.borrow().render_count() > renders {
+                break;
+            }
+            frame(&ctx, &mut app);
+        }
         assert!(app.raster.borrow().render_count() > renders);
         let s = stroke(&app).expect("the outline shows at once");
         assert!((s.width - 12.0 * 25.4 / 72.0).abs() < 1e-9, "{}", s.width);

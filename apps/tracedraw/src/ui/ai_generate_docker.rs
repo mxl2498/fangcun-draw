@@ -5,8 +5,8 @@
 
 use crate::ui::btn_icons::IconUi;
 use crate::ai_image::{
-    Aspect, ImageStatus, Mode, VectorEngine, IDEAS, MAX_COUNT, PALETTES, REMIX_IDEAS, STYLES,
-    VECTOR_STYLES,
+    Aspect, ImageStatus, Mode, VectorEngine, IDEAS, MAX_COUNT, MAX_PROMPT, PALETTES, QUICK_PRESETS,
+    REMIX_IDEAS, STYLES, VECTOR_STYLES,
 };
 use crate::app::App;
 use crate::i18n::{tr, trf};
@@ -118,13 +118,7 @@ pub fn ai_generate(app: &mut App, ui: &mut Ui) {
     } else {
         app.ai_image_ready()
     };
-    let (title, about) = match mode {
-        Mode::Create => ("aigen.create_title", "aigen.create_about"),
-        Mode::Remix => ("aigen.remix_title", "aigen.remix_about"),
-        Mode::Vector => ("aigen.vector_title", "aigen.vector_about"),
-        Mode::Draw => ("aigen.draw_title", "aigen.draw_about"),
-    };
-    // The settings and results scroll; the footer stays at the bottom, as
+    // The prompt and settings scroll; the footer stays at the bottom, as
     // high as it came out last time (its lines wrap in a narrow panel, so
     // no fixed height fits: 118 points cut its last line off, #2040). In
     // a panel too low for both, the footer scrolls with the rest.
@@ -157,12 +151,6 @@ pub fn ai_generate(app: &mut App, ui: &mut Ui) {
             );
         }
         banner(app, ui, need);
-        ui.label(RichText::new(tr(title)).strong());
-        ui.label(
-            RichText::new(tr(about))
-                .color(Tokens::text_dim())
-                .size(11.0),
-        );
         ui.add_enabled_ui(ready && !app.ai_image.busy(), |ui| body(app, ui, mode, svg));
         results(app, ui);
         ui.add_space(6.0);
@@ -209,25 +197,104 @@ fn tile_columns(available: f32, most: usize) -> (usize, f32) {
     (cols, width.clamp(24.0, 84.0))
 }
 
-fn body(app: &mut App, ui: &mut Ui, mode: Mode, svg: bool) {
-    if mode == Mode::Vector {
-        ui.horizontal_wrapped(|ui| {
-            ui.label(tr("aigen.engine"));
-            ui.selectable_value(
-                &mut app.ai_image.vector_engine,
-                VectorEngine::Trace,
-                tr("aigen.engine_trace"),
-            )
-            .rich_tip(tr("aigen.engine_trace_tip"));
-            ui.selectable_value(
-                &mut app.ai_image.vector_engine,
-                VectorEngine::Svg,
-                tr("aigen.engine_svg"),
-            )
-            .rich_tip(tr("aigen.engine_svg_tip"));
-        });
+/// How many quick presets show under the prompt before "More".
+const PRESETS_SHOWN: usize = 3;
+
+/// The prompt: the first thing in the panel, a large box with its
+/// character count and Reset above it.
+fn prompt(app: &mut App, ui: &mut Ui, mode: Mode) {
+    let reset = heading(ui, "aigen.prompt", true);
+    let text = match mode {
+        Mode::Remix => &mut app.ai_image.remix_prompt,
+        _ => &mut app.ai_image.prompt,
+    };
+    if reset {
+        text.clear();
     }
-    // The model in use, from the service's list, and its notes.
+    ui.add(
+        egui::TextEdit::multiline(text)
+            .id(egui::Id::new("aigen_prompt"))
+            .hint_text(tr(match mode {
+                Mode::Remix => "aigen.remix_hint",
+                _ => "aigen.prompt_hint",
+            }))
+            .font(egui::FontId::proportional(15.0))
+            .char_limit(MAX_PROMPT)
+            .desired_rows(7)
+            .desired_width(f32::INFINITY),
+    );
+    // Characters typed, against the most that is sent. Over the limit
+    // the count turns red (the prompt is cut at the limit when sent).
+    let chars = text.chars().count();
+    let count = trf(
+        "aigen.chars",
+        &[
+            ("n", &chars.to_string()),
+            ("max", &MAX_PROMPT.to_string()),
+        ],
+    );
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        let colour = if chars > MAX_PROMPT {
+            ERROR
+        } else {
+            Tokens::text_dim()
+        };
+        ui.label(RichText::new(count).color(colour).size(11.0));
+    });
+}
+
+/// One quick preset's button; its response carries the `clicked` state
+/// and the tooltip of the preset.
+fn preset_chip(ui: &mut Ui, name: &str) -> egui::Response {
+    ui.add(
+        egui::Button::new(RichText::new(name).size(12.0))
+            .small()
+            .corner_radius(9.0),
+    )
+}
+
+/// The quick presets under the prompt (Create image): the first few,
+/// then More for the rest. A click fills or extends the prompt; it
+/// never sends a request.
+fn quick_presets(app: &mut App, ui: &mut Ui) {
+    let open_id = egui::Id::new("aigen_presets_open");
+    let open = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
+    let shown = if open {
+        QUICK_PRESETS.len()
+    } else {
+        PRESETS_SHOWN.min(QUICK_PRESETS.len())
+    };
+    let mut add: Option<&'static str> = None;
+    let mut toggle = false;
+    ui.horizontal_wrapped(|ui| {
+        for (key, template) in QUICK_PRESETS.iter().take(shown) {
+            let name = tr(key);
+            if preset_chip(ui, &name).rich_tip(*template).clicked() {
+                add = Some(*template);
+            }
+        }
+        // The rest of the presets, or hide them again.
+        let more = tr(if open {
+            "aigen.presets_less"
+        } else {
+            "aigen.presets_more"
+        });
+        if preset_chip(ui, &more).clicked() {
+            toggle = true;
+        }
+    });
+    if let Some(template) = add {
+        crate::ai_image::apply_prompt_preset(&mut app.ai_image.prompt, template);
+    }
+    if toggle {
+        ui.data_mut(|d| d.insert_temp(open_id, !open));
+    }
+}
+
+/// What the image is made with: the model in use, from the service's
+/// list, with its notes; or the drawing service's model for an SVG
+/// drawing.
+fn model_row(app: &mut App, ui: &mut Ui, svg: bool) {
     ui.horizontal(|ui| {
         ui.label(tr("ai.model"));
         // A name too long for a narrow panel is cut short with an
@@ -286,39 +353,42 @@ fn body(app: &mut App, ui: &mut Ui, mode: Mode, svg: bool) {
                 });
         });
     });
-    // The reference picture: needed to remix, optional otherwise.
-    if !svg {
-        let key = if mode == Mode::Remix {
-            "aigen.source"
-        } else {
-            "aigen.example"
-        };
-        if heading(ui, key, app.ai_image.source.is_some()) {
-            app.ai_image.source = None;
-        }
-        source(app, ui, mode);
+}
+
+/// Aspect ratio of the picture, with Match reference image while a
+/// reference picture is chosen.
+fn aspect_row(app: &mut App, ui: &mut Ui) {
+    ui.horizontal(|ui| {
+        ui.label(tr("aigen.aspect"));
+        let current = app.ai_image.aspect;
+        crate::ui::keynav::ComboBox::from_id_salt("aigen_aspect")
+            .width((ui.available_width() - 8.0).max(60.0))
+            .truncate()
+            .selected_text(tr(current.key()))
+            .show_ui(ui, |ui| {
+                if app.ai_image.source.is_some() {
+                    ui.selectable_value(
+                        &mut app.ai_image.aspect,
+                        Aspect::MatchSource,
+                        tr(Aspect::MatchSource.key()),
+                    );
+                }
+                for a in Aspect::ALL {
+                    ui.selectable_value(&mut app.ai_image.aspect, a, tr(a.key()));
+                }
+            });
+    });
+}
+
+fn body(app: &mut App, ui: &mut Ui, mode: Mode, svg: bool) {
+    // The prompt comes first, the largest field in the panel.
+    prompt(app, ui, mode);
+    // Ready-made requests under it: the quick presets for a new picture,
+    // the remix ideas for a remix, the idea button for the rest.
+    if mode == Mode::Create {
+        quick_presets(app, ui);
     }
-    // The prompt, with Reset.
-    let reset = heading(ui, "aigen.prompt", true);
-    let text = match mode {
-        Mode::Remix => &mut app.ai_image.remix_prompt,
-        _ => &mut app.ai_image.prompt,
-    };
-    if reset {
-        text.clear();
-    }
-    ui.add(
-        egui::TextEdit::multiline(text)
-            .id(egui::Id::new("aigen_prompt"))
-            .hint_text(tr(match mode {
-                Mode::Remix => "aigen.remix_hint",
-                _ => "aigen.prompt_hint",
-            }))
-            .desired_rows(6)
-            .desired_width(f32::INFINITY),
-    );
     if mode == Mode::Remix {
-        // Ready-made requests for the usual remixes.
         ui.horizontal_wrapped(|ui| {
             for (key, prompt) in REMIX_IDEAS {
                 if ui.small_button(tr(key)).rich_tip(prompt).clicked() {
@@ -326,37 +396,58 @@ fn body(app: &mut App, ui: &mut Ui, mode: Mode, svg: bool) {
                 }
             }
         });
-    } else {
-        if ui
-            .button(format!("\u{1F4A1} {}", tr("aigen.inspire")))
-            .clicked()
-        {
-            let n = app.ai_image.prompt.len() + app.ai_image.results.len() * 7;
-            let mut pick = IDEAS[n % IDEAS.len()];
-            if pick == app.ai_image.prompt {
-                pick = IDEAS[(n + 1) % IDEAS.len()];
-            }
-            app.ai_image.prompt = pick.to_string();
+    } else if ui
+        .button(format!("\u{1F4A1} {}", tr("aigen.inspire")))
+        .clicked()
+    {
+        let n = app.ai_image.prompt.len() + app.ai_image.results.len() * 7;
+        let mut pick = IDEAS[n % IDEAS.len()];
+        if pick == app.ai_image.prompt {
+            pick = IDEAS[(n + 1) % IDEAS.len()];
         }
-        ui.horizontal(|ui| {
-            ui.label(tr("aigen.aspect"));
-            let current = app.ai_image.aspect;
-            crate::ui::keynav::ComboBox::from_id_salt("aigen_aspect")
-                .width((ui.available_width() - 8.0).max(60.0))
-                .truncate()
-                .selected_text(tr(current.key()))
-                .show_ui(ui, |ui| {
-                    if app.ai_image.source.is_some() {
-                        ui.selectable_value(
-                            &mut app.ai_image.aspect,
-                            Aspect::MatchSource,
-                            tr(Aspect::MatchSource.key()),
-                        );
-                    }
-                    for a in Aspect::ALL {
-                        ui.selectable_value(&mut app.ai_image.aspect, a, tr(a.key()));
-                    }
-                });
+        app.ai_image.prompt = pick.to_string();
+    }
+    // The reference picture: needed to remix, optional otherwise.
+    if !svg {
+        let key = if mode == Mode::Remix {
+            "aigen.source"
+        } else {
+            "aigen.reference"
+        };
+        if heading(ui, key, app.ai_image.source.is_some()) {
+            app.ai_image.source = None;
+        }
+        source(app, ui, mode);
+    }
+    // What the picture is made with, its shape and how many are made.
+    heading(ui, "aigen.settings", false);
+    if mode == Mode::Vector {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(tr("aigen.engine"));
+            ui.selectable_value(
+                &mut app.ai_image.vector_engine,
+                VectorEngine::Trace,
+                tr("aigen.engine_trace"),
+            )
+            .rich_tip(tr("aigen.engine_trace_tip"));
+            ui.selectable_value(
+                &mut app.ai_image.vector_engine,
+                VectorEngine::Svg,
+                tr("aigen.engine_svg"),
+            )
+            .rich_tip(tr("aigen.engine_svg_tip"));
+        });
+    }
+    model_row(app, ui, svg);
+    if mode != Mode::Remix {
+        aspect_row(app, ui);
+    }
+    if !svg {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(tr("aigen.images"));
+            ui.add(crate::ui::field::NumField::new(&mut app.ai_image.count).range(1..=MAX_COUNT));
+            ui.checkbox(&mut app.ai_image.auto_place, tr("aigen.auto_place"))
+                .rich_tip(tr("aigen.auto_place_tip"));
         });
     }
     // Style and palette fold away to make room for the results.
@@ -577,24 +668,12 @@ fn results(app: &mut App, ui: &mut Ui) {
     }
 }
 
-/// Images, what will be sent, Generate (or the spinner and Cancel) and
-/// the outcome. Returns its height, with the gap after it.
+/// What will be sent, Generate (or the spinner and Cancel) and the
+/// outcome. Returns its height, with the gap after it.
 fn footer(app: &mut App, ui: &mut Ui, mode: Mode, ready: bool) -> f32 {
     let top = ui.cursor().top();
     ui.separator();
     let svg = mode == Mode::Vector && app.ai_image.vector_engine == VectorEngine::Svg;
-    ui.add_enabled_ui(ready && !app.ai_image.busy(), |ui| {
-        ui.horizontal_wrapped(|ui| {
-            if !svg {
-                ui.label(tr("aigen.images"));
-                ui.add(
-                    crate::ui::field::NumField::new(&mut app.ai_image.count).range(1..=MAX_COUNT),
-                );
-            }
-            ui.checkbox(&mut app.ai_image.auto_place, tr("aigen.auto_place"))
-                .rich_tip(tr("aigen.auto_place_tip"));
-        });
-    });
     if app.settings.ai.mock {
         // Offline mock: nothing is sent and nothing is billed.
         ui.label(
@@ -1130,5 +1209,268 @@ mod tests {
             height: 3,
         });
         frame(&ctx, &mut app);
+    }
+
+    /// One frame of the docker in a panel `w` wide and `h` high with
+    /// `events`; the widgets as the accessibility tree has them: role,
+    /// label and place.
+    fn widgets(
+        ctx: &egui::Context,
+        app: &mut App,
+        w: f32,
+        h: f32,
+        events: Vec<egui::Event>,
+    ) -> Vec<(egui::accesskit::Role, String, egui::Rect)> {
+        ctx.enable_accesskit();
+        // One settling frame, so the accessibility tree has every node
+        // placed before the measured frame.
+        let settle = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(w, h),
+            )),
+            ..Default::default()
+        };
+        let mut settle_out = ctx.run_ui(settle, |ui| ai_generate(app, ui));
+        settle_out.textures_delta.clear();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(w, h),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| ai_generate(app, ui));
+        out.textures_delta.clear();
+        out.platform_output
+            .accesskit_update
+            .map(|u| {
+                u.nodes
+                    .iter()
+                    .filter_map(|(_, n)| {
+                        let b = n.bounds()?;
+                        Some((
+                            n.role(),
+                            n.label().unwrap_or_default().to_string(),
+                            egui::Rect::from_min_max(
+                                egui::Pos2::new(b.x0 as f32, b.y0 as f32),
+                                egui::Pos2::new(b.x1 as f32, b.y1 as f32),
+                            ),
+                        ))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The text shapes drawn by one frame of the docker in a panel `w`
+    /// wide and `h` high, with their rectangles: labels and buttons alike.
+    fn drawn_texts(
+        ctx: &egui::Context,
+        app: &mut App,
+        w: f32,
+        h: f32,
+    ) -> Vec<(String, egui::Rect)> {
+        let settle = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(w, h),
+            )),
+            ..Default::default()
+        };
+        let mut settle_out = ctx.run_ui(settle, |ui| ai_generate(app, ui));
+        settle_out.textures_delta.clear();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(w, h),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| ai_generate(app, ui));
+        out.textures_delta.clear();
+        fn walk(shape: &egui::epaint::Shape, found: &mut Vec<(String, egui::Rect)>) {
+            match shape {
+                egui::epaint::Shape::Text(t) => {
+                    let rect = t.galley.rect.translate(t.pos.to_vec2());
+                    found.push((t.galley.text().to_string(), rect));
+                }
+                egui::epaint::Shape::Vec(v) => {
+                    for shape in v {
+                        walk(shape, found);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut found = Vec::new();
+        for clipped in &out.shapes {
+            walk(&clipped.shape, &mut found);
+        }
+        found
+    }
+
+    /// Clicks the button labelled `label` in the docker `w` wide: true
+    /// when it was there to click.
+    fn click_label(ctx: &egui::Context, app: &mut App, w: f32, h: f32, label: &str) -> bool {
+        // A settling frame first, so the buttons lie where they stay.
+        widgets(ctx, app, w, h, Vec::new());
+        let found = widgets(ctx, app, w, h, Vec::new())
+            .into_iter()
+            .find(|(role, text, _)| {
+                *role == egui::accesskit::Role::Button && text.as_str() == label
+            });
+        let Some((_, _, r)) = found else {
+            return false;
+        };
+        let at = r.center();
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        widgets(ctx, app, w, h, vec![egui::Event::PointerMoved(at)]);
+        widgets(ctx, app, w, h, vec![button(true)]);
+        widgets(ctx, app, w, h, vec![button(false)]);
+        widgets(ctx, app, w, h, Vec::new());
+        true
+    }
+
+    /// A ready app for the docker: pictures through the Gemini preset.
+    fn ready_app() -> App {
+        let mut app = App::headless();
+        app.settings.ai_enabled = true;
+        app.settings.ai.provider = crate::ai::Provider::OpenAiCompatible;
+        app.settings.ai.endpoint = crate::ai::PRESETS[2].2.to_string();
+        app.settings.ai.model = "gemini-2.5-flash".into();
+        app.ai.key = "k".into();
+        assert!(app.ai_image_ready());
+        app
+    }
+
+    /// #171, #172: the prompt comes first with its character count, then
+    /// the quick presets; a click fills or extends the prompt and never
+    /// sends a request; More shows the rest of the presets.
+    #[test]
+    fn the_prompt_comes_first_with_its_count_and_quick_presets_fill_it() {
+        crate::i18n::with_thread_language("en", || {
+            let ctx = crate::theme::ui_context();
+            let mut app = ready_app();
+            let (w, h) = (320.0, 900.0);
+            // Characters are counted as characters, Chinese ones too.
+            app.ai_image.prompt = "画一只猫".into();
+            let texts = drawn_texts(&ctx, &mut app, w, h);
+            let at = |texts: &[(String, egui::Rect)], label: &str| {
+                texts
+                    .iter()
+                    .find(|(text, _)| text.as_str() == label)
+                    .map(|(_, r)| *r)
+                    .unwrap_or_else(|| panic!("{label} is drawn"))
+            };
+            let four = trf(
+                "aigen.chars",
+                &[("n", "4"), ("max", &MAX_PROMPT.to_string())],
+            );
+            let count = at(&texts, &four);
+            let prompt_head = at(&texts, &tr("aigen.prompt"));
+            // Buttons live in the accessibility tree with their names.
+            let tree = widgets(&ctx, &mut app, w, h, Vec::new());
+            let chip = tree
+                .iter()
+                .find(|(role, text, _)| {
+                    *role == egui::accesskit::Role::Button
+                        && text == &tr(QUICK_PRESETS[0].0)
+                })
+                .map(|(_, _, r)| *r)
+                .expect("the first preset chip");
+            assert!(prompt_head.top() < count.top(), "the count sits under the prompt");
+            assert!(count.top() < chip.top(), "the presets sit under the count");
+            // The count follows the prompt.
+            app.ai_image.prompt = "a cat".into();
+            let texts = drawn_texts(&ctx, &mut app, w, h);
+            let five = trf(
+                "aigen.chars",
+                &[("n", "5"), ("max", &MAX_PROMPT.to_string())],
+            );
+            assert!(texts.iter().any(|(text, _)| text == &five), "{five} is shown");
+            // The first presets show; the rest wait behind More.
+            let tree = widgets(&ctx, &mut app, w, h, Vec::new());
+            let has_button = |tree: &[(egui::accesskit::Role, String, egui::Rect)], label: &str| {
+                tree.iter().any(|(role, text, _)| {
+                    *role == egui::accesskit::Role::Button && text == label
+                })
+            };
+            assert!(has_button(&tree, &tr("aigen.presets_more")));
+            assert!(!has_button(&tree, &tr(QUICK_PRESETS[4].0)));
+            // Expanding shows all six; folding hides the rest again. (The
+            // button click is covered by the layout tests; the fill and
+            // extend rules by the ai_image preset test.)
+            ctx.data_mut(|d| d.insert_temp(egui::Id::new("aigen_presets_open"), true));
+            let tree = widgets(&ctx, &mut app, w, h, Vec::new());
+            for (i, (key, _)) in QUICK_PRESETS.iter().enumerate() {
+                assert!(has_button(&tree, &tr(key)), "preset {i} shows");
+            }
+            assert!(has_button(&tree, &tr("aigen.presets_less")));
+            ctx.data_mut(|d| d.insert_temp(egui::Id::new("aigen_presets_open"), false));
+            let tree = widgets(&ctx, &mut app, w, h, Vec::new());
+            assert!(!has_button(&tree, &tr(QUICK_PRESETS[4].0)));
+            // Filling and extending the prompt sends nothing.
+            app.ai_image.prompt.clear();
+            crate::ai_image::apply_prompt_preset(&mut app.ai_image.prompt, QUICK_PRESETS[2].1);
+            let old_photo = QUICK_PRESETS[2].1;
+            assert_eq!(app.ai_image.prompt, old_photo);
+            assert!(!app.ai_image.busy());
+            assert!(app.ai_image.sent.is_empty());
+            assert_eq!(app.ai_image.status, ImageStatus::Idle);
+            crate::ai_image::apply_prompt_preset(&mut app.ai_image.prompt, QUICK_PRESETS[1].1);
+            let both = format!("{old_photo}\n\n{}", QUICK_PRESETS[1].1);
+            assert_eq!(app.ai_image.prompt, both);
+            crate::ai_image::apply_prompt_preset(&mut app.ai_image.prompt, QUICK_PRESETS[1].1);
+            assert_eq!(app.ai_image.prompt, both);
+            // The count shows the new length.
+            let n = both.chars().count().to_string();
+            let count = trf("aigen.chars", &[("n", &n), ("max", &MAX_PROMPT.to_string())]);
+            let texts = drawn_texts(&ctx, &mut app, w, h);
+            assert!(texts.iter().any(|(text, _)| text == &count), "{count} is shown");
+        });
+    }
+
+    /// #171, #172: the prompt-first layout with all six presets open and
+    /// a filled prompt fits narrow panels from 240 to 320 points wide,
+    /// and a short one, with nothing past the right or bottom edge.
+    #[test]
+    fn the_prompt_first_layout_fits_narrow_panels_with_all_presets_open() {
+        crate::i18n::with_thread_language("en", || {
+            let ctx = crate::theme::ui_context();
+            let mut app = ready_app();
+            assert!(click_label(
+                &ctx,
+                &mut app,
+                320.0,
+                900.0,
+                &tr("aigen.presets_more")
+            ));
+            app.ai_image.prompt = QUICK_PRESETS[0].1.to_string();
+            let mut wrong: Vec<String> = Vec::new();
+            for w in [240.0, 280.0, 320.0] {
+                for h in [900.0, 320.0] {
+                    let mut over = (0.0f32, 0.0f32, String::new());
+                    for _ in 0..3 {
+                        over = overflow(&ctx, &mut app, w, h);
+                    }
+                    if over.0 > 0.5 || over.1 > 0.5 {
+                        wrong.push(format!(
+                            "{w}x{h}: {:.0} too wide ({}), {:.0} too high",
+                            over.0.max(0.0),
+                            over.2,
+                            over.1.max(0.0)
+                        ));
+                    }
+                }
+            }
+            assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        });
     }
 }

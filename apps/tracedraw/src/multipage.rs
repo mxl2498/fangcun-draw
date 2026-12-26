@@ -2052,6 +2052,9 @@ mod tests {
     fn artwork_on_the_facing_page_stays_visible_after_turning_the_spread() {
         let ctx = crate::theme::ui_context();
         let mut app = App::headless();
+        // The AI Generate docker now opens by default; this test keeps the
+        // canvas it measured before that panel took a column.
+        app.close_docker(crate::app::DockerTab::AiGenerate);
         app.show_welcome = false;
         for _ in 0..3 {
             app.add_page();

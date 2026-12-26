@@ -86,61 +86,86 @@ the OpenAI Images API at the same base with the image model entered.
 
 ## The docker
 
-At the top, three picture buttons pick the mode (Create image, Remix
-image, Create vectors) and an information button at the right shows a
-page instead of the settings: what each mode does, each service with its
-model and whether it is ready, costs (each picture is one request to the
-user's service, billed by it; local servers cost nothing), what is sent,
-and Set Up AI. The settings and results scroll; the footer stays at the
-bottom: Images (1 to 4), Insert into drawing (on), how many requests go
-to which service, and Generate (while waiting, a greyed "Generation in progress..." button,
-the progress when several pictures come, a spinner and Cancel), then the outcome.
+On a first start AI Generate is open in front of the docker column
+(`Settings::first_run`: the default strip holds AI Generate, Hints,
+Properties and Objects, with the Fangcun Assistant panel beside them);
+closed by hand it stays closed with the other dockers next time. At the
+top, picture buttons pick the mode (Create image, Remix image, Create
+vectors, Draw with words) and an information button at the right shows
+a page instead of the settings: what each mode does, each service with
+its model and whether it is ready, costs (each picture is one request
+to the user's service, billed by it; local servers cost nothing), what
+is sent, and Set Up AI.
+
+The layout puts the prompt first:
+
+- Prompt with Reset: a large box, its hint listing what to describe
+  (characters and objects, what happens, the scene, important details).
+  Under it at the right, the characters typed against the most that is
+  sent, `N / 4000` (`aigen.chars`), in red past the limit (a prompt is
+  cut at 4000 characters when sent).
+- Under the prompt in Create image, six quick presets: Landscape to
+  portrait, Fix text, Restore old photo, Cut out and redraw, Blurry to
+  HD and Web image to design (`ai_image::QUICK_PRESETS`). The first
+  three show, More opens the rest and Show fewer folds them again. A
+  click fills an empty prompt or adds the template as a new paragraph
+  unless the prompt already holds it; nothing is sent until Generate
+  is pressed. Inspire me sits below them; Remix image shows its
+  ready-made requests there instead.
+- The reference picture: Reference (optional) for Create image and
+  Create vectors, Source image for Remix (needed; the selected bitmap
+  until another is chosen). Under its thumbnail, Use Selection (the
+  selected bitmap as it is, or the selected objects drawn at about
+  1024 px on the longer side) and Import File (PNG, JPEG, WebP, BMP,
+  GIF, TIFF); Reset clears it.
+- Generation settings: Make with (Create vectors: Picture + trace or
+  SVG drawing); Model, the service's models (the usual ones until Test
+  Connection lists its own), each shown in the list as a radio row with
+  a line on what it is good at, and a ? button repeating the note of the
+  model in use; Aspect ratio (not in Remix image; Square 1:1, Landscape
+  5:4, 4:3 and 3:2, Wide 16:9, Ultrawide 21:9, Portrait 4:5, 3:4 and
+  2:3, Tall 9:16, and Match reference image while there is one); Images
+  (1 to 4) and Insert into drawing (on). Lists cut a name that does not
+  fit with an ellipsis instead of growing past the panel.
+- Style and Color palette tiles, each section with Reset; a second
+  click on a tile turns it off. A chevron folds both away to make room
+  for the results.
+- Results (up to 12; a click inserts one) and the privacy note.
+
+The footer stays at the bottom: how many requests go to which service,
+Generate (while waiting, a greyed "Generation in progress..." button,
+the progress when several pictures come, a spinner and Cancel), then
+the outcome.
 
 The panel follows its size (#2040), from a docker narrowed to about
 180 points to a wide floating one, and in a low window:
 
-- The footer is as high as its lines need (they wrap in a narrow panel;
-  a fixed 118 points cut its last line off) and stays at the bottom
+- The footer is as high as its lines need and stays at the bottom
   while at least 140 points of settings fit above it; in a lower panel
   it scrolls with the settings, so nothing reaches past the bottom.
 - The Style and Color palette tiles go as many to a row as fit (two at
   least, three and four at most), each as wide as the row allows up to
   84 points.
-- Lists (Model, Aspect ratio) cut a name that does not fit with an
-  ellipsis instead of growing past the panel; the full names are in the
-  open list. Rows of several controls (Make with, Images and Insert into
-  drawing, the working button with Cancel) wrap.
+- Rows of several controls (quick presets, Make with, Images and
+  Insert into drawing, the working button with Cancel) wrap; in a
+  narrow panel the quick presets wrap onto more lines instead of
+  passing the right edge.
 - The banner shown while the service is not set up scrolls with the
   settings.
 
-Every mode has:
-
-- Model: the service's models (the usual ones until Test Connection lists
-  its own), each shown in the list as a radio row with a line on what it
-  is good at; a ? button repeats the note of the model in use.
-- A reference picture: Source image for Remix (needed; the selected
-  bitmap until another is chosen), Example image (optional) for the
-  others. Under its thumbnail, Use Selection (the selected bitmap as it
-  is, or the selected objects drawn at about 1024 px on the longer side)
-  and Import File (PNG, JPEG, WebP, BMP, GIF, TIFF); Reset clears it.
-- Prompt with Reset, its hint listing what to describe (characters and
-  objects, what happens, the scene, important details).
-- Style and Color palette tiles, each section with Reset; a second click
-  on a tile turns it off. A chevron folds both away.
-
 Modes:
 
-- Create image: Inspire me fills in an idea; aspect ratio Square 1:1,
-  Landscape 5:4, 4:3 and 3:2, Wide 16:9, Ultrawide 21:9, Portrait 4:5,
-  3:4 and 2:3, Tall 9:16, and Match reference image while there is one
-  (the nearest of those to its shape). With an example image Gemini gets
-  it with the prompt and the OpenAI API edits it (one request per
-  picture).
+- Create image: Inspire me fills in an idea; quick presets fill or
+  extend the prompt; aspect ratio Square 1:1, Landscape 5:4, 4:3 and
+  3:2, Wide 16:9, Ultrawide 21:9, Portrait 4:5, 3:4 and 2:3, Tall
+  9:16, and Match reference image while there is one (the nearest of
+  those to its shape). With an example image Gemini gets it with the
+  prompt and the OpenAI API edits it (one request per picture).
 - Remix image: ready-made requests (Mockup, Restore photo, Colorize
-  sketch, Replace background, Change season, Recolor) fill in the prompt.
-  The picture goes over the source bitmap at its place and height, with
-  its own proportions (centred on the page when the source came from a
-  file or from vectors).
+  sketch, Replace background, Change season, Recolor) fill in the
+  prompt. The picture goes over the source bitmap at its place and
+  height, with its own proportions (centred on the page when the source
+  came from a file or from vectors).
 - Create vectors, made with:
   - Picture + trace: a flat illustration on white from the service's
     image model, traced with the Clipart preset into a group of curves that
@@ -226,6 +251,19 @@ text).
   shapes and undo (`ai_image::tests::svg_vectors_come_from_the_drawing_service_as_shapes`).
 - The docker draws in every mode and state
   (`ui::ai_generate_docker::tests::the_docker_draws_in_every_mode_and_state`).
+- The prompt comes first with its character count, quick presets fill
+  or extend it on a click without sending a request, and More shows the
+  rest (`ui::ai_generate_docker::tests::the_prompt_comes_first_with_its_count_and_quick_presets_fill_it`);
+  the presets and their templates stay in order and without
+  duplicates
+  (`ai_image::tests::quick_presets_fill_and_extend_the_prompt_without_duplicates`).
+- The new layout fits narrow panels from 240 to 320 points wide with
+  all six presets open and a filled prompt
+  (`ui::ai_generate_docker::tests::the_prompt_first_layout_fits_narrow_panels_with_all_presets_open`).
+- A first start opens AI Generate in front and it closes like any
+  docker
+  (`app::tests::a_first_start_opens_ai_generate_in_front_and_it_closes_like_a_docker`,
+  `settings::tests::a_new_install_opens_ai_generate_in_front`).
 - At widths from 180 to 560 points and heights down to 180, in every
   mode, set up or not, in English, German and Russian, nothing reaches
   past the panel's right edge or its bottom
