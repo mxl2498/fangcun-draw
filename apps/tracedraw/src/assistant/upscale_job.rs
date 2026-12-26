@@ -113,7 +113,7 @@ pub struct UpscaleRequest {
 }
 
 impl UpscaleRequest {
-    fn validate(&self) -> Result<(), JobError> {
+    pub(super) fn validate(&self) -> Result<(), JobError> {
         if !valid_text(&self.document_id) {
             return Err(JobError::InvalidRequest("document_id"));
         }

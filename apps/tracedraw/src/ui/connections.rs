@@ -53,6 +53,7 @@ pub(crate) fn body(app: &mut App, ui: &mut Ui) {
         let input = if index == 0 { &mut keys.0 } else { &mut keys.1 };
         group(app, ui, channel, input);
     }
+    crate::assistant::upscale_budget::panel::section(app, ui, || selected_resolution(app), |key| examples().0.get(key).map(|e| (e.input, e.version, e.scale, e.max_pixels)));
     capability_checks(app, ui, &keys);
     egui::CollapsingHeader::new(tr("dialog.preview"))
         .id_salt("service_capabilities")
