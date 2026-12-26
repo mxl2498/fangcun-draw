@@ -106,6 +106,7 @@ mod encode;
 mod envelope_edit;
 mod envelope_shapes;
 pub mod exchange_manifest;
+pub mod exchange_roundtrip;
 mod export;
 mod export_assets;
 mod icc_embed;
