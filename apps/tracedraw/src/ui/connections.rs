@@ -17,6 +17,244 @@ use egui::{Color32, Id, Ui};
 const OK: Color32 = Color32::from_rgb(0x2E, 0x7D, 0x32);
 const ERROR: Color32 = Color32::from_rgb(0xC4, 0x2B, 0x1C);
 const SESSION_KEYS: &str = "connections_session_keys";
+/// Corner radius of the connection cards, pixels.
+const CARD_RADIUS: f32 = 9.0;
+
+/// The accent for headings and icons: the link colour, which stays
+/// readable on dark panels.
+fn accent_ink() -> Color32 {
+    crate::theme::link_color()
+}
+
+/// The "good" ink of the semantic pair, lightened on dark panels.
+fn ok_ink() -> Color32 {
+    if crate::theme::theme().is_dark() {
+        Color32::from_rgb(0x74, 0xC9, 0x7C)
+    } else {
+        OK
+    }
+}
+
+/// The "bad" ink of the semantic pair, lightened on dark panels.
+fn error_ink() -> Color32 {
+    if crate::theme::theme().is_dark() {
+        Color32::from_rgb(0xF4, 0x82, 0x76)
+    } else {
+        ERROR
+    }
+}
+
+/// `ink` as a translucent wash, for pill and notice backgrounds.
+fn wash(ink: Color32, alpha: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(ink.r(), ink.g(), ink.b(), alpha)
+}
+
+fn card_shadow() -> egui::epaint::Shadow {
+    if crate::theme::shadows() {
+        egui::epaint::Shadow {
+            offset: [0, 2],
+            blur: 8,
+            spread: 0,
+            color: Color32::from_black_alpha(24),
+        }
+    } else {
+        egui::epaint::Shadow::NONE
+    }
+}
+
+/// The rounded card of the connection manager: panel fill, 1 px border,
+/// 9 px corners and 12 px padding.
+fn card() -> egui::Frame {
+    egui::Frame::new()
+        .fill(Tokens::panel())
+        .stroke(egui::Stroke::new(1.0, Tokens::border()))
+        .corner_radius(CARD_RADIUS)
+        .inner_margin(egui::Margin::same(12))
+        .shadow(card_shadow())
+}
+
+/// A smaller tile nested in a card: form groups, capability rows and
+/// service entries.
+fn tile() -> egui::Frame {
+    egui::Frame::new()
+        .fill(Tokens::control_fill())
+        .stroke(egui::Stroke::new(1.0, Tokens::border()))
+        .corner_radius(7.0)
+        .inner_margin(egui::Margin::same(9))
+}
+
+/// A short status capsule: tinted fill, tinted line and bold text.
+fn pill(ui: &mut Ui, text: &str, ink: Color32) {
+    egui::Frame::new()
+        .fill(wash(ink, 28))
+        .stroke(egui::Stroke::new(1.0, wash(ink, 96)))
+        .corner_radius(10.0)
+        .inner_margin(egui::Margin::symmetric(7, 2))
+        .show(ui, |ui| {
+            // Kept on one line; a pill is only placed where it fits whole.
+            ui.add(
+                egui::Label::new(egui::RichText::new(text).size(11.0).strong().color(ink))
+                    .extend(),
+            );
+        });
+}
+
+/// A full-width rounded hint bar for longer messages and failure reasons.
+fn notice(ui: &mut Ui, text: &str, ink: Color32) {
+    egui::Frame::new()
+        .fill(wash(ink, 20))
+        .stroke(egui::Stroke::new(1.0, wash(ink, 64)))
+        .corner_radius(6.0)
+        .inner_margin(egui::Margin::symmetric(8, 4))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(egui::RichText::new(text).size(11.0).color(ink));
+        });
+}
+
+fn status_dot(ui: &mut Ui, ink: Color32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+    ui.painter().circle_filled(rect.center(), 3.5, ink);
+}
+
+fn paint_chevron(painter: &egui::Painter, rect: egui::Rect, openness: f32, color: Color32) {
+    let c = rect.center();
+    let stroke = egui::Stroke::new(1.8, color);
+    if openness > 0.5 {
+        painter.line_segment([c + egui::vec2(-4.0, -2.0), c + egui::vec2(0.0, 2.5)], stroke);
+        painter.line_segment([c + egui::vec2(0.0, 2.5), c + egui::vec2(4.0, -2.0)], stroke);
+    } else {
+        painter.line_segment([c + egui::vec2(-2.0, -4.0), c + egui::vec2(2.5, 0.0)], stroke);
+        painter.line_segment([c + egui::vec2(2.5, 0.0), c + egui::vec2(-2.0, 4.0)], stroke);
+    }
+}
+
+/// Two linked rings on a tinted square: the icon of the whole manager.
+fn section_icon(ui: &mut Ui) {
+    let accent = accent_ink();
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(rect, 6.0, wash(accent, 30));
+    let c = rect.center();
+    let line = egui::Stroke::new(1.5, accent);
+    painter.circle_stroke(c + egui::vec2(-3.2, 0.0), 3.6, line);
+    painter.circle_stroke(c + egui::vec2(3.2, 0.0), 3.6, line);
+}
+
+/// The channel's mark on a tinted square: text lines for planning, a
+/// little picture for image generation.
+fn channel_icon(ui: &mut Ui, channel: Channel) {
+    let accent = accent_ink();
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(rect, 8.0, wash(accent, 30));
+    let c = rect.center();
+    match channel {
+        Channel::Text => {
+            let line = egui::Stroke::new(1.7, accent);
+            for (row, dy) in [-4.5_f32, 0.0, 4.5].into_iter().enumerate() {
+                let right = if row == 2 { 4.0 } else { 7.0 };
+                painter.line_segment(
+                    [c + egui::vec2(-7.0, dy), c + egui::vec2(right, dy)],
+                    line,
+                );
+            }
+        }
+        Channel::Image => {
+            let frame = rect.shrink(6.0);
+            painter.rect_stroke(
+                frame,
+                2.5,
+                egui::Stroke::new(1.5, accent),
+                egui::StrokeKind::Inside,
+            );
+            painter.circle_filled(frame.left_top() + egui::vec2(4.2, 4.2), 1.7, accent);
+            let line = egui::Stroke::new(1.5, accent);
+            painter.line_segment(
+                [
+                    frame.left_bottom() + egui::vec2(2.0, -2.0),
+                    frame.center() + egui::vec2(-0.5, 1.0),
+                ],
+                line,
+            );
+            painter.line_segment(
+                [
+                    frame.center() + egui::vec2(-0.5, 1.0),
+                    frame.right_bottom() + egui::vec2(-2.0, -2.0),
+                ],
+                line,
+            );
+        }
+    }
+}
+
+/// A hairline with a short accent head, under a card's title bar.
+fn accent_divider(ui: &mut Ui) {
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 2.0), egui::Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(rect, 1.0, Tokens::border());
+    let head = egui::Rect::from_min_size(rect.min, egui::vec2((width * 0.24).max(30.0), 2.0));
+    painter.rect_filled(head, 1.0, accent_ink());
+}
+
+/// A collapsible card: its header is the whole rounded card top, with a
+/// chevron, an optional icon, the title and an optional count badge.
+fn collapsible_card(
+    ui: &mut Ui,
+    salt: &str,
+    title_key: &str,
+    badge: Option<(String, Color32)>,
+    default_open: bool,
+    add_body: impl FnOnce(&mut Ui),
+) {
+    let id = ui.make_persistent_id(salt);
+    let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(
+        ui.ctx(),
+        id,
+        default_open,
+    );
+    let openness = state.openness(ui.ctx());
+    let with_badge = badge.is_some();
+    let response = card()
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
+                paint_chevron(ui.painter(), rect, openness, accent_ink());
+                if with_badge {
+                    section_icon(ui);
+                }
+                ui.label(
+                    egui::RichText::new(tr(title_key))
+                        .size(if with_badge { 14.0 } else { 13.0 })
+                        .strong()
+                        .color(Tokens::text()),
+                );
+                if let Some((text, ink)) = badge {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        pill(ui, &text, ink);
+                    });
+                }
+            });
+        })
+        .response
+        .interact(egui::Sense::click());
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        ui.painter().rect_stroke(
+            response.rect,
+            CARD_RADIUS,
+            egui::Stroke::new(1.0, accent_ink()),
+            egui::StrokeKind::Inside,
+        );
+    }
+    if response.clicked() {
+        state.toggle(ui);
+    }
+    let _ = state.show_body_unindented(ui, add_body);
+}
 
 /// The collapsible connection manager at the bottom of the assistant
 /// panel: closed at first so the panel stays short.
@@ -24,14 +262,25 @@ pub fn section(app: &mut App, ui: &mut Ui) {
     ui.add_space(8.0);
     ui.separator();
     ui.add_space(6.0);
-    overview(app, ui);
-    egui::CollapsingHeader::new(tr("conn.title"))
-        .id_salt("connections_section")
-        .default_open(false)
-        .show(ui, |ui| body(app, ui));
+    let ready = overview(app, ui);
+    ui.add_space(8.0);
+    let total = Channel::ALL.len();
+    let ink = if ready == total {
+        ok_ink()
+    } else {
+        accent_ink()
+    };
+    collapsible_card(
+        ui,
+        "connections_section",
+        "conn.title",
+        Some((format!("{ready}/{total}"), ink)),
+        false,
+        |ui| body(app, ui),
+    );
 }
 
-fn overview(app: &mut App, ui: &mut Ui) {
+fn overview(app: &mut App, ui: &mut Ui) -> usize {
     let offline = !app.ai_features_on();
     let panel = &mut app.assistant_capabilities;
     let ready = Channel::ALL.map(|channel| {
@@ -46,37 +295,69 @@ fn overview(app: &mut App, ui: &mut Ui) {
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(100));
     }
-    ui.group(|ui| {
+    let mut ready_count = 0;
+    card().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal_wrapped(|ui| {
-            ui.strong(tr("conn.overview"));
+            section_icon(ui);
+            ui.label(
+                egui::RichText::new(tr("conn.overview"))
+                    .strong()
+                    .size(13.0)
+                    .color(Tokens::text()),
+            );
             if offline {
-                ui.label(egui::RichText::new(tr("conn.overview_off")).small());
+                ui.label(
+                    egui::RichText::new(tr("conn.overview_off"))
+                        .size(11.0)
+                        .strong()
+                        .color(error_ink()),
+                );
             }
         });
-        for (channel, valid) in ready {
-            let name = match channel {
-                Channel::Text => "conn.overview_text",
-                Channel::Image => "conn.cap_image",
-            };
-            let state = if valid {
-                "conn.overview_ready"
-            } else {
-                "conn.overview_setup"
-            };
-            ui.horizontal_wrapped(|ui| {
-                ui.label(tr(name));
-                ui.label(egui::RichText::new(tr(state)).color(if valid {
-                    OK
+        ui.add_space(6.0);
+        tile().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            for (channel, valid) in ready {
+                if valid {
+                    ready_count += 1;
+                }
+                let name = match channel {
+                    Channel::Text => "conn.overview_text",
+                    Channel::Image => "conn.cap_image",
+                };
+                let state = if valid {
+                    "conn.overview_ready"
+                } else {
+                    "conn.overview_setup"
+                };
+                let ink = if valid {
+                    ok_ink()
                 } else {
                     Tokens::text_dim()
-                }));
-            });
-        }
+                };
+                ui.horizontal_wrapped(|ui| {
+                    status_dot(ui, ink);
+                    ui.label(egui::RichText::new(tr(name)).size(12.0));
+                    ui.label(
+                        egui::RichText::new(tr(state))
+                            .size(11.0)
+                            .strong()
+                            .color(ink),
+                    );
+                });
+            }
+        });
+        ui.add_space(6.0);
+        ui.label(
+            egui::RichText::new(tr("conn.overview_registry"))
+                .strong()
+                .size(11.0),
+        );
+        ui.add_space(2.0);
         ui.horizontal_wrapped(|ui| {
-            ui.label(egui::RichText::new(tr("conn.overview_registry")).size(11.0));
             for entry in examples().0.values() {
-                let text = format!("v{} · {}×", entry.version, entry.scale);
+                let text = format!("{} · v{} · {}×", entry.service, entry.version, entry.scale);
                 ui.label(
                     egui::RichText::new(text)
                         .size(11.0)
@@ -84,53 +365,67 @@ fn overview(app: &mut App, ui: &mut Ui) {
                 );
             }
         });
-        ui.separator();
+        ui.add_space(6.0);
+        accent_divider(ui);
+        ui.add_space(6.0);
         ui.label(
             egui::RichText::new(tr("conn.overview_last"))
                 .strong()
                 .size(11.0),
         );
+        ui.add_space(2.0);
         ui.horizontal_wrapped(|ui| {
             for cap in CheckCapability::ALL {
                 let outcome = panel.outcome(cap);
-                let (state, color) = if panel.running() == Some(cap) {
-                    ("conn.cap_checking", Tokens::text())
+                let (state, ink) = if panel.running() == Some(cap) {
+                    ("conn.cap_checking", accent_ink())
                 } else {
-                    let color = match outcome {
-                        Outcome::Passed { .. } => OK,
-                        Outcome::Failed(_) => ERROR,
-                        _ => Tokens::text_dim(),
+                    let ink = match outcome {
+                        Outcome::Passed { .. } => ok_ink(),
+                        Outcome::Failed(_) | Outcome::Unsupported(_) => error_ink(),
+                        Outcome::Unchecked => Tokens::text_dim(),
                     };
-                    (outcome.key(), color)
+                    (outcome.key(), ink)
                 };
                 let text = format!("{} · {}", tr(cap.key()), tr(state));
-                let label = egui::Label::new(egui::RichText::new(text).size(11.0).color(color));
-                ui.add(label.extend());
+                ui.label(
+                    egui::RichText::new(text)
+                        .size(11.0)
+                        .color(ink),
+                );
             }
         });
     });
+    ready_count
 }
 
 /// The two connection groups; drawn on their own by the render tests.
 pub(crate) fn body(app: &mut App, ui: &mut Ui) {
-    if crate::ui::ai_ui::enable_switch(app, ui) {
-        app.autosave_settings(Some(ui.ctx()));
-    }
-    if !app.ai_features_on() {
-        ui.label(tr("aiui.banner_off"));
-    }
-    ui.label(
-        egui::RichText::new(tr("conn.hint"))
-            .color(Tokens::text_dim())
-            .size(11.0),
-    );
+    ui.add_space(6.0);
+    card().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        if crate::ui::ai_ui::enable_switch(app, ui) {
+            app.autosave_settings(Some(ui.ctx()));
+        }
+        if !app.ai_features_on() {
+            ui.add_space(4.0);
+            notice(ui, &tr("aiui.banner_off"), error_ink());
+        }
+        ui.add_space(6.0);
+        ui.label(
+            egui::RichText::new(tr("conn.hint"))
+                .color(Tokens::text_dim())
+                .size(11.0),
+        );
+    });
     let previous = app.settings.connections.clone();
     let mut keys: (String, String) = ui
         .data(|d| d.get_temp::<(String, String)>(Id::new(SESSION_KEYS)))
         .unwrap_or_default();
+    ui.add_space(8.0);
     crate::assistant::upscale_compare::panel::section(app, ui);
     for (index, channel) in Channel::ALL.into_iter().enumerate() {
-        ui.add_space(6.0);
+        ui.add_space(8.0);
         let input = if index == 0 { &mut keys.0 } else { &mut keys.1 };
         let key_changed = group(app, ui, channel, input);
         if key_changed || previous.channel(channel) != app.settings.connections.channel(channel) {
@@ -142,11 +437,18 @@ pub(crate) fn body(app: &mut App, ui: &mut Ui) {
             ui.ctx().request_repaint();
         }
     }
+    ui.add_space(8.0);
     crate::assistant::upscale_budget::panel::section(app, ui, || selected_resolution(app), |key| examples().0.get(key).map(|e| (e.input, e.version, e.scale, e.max_pixels)));
     capability_checks(app, ui, &keys);
-    egui::CollapsingHeader::new(tr("dialog.preview"))
-        .id_salt("service_capabilities")
-        .show(ui, |ui| capability_preview(app, ui));
+    ui.add_space(8.0);
+    collapsible_card(
+        ui,
+        "service_capabilities",
+        "dialog.preview",
+        None,
+        true,
+        |ui| capability_preview(app, ui),
+    );
     ui.data_mut(|d| d.insert_temp(Id::new(SESSION_KEYS), keys));
     if previous != app.settings.connections {
         app.autosave_settings(Some(ui.ctx()));
@@ -268,21 +570,52 @@ fn capability_preview(app: &App, ui: &mut Ui) {
     let resolution = selected_resolution(app);
     let target = app.settings.preflight.min_dpi;
     match resolution {
-        Ok(([x, y], _)) => ui.label(trf(
-            "conn.scale_ppi",
-            &[("current", &display_ppi(x.min(y), target, &registry)), ("target", &target.to_string())],
-        )),
-        Err(key) => ui.label(tr(key)),
+        Ok(([x, y], _)) => {
+            let text = trf(
+                "conn.scale_ppi",
+                &[
+                    ("current", &display_ppi(x.min(y), target, &registry)),
+                    ("target", &target.to_string()),
+                ],
+            );
+            notice(ui, &text, accent_ink());
+        }
+        Err(key) => notice(ui, &tr(key), Tokens::text_dim()),
     };
     for entry in registry.0.values() {
-        ui.group(|ui| {
-            ui.strong(format!("{} · v{}", entry.service, entry.version));
-            ui.label(format!("{}: {}", tr("flow.step_input"), entry.input));
-            ui.label(format!("{}: {}", tr("docker.output"), entry.output));
-            ui.label(format!("{}: {}×", tr("toolbar.scale"), entry.scale));
-            ui.label(format!("{}: {} px", tr("fx.maximum"), entry.max_pixels));
+        ui.add_space(6.0);
+        tile().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new(entry.service)
+                        .strong()
+                        .size(12.5)
+                        .color(accent_ink()),
+                );
+                pill(ui, &format!("v{}", entry.version), accent_ink());
+                pill(ui, &format!("{}×", entry.scale), ok_ink());
+            });
+            ui.add_space(4.0);
+            for line in [
+                format!("{}: {}", tr("flow.step_input"), entry.input),
+                format!("{}: {}", tr("docker.output"), entry.output),
+                format!("{}: {}×", tr("toolbar.scale"), entry.scale),
+                format!("{}: {} px", tr("fx.maximum"), entry.max_pixels),
+            ] {
+                ui.label(
+                    egui::RichText::new(line)
+                        .size(11.0)
+                        .color(Tokens::text_dim()),
+                );
+            }
             if let Ok((ppi, pixels)) = resolution {
-                ui.label(recommendation_text(entry, ppi, target, pixels));
+                ui.add_space(4.0);
+                notice(
+                    ui,
+                    &recommendation_text(entry, ppi, target, pixels),
+                    accent_ink(),
+                );
             }
         });
     }
@@ -339,84 +672,118 @@ fn protocol_key(protocol: ProviderProtocol) -> &'static str {
 fn group(app: &mut App, ui: &mut Ui, channel: Channel, key_input: &mut String) -> bool {
     let mut key_changed = false;
     let conn = app.settings.connections.channel_mut(channel);
-    egui::Frame::group(ui.style()).show(ui, |ui| {
+    let supported = key_ref_supported(&conn.key_ref);
+    let (badge_key, badge_ink) = if !supported {
+        ("conn.overview_setup", error_ink())
+    } else if conn.validate().is_ok() {
+        ("conn.overview_ready", ok_ink())
+    } else {
+        ("conn.overview_setup", Tokens::text_dim())
+    };
+    card().show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.label(egui::RichText::new(tr(channel.key())).strong());
-        ui.label(
-            egui::RichText::new(tr(channel.hint_key()))
-                .color(Tokens::text_dim())
-                .size(11.0),
-        );
-        ui.add_space(4.0);
-        field(ui, "conn.name", |ui| {
-            ui.add(egui::TextEdit::singleline(&mut conn.name).desired_width(f32::INFINITY));
+        ui.horizontal_top(|ui| {
+            channel_icon(ui, channel);
+            ui.vertical(|ui| {
+                ui.label(
+                    egui::RichText::new(tr(channel.key()))
+                        .strong()
+                        .size(13.5)
+                        .color(accent_ink()),
+                );
+                pill(ui, &tr(badge_key), badge_ink);
+                ui.label(
+                    egui::RichText::new(tr(channel.hint_key()))
+                        .color(Tokens::text_dim())
+                        .size(11.0),
+                );
+            });
         });
-        field(ui, "conn.base_url", |ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut conn.base_url)
-                    .hint_text("https://api.example.com/v1")
-                    .desired_width(f32::INFINITY),
-            );
-        });
-        field(ui, "conn.protocol", |ui| {
-            let current = conn.protocol();
-            crate::ui::keynav::ComboBox::from_id_salt(format!("conn_protocol_{}", channel.key()))
-                .width(ui.available_width())
-                .selected_text(tr(protocol_key(current)))
-                .show_ui(ui, |ui| {
-                    for p in [
-                        ProviderProtocol::ChatCompletions,
-                        ProviderProtocol::Responses,
-                    ] {
-                        if ui
-                            .selectable_label(current == p, tr(protocol_key(p)))
-                            .clicked()
-                        {
-                            conn.set_protocol(p);
-                        }
-                    }
+        ui.add_space(6.0);
+        accent_divider(ui);
+        ui.add_space(6.0);
+        tile().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.scope(|ui| {
+                ui.visuals_mut().widgets.inactive.corner_radius = egui::CornerRadius::same(8);
+                ui.visuals_mut().widgets.hovered.corner_radius = egui::CornerRadius::same(8);
+                ui.visuals_mut().widgets.active.corner_radius = egui::CornerRadius::same(8);
+                field(ui, "conn.name", |ui| {
+                    ui.add(egui::TextEdit::singleline(&mut conn.name).desired_width(f32::INFINITY));
                 });
+                field(ui, "conn.base_url", |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut conn.base_url)
+                            .hint_text("https://api.example.com/v1")
+                            .desired_width(f32::INFINITY),
+                    );
+                });
+                field(ui, "conn.protocol", |ui| {
+                    let current = conn.protocol();
+                    crate::ui::keynav::ComboBox::from_id_salt(format!(
+                        "conn_protocol_{}",
+                        channel.key()
+                    ))
+                    .width(ui.available_width())
+                    .selected_text(tr(protocol_key(current)))
+                    .show_ui(ui, |ui| {
+                        for p in [
+                            ProviderProtocol::ChatCompletions,
+                            ProviderProtocol::Responses,
+                        ] {
+                            if ui
+                                .selectable_label(current == p, tr(protocol_key(p)))
+                                .clicked()
+                            {
+                                conn.set_protocol(p);
+                            }
+                        }
+                    });
+                });
+            });
         });
-        field(ui, "conn.model", |ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut conn.model)
-                    .hint_text(tr("conn.model_hint"))
-                    .desired_width(f32::INFINITY),
-            );
+        ui.add_space(6.0);
+        tile().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.scope(|ui| {
+                ui.visuals_mut().widgets.inactive.corner_radius = egui::CornerRadius::same(8);
+                ui.visuals_mut().widgets.hovered.corner_radius = egui::CornerRadius::same(8);
+                ui.visuals_mut().widgets.active.corner_radius = egui::CornerRadius::same(8);
+                field(ui, "conn.model", |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut conn.model)
+                            .hint_text(tr("conn.model_hint"))
+                            .desired_width(f32::INFINITY),
+                    );
+                });
+                field(ui, "conn.key_ref", |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut conn.key_ref)
+                            .hint_text("env:OPENAI_API_KEY")
+                            .desired_width(f32::INFINITY),
+                    );
+                });
+                // The key itself: session memory only, masked, never saved.
+                field(ui, "conn.key_session", |ui| {
+                    key_changed = ui
+                        .add(
+                            egui::TextEdit::singleline(key_input)
+                                .password(true)
+                                .hint_text(tr("conn.key_session_hint"))
+                                .desired_width(f32::INFINITY),
+                        )
+                        .changed();
+                });
+                key_status(ui, conn, key_input);
+            });
         });
-        field(ui, "conn.key_ref", |ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut conn.key_ref)
-                    .hint_text("env:OPENAI_API_KEY")
-                    .desired_width(f32::INFINITY),
-            );
-        });
-        // The key itself: session memory only, masked, never saved.
-        field(ui, "conn.key_session", |ui| {
-            key_changed = ui
-                .add(
-                    egui::TextEdit::singleline(key_input)
-                        .password(true)
-                        .hint_text(tr("conn.key_session_hint"))
-                        .desired_width(f32::INFINITY),
-                )
-                .changed();
-        });
-        key_status(ui, conn, key_input);
-        if !key_ref_supported(&conn.key_ref) {
+        ui.add_space(6.0);
+        if !supported {
             return;
         }
         match conn.validate() {
-            Ok(_) => {
-                ui.label(egui::RichText::new(tr("conn.ready")).color(OK).size(11.0));
-            }
-            Err(e) => {
-                ui.label(
-                    egui::RichText::new(tr(error_key(e)))
-                        .color(ERROR)
-                        .size(11.0),
-                );
-            }
+            Ok(_) => notice(ui, &tr("conn.ready"), ok_ink()),
+            Err(e) => notice(ui, &tr(error_key(e)), error_ink()),
         }
     });
     key_changed
@@ -429,24 +796,26 @@ fn field(ui: &mut Ui, label_key: &str, add: impl FnOnce(&mut Ui)) {
             .color(Tokens::text_dim()),
     );
     add(ui);
-    ui.add_space(3.0);
+    ui.add_space(5.0);
 }
 
 fn key_status(ui: &mut Ui, conn: &Connection, key_input: &str) {
-    let text = if !key_input.trim().is_empty() {
-        tr("conn.key_session_set")
+    let (text, ink) = if !key_input.trim().is_empty() {
+        (tr("conn.key_session_set"), accent_ink())
     } else if !key_ref_supported(&conn.key_ref) {
-        tr("conn.key_ref_unsupported")
+        (tr("conn.key_ref_unsupported"), error_ink())
     } else if conn.resolve_key().is_some() {
-        trf("conn.key_found", &[("ref", conn.key_ref.trim())])
+        (
+            trf("conn.key_found", &[("ref", conn.key_ref.trim())]),
+            ok_ink(),
+        )
     } else {
-        trf("conn.key_missing", &[("ref", conn.key_ref.trim())])
+        (
+            trf("conn.key_missing", &[("ref", conn.key_ref.trim())]),
+            error_ink(),
+        )
     };
-    ui.label(
-        egui::RichText::new(text)
-            .color(Tokens::text_dim())
-            .size(11.0),
-    );
+    notice(ui, &text, ink);
 }
 
 /// R02: one row per capability, each with its own state and its own
@@ -455,85 +824,123 @@ fn key_status(ui: &mut Ui, conn: &Connection, key_input: &str) {
 /// panel stays usable while a service is slow.
 fn capability_checks(app: &mut App, ui: &mut Ui, keys: &(String, String)) {
     let mut panel = std::mem::take(&mut app.assistant_capabilities);
-    ui.add_space(6.0);
-    ui.label(egui::RichText::new(tr("conn.cap_title")).strong());
-    ui.label(
-        egui::RichText::new(tr("conn.cap_hint"))
-            .color(Tokens::text_dim())
-            .size(11.0),
-    );
-    ui.label(
-        egui::RichText::new(tr("conn.cap_note"))
-            .color(Tokens::text_dim())
-            .size(11.0),
-    );
-    let can_start = app.ai_features_on() && !panel.busy();
-    let mut start: Option<CheckCapability> = None;
-    for capability in CheckCapability::ALL {
-        ui.add_space(3.0);
-        let outcome = panel.outcome(capability).clone();
-        let running = panel.running() == Some(capability);
-        let color = match &outcome {
-            Outcome::Passed { .. } => OK,
-            Outcome::Failed(_) | Outcome::Unsupported(_) => ERROR,
-            Outcome::Unchecked => Tokens::text_dim(),
-        };
-        let declared = capability_declared(app, capability);
-        let button_key = if outcome.unchecked() {
-            "conn.cap_run"
-        } else {
-            "conn.cap_again"
-        };
-        let mut pressed = false;
+    ui.add_space(8.0);
+    card().show(ui, |ui| {
+        ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(tr(capability.key())).size(11.0));
-            if running {
-                ui.label(
-                    egui::RichText::new(tr("conn.cap_checking"))
-                        .color(Tokens::text_dim())
-                        .size(11.0),
-                );
+            ui.label(
+                egui::RichText::new(tr("conn.cap_title"))
+                    .strong()
+                    .size(13.0)
+                    .color(accent_ink()),
+            );
+            let passed = CheckCapability::ALL
+                .iter()
+                .filter(|capability| panel.outcome(**capability).available())
+                .count();
+            let ink = if passed == CheckCapability::ALL.len() {
+                ok_ink()
             } else {
-                ui.label(
-                    egui::RichText::new(tr(outcome.key()))
-                        .color(color)
-                        .size(11.0),
-                );
-            }
-            // A capability the connection does not declare needs no
-            // request: the row stays, with the reason instead of a button.
-            if declared {
-                pressed = ui
-                    .add_enabled(
-                        can_start,
-                        crate::ui::btn_icons::Ib::with_text(button_key, tr(button_key)),
-                    )
-                    .clicked();
-            }
+                Tokens::text_dim()
+            };
+            pill(
+                ui,
+                &format!("{passed}/{}", CheckCapability::ALL.len()),
+                ink,
+            );
         });
-        if !declared {
-            ui.label(
-                egui::RichText::new(tr("conn.cap_unsupported_not_declared"))
-                    .color(Tokens::text_dim())
-                    .size(11.0),
-            );
+        ui.label(
+            egui::RichText::new(tr("conn.cap_hint"))
+                .color(Tokens::text_dim())
+                .size(11.0),
+        );
+        ui.label(
+            egui::RichText::new(tr("conn.cap_note"))
+                .color(Tokens::text_dim())
+                .size(11.0),
+        );
+        ui.add_space(6.0);
+        let can_start = app.ai_features_on() && !panel.busy();
+        let mut start: Option<CheckCapability> = None;
+        for (index, capability) in CheckCapability::ALL.into_iter().enumerate() {
+            if index > 0 {
+                ui.add_space(5.0);
+            }
+            let outcome = panel.outcome(capability).clone();
+            let running = panel.running() == Some(capability);
+            let (state_key, ink) = if running {
+                ("conn.cap_checking", accent_ink())
+            } else {
+                let ink = match &outcome {
+                    Outcome::Passed { .. } => ok_ink(),
+                    Outcome::Failed(_) | Outcome::Unsupported(_) => error_ink(),
+                    Outcome::Unchecked => Tokens::text_dim(),
+                };
+                (outcome.key(), ink)
+            };
+            let declared = capability_declared(app, capability);
+            let button_key = if outcome.unchecked() {
+                "conn.cap_run"
+            } else {
+                "conn.cap_again"
+            };
+            let mut pressed = false;
+            tile().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.scope(|ui| {
+                    ui.visuals_mut().widgets.inactive.corner_radius = egui::CornerRadius::same(10);
+                    ui.visuals_mut().widgets.hovered.corner_radius = egui::CornerRadius::same(10);
+                    ui.label(
+                        egui::RichText::new(tr(capability.key()))
+                            .strong()
+                            .size(12.0)
+                            .color(Tokens::text()),
+                    );
+                    ui.horizontal(|ui| {
+                        pill(ui, &tr(state_key), ink);
+                        // A capability the connection does not declare needs no
+                        // request: the row stays, with the reason instead of a button.
+                        if declared {
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                pressed = ui
+                                    .add_enabled(
+                                        can_start,
+                                        crate::ui::btn_icons::Ib::with_text(
+                                            button_key,
+                                            tr(button_key),
+                                        )
+                                        .small(),
+                                    )
+                                    .clicked();
+                            });
+                        }
+                    });
+                });
+                let mut shown: Option<&'static str> = None;
+                if !declared {
+                    notice(
+                        ui,
+                        &tr("conn.cap_unsupported_not_declared"),
+                        Tokens::text_dim(),
+                    );
+                    shown = Some("conn.cap_unsupported_not_declared");
+                }
+                if let Some(key) = capability_reason(&outcome, running) {
+                    if Some(key) != shown {
+                        notice(ui, &tr(key), error_ink());
+                    }
+                }
+            });
+            if can_start && pressed && start.is_none() {
+                start = Some(capability);
+            }
         }
-        if let Some(key) = capability_reason(&outcome, running) {
-            ui.label(
-                egui::RichText::new(tr(key))
-                    .color(Tokens::text_dim())
-                    .size(11.0),
-            );
+        if let Some(capability) = start {
+            let conn = connection_for(app, capability);
+            panel.start(capability, &conn, session_key_for(capability, keys));
+            ui.ctx().request_repaint();
         }
-        if can_start && pressed && start.is_none() {
-            start = Some(capability);
-        }
-    }
-    if let Some(capability) = start {
-        let conn = connection_for(app, capability);
-        panel.start(capability, &conn, session_key_for(capability, keys));
-        ui.ctx().request_repaint();
-    }
+    });
     app.assistant_capabilities = panel;
 }
 

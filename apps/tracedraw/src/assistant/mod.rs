@@ -48,7 +48,10 @@
 //! resumed while stale or foreign task answers are refused.
 //! `plugin_manifest` is the plugin manifest (E23): the schema 1 fields,
 //! the permission names mapped onto the tool contract's grants, and the
-//! offline digest check that refuses a changed manifest.
+//! offline digest check that refuses a changed manifest. `presets` is the
+//! quick instruction presets (E11): built-in common instructions, saved
+//! presets with a category kept on this computer, field validation and
+//! JSON import and export; choosing one only fills the instruction box.
 
 pub mod batch;
 pub mod batch_edit;
@@ -71,8 +74,11 @@ pub mod upscale_cache;
 pub mod panel;
 pub mod panel_input;
 pub mod planner;
+pub mod plugin_audit;
+pub mod plugin_gate;
 pub mod plugin_manifest;
 pub mod plugin_sandbox;
+pub mod presets;
 pub mod preview;
 pub mod upscale_compare;
 pub mod reminder;
@@ -82,6 +88,7 @@ pub mod protected_regions;
 pub mod protocol;
 pub mod content_hint;
 pub mod provider;
+pub mod provider_profiles;
 pub mod request;
 pub mod request_budget;
 pub(crate) mod scale_recommendation;
@@ -95,6 +102,7 @@ pub mod upscale_budget;
 pub mod upscale_job;
 pub mod upscale_replace;
 pub mod variables;
+pub mod workflow_cards;
 
 #[cfg(test)]
 mod tests {

@@ -948,6 +948,14 @@ pub struct PanelState {
     pub notice: Option<Notice>,
     /// Whether the box had keyboard focus in the previous frame.
     pub was_focused: bool,
+    /// Name typed for saving the instruction box as a preset (E11).
+    pub preset_name: String,
+    /// Category typed for that preset; empty is the default category.
+    pub preset_category: String,
+    /// The category the preset list is filtered by; none shows all.
+    pub preset_filter: Option<String>,
+    /// The latest preset notice shown under the preset list.
+    pub preset_notice: Option<crate::assistant::presets::PresetNotice>,
     next_plan_id: u64,
 }
 

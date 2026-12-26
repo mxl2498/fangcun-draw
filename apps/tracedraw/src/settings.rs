@@ -336,6 +336,10 @@ pub struct Settings {
     /// The Palette Generator's gallery of saved palettes (#4564).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub saved_palettes: Vec<crate::palette_gen::SavedPalette>,
+    /// The Fangcun Assistant's saved quick instruction presets (#181),
+    /// kept on this computer only. Built-in presets are not stored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assistant_presets: Vec<crate::assistant::presets::Preset>,
     pub recent_files: Vec<PathBuf>,
     /// Options > General: how many documents the recent list keeps, 1 to
     /// `RECENT_DOCUMENTS_MAX` (#4608); the Welcome Screen shows them all,
@@ -3750,6 +3754,7 @@ impl Default for Settings {
             language: String::new(),
             interface_terms: Vec::new(),
             saved_palettes: Vec::new(),
+            assistant_presets: Vec::new(),
             recent_files: Vec::new(),
             recent_documents: default_recent_documents(),
             recent_as_tiles: false,
@@ -4235,6 +4240,7 @@ impl Settings {
     pub fn reset_keeping_history(&self) -> Settings {
         Settings {
             saved_palettes: self.saved_palettes.clone(),
+            assistant_presets: self.assistant_presets.clone(),
             recent_files: self.recent_files.clone(),
             last_dir: self.last_dir.clone(),
             pattern_folder: self.pattern_folder.clone(),
@@ -5553,6 +5559,31 @@ mod tests {
         );
         assert!(r.shortcuts.is_empty() && r.shown_bars.is_none());
         assert_eq!((r.ui_size, r.language.as_str()), (0.0, ""));
+    }
+
+    #[test]
+    fn assistant_presets_are_kept_on_reset_and_round_trip_in_json() {
+        use crate::assistant::presets::Preset;
+        let preset = Preset {
+            name: "Move up".into(),
+            category: "Move".into(),
+            instruction: "上移 3 毫米".into(),
+        };
+        // Old settings files have no presets and start with none.
+        let old: Settings = serde_json::from_str("{\"language\":\"en\"}").unwrap();
+        assert!(old.assistant_presets.is_empty());
+        // The default settings leave the empty list out of the file.
+        let empty = serde_json::to_string(&Settings::default()).unwrap();
+        assert!(!empty.contains("assistant_presets"), "{empty}");
+        // Saved presets survive the JSON file and a reset of preferences.
+        let mut s = Settings::default();
+        s.assistant_presets = vec![preset.clone()];
+        s.ui_size = 1.5;
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.assistant_presets, vec![preset.clone()]);
+        let r = s.reset_keeping_history();
+        assert_eq!(r.assistant_presets, vec![preset]);
+        assert_eq!(r.ui_size, 0.0);
     }
 
     #[test]
