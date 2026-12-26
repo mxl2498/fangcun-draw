@@ -200,6 +200,85 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// T10: exercise files from before the assistant, without first
+    /// passing them through the current writer.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn historical_drawings_round_trip_with_the_assistant_and_mcp_off() {
+        use std::fs;
+
+        let dir = std::env::temp_dir().join(format!("fangcun-t10-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        for (name, bytes) in [
+            (
+                "plain",
+                include_bytes!("../../../../sample.tdraw").as_slice(),
+            ),
+            (
+                "packed",
+                include_bytes!("../../../../docs/examples/layer-drag/layer-drag.tdraw").as_slice(),
+            ),
+        ] {
+            let source = dir.join(format!("{name}.tdraw"));
+            let copy = dir.join(format!("{name}-copy.tdraw"));
+            fs::write(&source, bytes).unwrap();
+            let mut app = app_with_panel_and_mcp_off();
+            app.open_path(source.clone());
+            let original = app.doc().pages.clone();
+            let master = app.doc().master.clone();
+            if name == "plain" {
+                let shapes = &original[0].layers[0].shapes;
+                assert_eq!(shapes.len(), 7);
+                assert!(shapes
+                    .iter()
+                    .any(|s| matches!(s.kind, ShapeKind::Text { .. })));
+                assert!(shapes
+                    .iter()
+                    .any(|s| matches!(s.kind, ShapeKind::Bitmap { .. })));
+            } else {
+                assert_eq!(original.len(), 2);
+                assert_eq!(original[0].layers.len(), 3);
+                assert_eq!(master.len(), 5);
+            }
+            let mut moved = original.clone();
+            let rect = &mut moved[0].layers[0].shapes[0];
+            assert!(matches!(rect.kind, ShapeKind::Rect { .. }));
+            let id = rect.id;
+            let offset = Vec2::new(0.0, -3.0);
+            rect.transform = tracedraw_core::Affine::translate(offset) * rect.transform;
+
+            app.select(vec![id]);
+            app.nudge(offset);
+            assert_eq!(
+                app.doc().pages,
+                moved,
+                "{name}: only the selected rectangle"
+            );
+            app.undo();
+            assert_eq!(app.doc().pages, original);
+            app.redo();
+            assert_eq!(app.doc().pages, moved);
+            app.save_to(copy.clone());
+
+            let mut back = app_with_panel_and_mcp_off();
+            back.open_path(copy);
+            assert_eq!(back.doc().pages, moved, "{name}: saved pages and layers");
+            assert_eq!(back.doc().master, master);
+            back.select(vec![id]);
+            back.nudge(-offset);
+            assert_eq!(back.doc().pages, original);
+            back.undo();
+            assert_eq!(back.doc().pages, moved);
+            for editor in [&app, &back] {
+                assert!(!editor.settings.assistant_panel && !editor.settings.mcp_window);
+                assert!(!editor.docker_open(DockerTab::Assistant));
+                assert!(editor.mcp_link.is_none());
+            }
+            assert_eq!(fs::read(source).unwrap(), bytes);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     /// T01: the 24 pt title moves 3 mm up and grows 20% (28.8 pt), its
     /// anchor goes from (30, 40) to (30, 37), and the same-named title on
     /// page two is left alone.
