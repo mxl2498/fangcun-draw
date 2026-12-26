@@ -130,6 +130,70 @@ pub enum IngestError {
     Fetch(String),
 }
 
+impl IngestError {
+    /// What kind of failure this is, without anything secret in it.
+    ///
+    /// The text of a [`IngestError::Fetch`] failure is the text of the
+    /// network error, and that text may hold the link that was asked for,
+    /// a key or a signed path. So the kind is named and the text is left
+    /// out: a message for the user says what went wrong, never what was
+    /// asked for.
+    pub fn kind(&self) -> IngestErrorKind {
+        match self {
+            IngestError::Http(_) => IngestErrorKind::Http,
+            IngestError::UnreadableReply => IngestErrorKind::UnreadableReply,
+            IngestError::NoImage => IngestErrorKind::NoImage,
+            IngestError::TooManyImages => IngestErrorKind::TooManyImages,
+            IngestError::TooLarge => IngestErrorKind::TooLarge,
+            IngestError::BadDataUrl => IngestErrorKind::BadDataUrl,
+            IngestError::BadBase64 => IngestErrorKind::BadBase64,
+            IngestError::UnsupportedFormat => IngestErrorKind::UnsupportedFormat,
+            IngestError::BadUrl => IngestErrorKind::BadUrl,
+            IngestError::BlockedHost => IngestErrorKind::BlockedHost,
+            IngestError::BlockedRedirect => IngestErrorKind::BlockedRedirect,
+            IngestError::TooManyRedirects => IngestErrorKind::TooManyRedirects,
+            IngestError::BadRedirect => IngestErrorKind::BadRedirect,
+            IngestError::BadContentType => IngestErrorKind::BadContentType,
+            IngestError::Fetch(_) => IngestErrorKind::Fetch,
+        }
+    }
+}
+
+/// The kind of an [`IngestError`], with no text of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IngestErrorKind {
+    /// The service answered with a non-success status.
+    Http,
+    /// The answer is not JSON, or has no usable data list.
+    UnreadableReply,
+    /// The answer holds no picture and no link.
+    NoImage,
+    /// The answer holds more than [`MAX_RESULT_IMAGES`] pictures.
+    TooManyImages,
+    /// A picture or its downloaded body is larger than [`MAX_IMAGE_BYTES`].
+    TooLarge,
+    /// A `data:` address is not `data:image/...;base64,...`.
+    BadDataUrl,
+    /// The base64 text could not be decoded.
+    BadBase64,
+    /// The bytes carry no supported picture signature.
+    UnsupportedFormat,
+    /// A link is not an HTTPS address or is malformed.
+    BadUrl,
+    /// A link names a refused host.
+    BlockedHost,
+    /// A redirect points to a refused place.
+    BlockedRedirect,
+    /// More than [`MAX_REDIRECTS`] redirects were asked for.
+    TooManyRedirects,
+    /// A redirect had no Location, or one that could not be resolved.
+    BadRedirect,
+    /// A link answered with a content type that is not `image/*`.
+    BadContentType,
+    /// The link could not be fetched at all.
+    Fetch,
+}
+
 /// One answer to a GET made while following a picture link.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FetchReply {
@@ -1518,6 +1582,54 @@ mod tests {
                 "{location}"
             );
             assert_eq!(fetcher.asked().len(), 1, "{location}");
+        }
+    }
+
+    /// The kind of a failure names what went wrong and holds nothing
+    /// secret: the text of a fetch failure may carry the link that was
+    /// asked for, and the kind leaves it out.
+    #[test]
+    fn the_kind_of_a_failure_carries_no_text_of_its_own() {
+        let cases = [
+            (IngestError::Http(500), IngestErrorKind::Http),
+            (
+                IngestError::UnreadableReply,
+                IngestErrorKind::UnreadableReply,
+            ),
+            (IngestError::NoImage, IngestErrorKind::NoImage),
+            (
+                IngestError::TooManyImages,
+                IngestErrorKind::TooManyImages,
+            ),
+            (IngestError::TooLarge, IngestErrorKind::TooLarge),
+            (IngestError::BadDataUrl, IngestErrorKind::BadDataUrl),
+            (IngestError::BadBase64, IngestErrorKind::BadBase64),
+            (
+                IngestError::UnsupportedFormat,
+                IngestErrorKind::UnsupportedFormat,
+            ),
+            (IngestError::BadUrl, IngestErrorKind::BadUrl),
+            (IngestError::BlockedHost, IngestErrorKind::BlockedHost),
+            (
+                IngestError::BlockedRedirect,
+                IngestErrorKind::BlockedRedirect,
+            ),
+            (
+                IngestError::TooManyRedirects,
+                IngestErrorKind::TooManyRedirects,
+            ),
+            (IngestError::BadRedirect, IngestErrorKind::BadRedirect),
+            (
+                IngestError::BadContentType,
+                IngestErrorKind::BadContentType,
+            ),
+            (
+                IngestError::Fetch("failed to GET https://images.example.com/a.png?key=SECRET".to_string()),
+                IngestErrorKind::Fetch,
+            ),
+        ];
+        for (error, kind) in cases {
+            assert_eq!(error.kind(), kind);
         }
     }
 }
