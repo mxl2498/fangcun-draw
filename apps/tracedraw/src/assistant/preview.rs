@@ -186,6 +186,90 @@ mod tests {
         close(a.x0, b.x0) && close(a.y0, b.y0) && close(a.x1, b.x1) && close(a.y1, b.y1)
     }
 
+    // The DesignSuite performance case: 50 columns by 20 rows, selecting
+    // the last rectangle of each row so the selection spans the drawing.
+    fn thousand_rectangles() -> App {
+        let mut doc = Document::default();
+        let mut selection = Vec::new();
+        for row in 0..20 {
+            for column in 0..50 {
+                let id = doc.ids_mut().shape();
+                let x = f64::from(column) * 4.0;
+                let y = f64::from(row) * 4.0;
+                let shape = tracedraw_core::Shape::new(
+                    id,
+                    ShapeKind::Rect {
+                        rect: Rect::new(x, y, x + 2.0, y + 2.0),
+                        radius: 0.0,
+                        corners: None,
+                    },
+                );
+                doc.pages[0].layers[0].shapes.push(shape);
+                if column == 49 {
+                    selection.push(id);
+                }
+            }
+        }
+        let mut app = App::headless();
+        app.page = doc.pages[0].id;
+        app.engine = Engine::new(doc);
+        app.select(selection);
+        app
+    }
+
+    #[test]
+    fn twenty_of_a_thousand_move_only_in_the_preview() {
+        let app = thousand_rectangles();
+        let original = app.doc().clone();
+        let selection = app.selection.clone();
+        let revision = app.engine.revision();
+        let undo = app.engine.undo_len();
+        let dirty = app.engine.is_dirty();
+        assert_eq!(original.pages[0].layers[0].shapes.len(), 1_000);
+        let preview = build(&app, MoveDirection::Right, 3.0).expect("preview");
+        assert_eq!(preview.len(), 20);
+        assert!(same_rect(
+            preview.before,
+            Rect::new(196.0, 0.0, 198.0, 78.0)
+        ));
+        assert!(same_rect(preview.after, Rect::new(199.0, 0.0, 201.0, 78.0)));
+        assert!(preview.is_valid(&app));
+        assert_eq!(app.doc(), &original);
+        assert_eq!(app.selection, selection);
+        assert_eq!(app.engine.revision(), revision);
+        assert_eq!(app.engine.undo_len(), undo);
+        assert_eq!(app.engine.is_dirty(), dirty);
+    }
+
+    // Time only the local build. The first preview on this drawing is
+    // separate from the 30 warm samples, and the shared CI clock is no gate.
+    #[test]
+    #[ignore = "manual timing: run in release mode with --ignored --nocapture"]
+    fn thousand_object_preview_latency() {
+        let app = thousand_rectangles();
+        let measure = || {
+            let start = web_time::Instant::now();
+            let preview = build(&app, MoveDirection::Right, 3.0).expect("preview");
+            let elapsed = start.elapsed();
+            assert_eq!(preview.len(), 20);
+            assert!(same_rect(preview.after, Rect::new(199.0, 0.0, 201.0, 78.0)));
+            elapsed
+        };
+        let first = measure();
+        let mut samples: Vec<_> = (0..30).map(|_| measure()).collect();
+        samples.sort_unstable();
+        // Nearest rank: 15th and 29th of 30, respectively.
+        let percentile = |p: usize| samples[(samples.len() * p).div_ceil(100) - 1];
+        eprintln!(
+            "preview {}/{}: 1000 objects, 20 selected, first {first:?}, n={}, P50 {:?}, P95 {:?} (target 250 ms)",
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+            samples.len(),
+            percentile(50),
+            percentile(95),
+        );
+    }
+
     /// A preview shows the old and the new box; switching between them,
     /// and just holding the preview, leaves the original document, its
     /// history and its saved state exactly as they were.
