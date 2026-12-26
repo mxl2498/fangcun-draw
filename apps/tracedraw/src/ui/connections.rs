@@ -377,7 +377,7 @@ fn capability_checks(app: &mut App, ui: &mut Ui, keys: &(String, String)) {
             .color(Tokens::text_dim())
             .size(11.0),
     );
-    let busy = panel.busy();
+    let can_start = app.ai_features_on() && !panel.busy();
     let mut start: Option<CheckCapability> = None;
     for capability in CheckCapability::ALL {
         ui.add_space(3.0);
@@ -415,7 +415,7 @@ fn capability_checks(app: &mut App, ui: &mut Ui, keys: &(String, String)) {
             if declared {
                 pressed = ui
                     .add_enabled(
-                        !busy,
+                        can_start,
                         crate::ui::btn_icons::Ib::with_text(button_key, tr(button_key)),
                     )
                     .clicked();
@@ -435,7 +435,7 @@ fn capability_checks(app: &mut App, ui: &mut Ui, keys: &(String, String)) {
                     .size(11.0),
             );
         }
-        if pressed && start.is_none() {
+        if can_start && pressed && start.is_none() {
             start = Some(capability);
         }
     }
@@ -646,5 +646,85 @@ mod render_tests {
         assert!(all.contains(&tr("conn.cap_state_passed")), "{drawn:?}");
         assert!(all.contains(&tr("conn.cap_err_unauthorized")), "{drawn:?}");
         assert!(all.contains(&tr("conn.cap_again")), "{drawn:?}");
+    }
+
+    #[test]
+    fn disabled_ai_blocks_new_and_repeated_capability_checks() {
+        for language in ["en", "zh-CN"] {
+            crate::i18n::with_thread_language(language, check_capability_buttons);
+        }
+    }
+
+    fn check_capability_buttons() {
+        let mut app = App::headless();
+        // No session or environment key: a click that reaches start records
+        // EmptySecret immediately, without sending a real request.
+        app.settings.connections.text.key_ref.clear();
+        app.settings.connections.image.key_ref.clear();
+        let ctx = crate::theme::ui_context();
+        let frame = |app: &mut App, events| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(480.0, 680.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| capability_checks(app, ui, &Default::default()),
+            );
+            output.textures_delta.clear();
+            output.shapes
+        };
+        for cap in [CheckCapability::Text, CheckCapability::Image] {
+            app.settings.connections.text.text = cap == CheckCapability::Text;
+            app.settings.connections.image.images = cap == CheckCapability::Image;
+            for initial in [Outcome::Unchecked, Outcome::Failed(Failure::Unauthorized)] {
+                let mut checks = CapabilityChecks::new();
+                checks.record(cap, initial.clone());
+                app.assistant_capabilities =
+                    crate::assistant::capability_panel::CapabilityPanel::with_checks(checks);
+                let label = tr(if initial.unchecked() {
+                    "conn.cap_run"
+                } else {
+                    "conn.cap_again"
+                });
+                for enabled in [false, true] {
+                    app.settings.ai_enabled = enabled;
+                    frame(&mut app, vec![]);
+                    let pos = frame(&mut app, vec![])
+                        .iter()
+                        .find_map(|clip| match &clip.shape {
+                            egui::Shape::Text(t) if t.galley.text() == label => {
+                                Some(t.pos + t.galley.size() * 0.5)
+                            }
+                            _ => None,
+                        })
+                        .expect("declared capability button");
+                    for pressed in [true, false] {
+                        frame(
+                            &mut app,
+                            vec![
+                                egui::Event::PointerMoved(pos),
+                                egui::Event::PointerButton {
+                                    pos,
+                                    button: egui::PointerButton::Primary,
+                                    pressed,
+                                    modifiers: egui::Modifiers::NONE,
+                                },
+                            ],
+                        );
+                    }
+                    let expected = if enabled {
+                        Outcome::Failed(Failure::Config(ConfigError::EmptySecret))
+                    } else {
+                        initial.clone()
+                    };
+                    assert_eq!(app.assistant_capabilities.outcome(cap), &expected);
+                    assert!(!app.assistant_capabilities.busy());
+                }
+            }
+        }
     }
 }
