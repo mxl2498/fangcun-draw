@@ -2488,6 +2488,31 @@ mod tests {
         out.textures_delta.clear();
     }
 
+    #[test]
+    fn tools_ai_generate_follows_the_switch_but_settings_remain_available() {
+        let ctx = crate::theme::ui_context();
+        let mut app = App::headless();
+        let revision = app.engine.revision();
+        for enabled in [false, true, false] {
+            app.settings.ai_enabled = enabled;
+            if app.docker_open(DockerTab::AiGenerate) {
+                app.close_docker(DockerTab::AiGenerate);
+            }
+            run_frame(&ctx, |ui| {
+                let key = "menu.tools.ai_generate";
+                assert!(commands(&mut app, ui.ctx()).iter().any(|e| e.key == key));
+                assert_eq!(run_command(&mut app, ui.ctx(), key), enabled);
+                assert_eq!(app.docker_open(DockerTab::AiGenerate), enabled);
+            });
+        }
+        run_frame(&ctx, |ui| {
+            assert!(run_command(&mut app, ui.ctx(), "menu.tools.options_ai"));
+        });
+        assert!(matches!(app.dialog, Dialog::Options));
+        assert!(!app.ai_features_on());
+        assert_eq!(app.engine.revision(), revision);
+    }
+
     /// A frame of the whole window with `events` as its input.
     fn root_frame(ctx: &Context, app: &mut App, events: Vec<egui::Event>) {
         let input = egui::RawInput {
@@ -6853,7 +6878,7 @@ fn tools_menu(app: &mut App, ui: &mut Ui) {
     sub(ui, "menu.tools.plugins", |ui| {
         crate::plugins::menu_items(app, ui)
     });
-    if item(ui, "menu.tools.ai_generate", "", true) {
+    if item(ui, "menu.tools.ai_generate", "", app.ai_features_on()) {
         app.open_ai_generate();
     }
     if item(ui, "menu.tools.workflow", "", true) {
