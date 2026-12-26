@@ -21,7 +21,8 @@ Each translation is compared with `en.toml`:
   placeholder  the `{name}` fields of a value differ from those of the
                English text (`{n}`, `{ref}`, `{dir}`, `{mm}`, ...); the
                arguments of `trf` then land in the wrong place or are
-               shown as they are written.
+               shown as they are written. Unbalanced or nested braces
+               also fail, even when the field names still match.
   extra        the translation has a key `en.toml` does not (a renamed or
                misspelt key: the real one is reported missing as well).
   malformed    a line that is neither blank, a comment, a `[table]` line
@@ -31,13 +32,9 @@ Each translation is compared with `en.toml`:
 Exit code 0: no problem; 1: a check above failed; 2: the check could not
 run (a missing folder or file, an unreadable file, no English source).
 
-KNOWN_DUPLICATES lists the duplicate keys the shipped files already have.
-They are reported as baseline warnings and do not fail the check, so a
-change that adds a new duplicate fails without also demanding the old
-ones be fixed. Remove an entry from the list when its file is fixed;
-`--no-baseline` makes every duplicate fail. KNOWN_EMPTY and
-KNOWN_PLACEHOLDERS do the same for the other two checks (both are empty
-today: the shipped files have no blank value and no wrong placeholder).
+The shipped baseline sets are empty. Every duplicate, blank value or
+wrong placeholder fails by default. Use `--no-baseline` to ignore any
+local exemptions in these sets.
 
 `extra` never fails: an unused key costs a few bytes, and a translation
 that lost a key is reported missing anyway. The keys listed as extra are
@@ -54,14 +51,8 @@ import sys
 LANG_DIR = os.path.join("apps", "tracedraw", "lang")
 SOURCE = "en"
 
-# Duplicate keys the shipped files already have, as `(code, key)`. Found
-# by this check on the language files of #213.
-KNOWN_DUPLICATES = {
-    ("en", "options.open_grid_panel_tip"),
-    ("hu", "github.repository"),
-    ("hu", "options.open_grid_panel_tip"),
-    ("ko", "options.open_grid_panel_tip"),
-}
+# Keep previously removed duplicates subject to the same checks as new keys.
+KNOWN_DUPLICATES = set()
 
 # Blank values the shipped files already have, as `(code, key)`.
 KNOWN_EMPTY = set()
@@ -77,10 +68,10 @@ MALFORMED = "malformed"
 
 
 def read_text(path):
-    """A language file as text: a BOM dropped, line ends as `\n`."""
+    """Rust str::lines splits on LF or CRLF and keeps a lone CR inside the line."""
     with open(path, "rb") as f:
         data = f.read()
-    return data.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
+    return data.decode("utf-8-sig").replace("\r\n", "\n")
 
 
 def value_of(rest):
@@ -220,7 +211,9 @@ def compare(english, other, baseline=True):
         if key not in english.table:
             continue
         want_f, got_f = placeholders(english.table[key]), placeholders(got)
-        if want_f != got_f:
+        if got.count("{") != len(got_f) or got.count("}") != len(got_f):
+            report.fail("placeholder", f"{key}  unbalanced or nested braces  {other.where(key)}")
+        elif want_f != got_f:
             text = f"{key}  en {fields(want_f)} -> {fields(got_f)}  {other.where(key)}"
             if known(baseline, KNOWN_PLACEHOLDERS, other.code, key):
                 report.warn("placeholder", text + "  [known, baseline]")
@@ -334,7 +327,7 @@ def main(argv=None):
     ap.add_argument(
         "--no-baseline",
         action="store_true",
-        help="also fail on the duplicate keys the shipped files already have",
+        help="fail even on keys listed in a local baseline",
     )
     ap.add_argument("--quiet", action="store_true", help="print nothing, only the exit code")
     a = ap.parse_args(argv)
