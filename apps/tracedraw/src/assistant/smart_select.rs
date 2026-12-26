@@ -668,11 +668,12 @@ mod tests {
     #[test]
     fn another_page_is_never_searched() {
         let mut app = App::headless();
-        let first = rect(&mut app, 10.0, solid(red()));
+        // A text can serve as the reference for all four conditions, including font size.
+        let label = || vec![TextSpan::new("Label", "Arial", 12.0)];
+        let first = text(&mut app, 10.0, label());
         app.add_page();
-        let second = rect(&mut app, 10.0, solid(red()));
+        let second = text(&mut app, 10.0, label());
         app.goto_page(0);
-        // The page's only rectangle is the reference itself.
         for condition in SmartSelectCondition::ALL {
             assert_eq!(condition.matching(&app, first), vec![first]);
         }
