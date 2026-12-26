@@ -125,7 +125,9 @@ fn instruction_section(app: &mut App, ui: &mut Ui) {
         .id(box_id)
         .desired_width(f32::INFINITY)
         .desired_rows(2)
-        .char_limit(2000)
+        // Keep one overflow character so a clipped paste cannot become a
+        // valid instruction after losing its final placeholder.
+        .char_limit(crate::assistant::variables::MAX_TEMPLATE_LEN + 1)
         .hint_text(tr("assistant.input_hint"));
     let response = ui.add(edit);
     let has_focus = response.has_focus();
@@ -138,7 +140,8 @@ fn instruction_section(app: &mut App, ui: &mut Ui) {
     let mut stop_clicked = false;
     let mut submit_clicked = false;
     let mut cancel_clicked = false;
-    let can_submit = !composing && !app.assistant_panel.input.trim().is_empty();
+    let valid_template = variable_preview(app, ui);
+    let can_submit = valid_template && !composing && !app.assistant_panel.input.trim().is_empty();
     let submit_key = "assistant.input_submit";
     let cancel_key = "assistant.preview_cancel";
     ui.horizontal_wrapped(|ui| {
@@ -177,11 +180,18 @@ fn instruction_section(app: &mut App, ui: &mut Ui) {
         PanelStatus::WaitingForApply { .. } | PanelStatus::Applied { .. } => Tokens::ACCENT,
         _ => Tokens::text_dim(),
     };
-    ui.label(
-        egui::RichText::new(panel_input::status_text(app))
-            .color(color)
-            .size(12.0),
+    // A previous "applied" notice should not read like a result of this draft.
+    let idle = matches!(
+        status,
+        PanelStatus::Ready { .. } | PanelStatus::Applied { .. }
     );
+    if !idle || !app.assistant_panel.input.contains(['{', '}']) {
+        ui.label(
+            egui::RichText::new(panel_input::status_text(app))
+                .color(color)
+                .size(12.0),
+        );
+    }
     if let Some(notice) = app.assistant_panel.notice {
         if let Some(text) = panel_input::notice_text(notice) {
             ui.label(
@@ -219,11 +229,69 @@ fn instruction_section(app: &mut App, ui: &mut Ui) {
         app.assistant_panel.clarification = None;
         panel_input::cancel_pending(app);
     }
-    if submit_clicked || action == BoxAction::Submit {
+    if can_submit && (submit_clicked || action == BoxAction::Submit) {
         let _ = panel_input::submit(app);
     }
 
     clarification_ui(app, ui, anchor);
+}
+
+/// Render only local data. A literal or malformed template stays editable,
+/// but neither Enter nor the submit button can build a command from it.
+fn variable_preview(app: &mut App, ui: &mut Ui) -> bool {
+    use crate::assistant::panel_input::{template_preview, TemplatePreview};
+    use crate::assistant::variables::{VarError, DEFAULT_N};
+
+    if app.assistant_panel.input.is_empty()
+        && app.assistant_sequence.is_none()
+        && app.assistant_preview.is_none()
+    {
+        ui.label(
+            egui::RichText::new(tr("assistant.variable_help"))
+                .color(Tokens::text_dim())
+                .size(11.0),
+        );
+    }
+    if app.assistant_panel.input.contains("{n}") {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(tr("assistant.variable_count"));
+            let mut count = app.assistant_panel.variable_count.unwrap_or(DEFAULT_N);
+            let edit = egui::DragValue::new(&mut count).range(1..=usize::MAX);
+            if ui
+                .add_sized([76.0, 28.0], edit)
+                .rich_tip(tr("assistant.variable_help"))
+                .changed()
+            {
+                app.assistant_panel.variable_count = Some(count);
+            }
+        });
+    }
+    let (key, value, ready) = match template_preview(app) {
+        TemplatePreview::Plain => return true,
+        TemplatePreview::Resolved(text) => ("assistant.variable_result", Some(text), true),
+        TemplatePreview::Literal(text) => ("assistant.variable_literal", Some(text), false),
+        TemplatePreview::Invalid(error) => {
+            let key = match error {
+                VarError::UnknownVariable(_) => "assistant.variable_unknown",
+                VarError::InvalidDistance => "assistant.variable_distance",
+                VarError::TemplateTooLong | VarError::OutputTooLong => "assistant.variable_long",
+                VarError::UnclosedBrace | VarError::UnexpectedClose | VarError::EmptyName => {
+                    "assistant.variable_syntax"
+                }
+            };
+            (key, None, false)
+        }
+    };
+    let color = if ready {
+        Tokens::text_dim()
+    } else {
+        ui.visuals().warn_fg_color
+    };
+    ui.label(egui::RichText::new(tr(key)).color(color).size(12.0));
+    if let Some(value) = value {
+        ui.add(egui::Label::new(egui::RichText::new(value).color(Tokens::text())).wrap());
+    }
+    ready
 }
 
 /// The clarification overlay (B08): "放大"/"缩小" asks whether the font
@@ -1535,6 +1603,98 @@ mod render_tests {
                 .any(|t| *t == tr("assistant.status_waiting_selection")),
             "{drawn:?}"
         );
+    }
+
+    #[test]
+    fn variable_preview_tracks_selection_pages_and_document_switches() {
+        let mut app = App::headless();
+        let id = app
+            .new_shape(ShapeKind::Rect {
+                rect: Rect::new(10.0, 10.0, 40.0, 30.0),
+                radius: 0.0,
+                corners: None,
+            })
+            .expect("rectangle");
+        app.select(vec![id]);
+        app.assistant_panel.input = "{selection} | {page}/{pages} | {mm} | {n}".into();
+        app.assistant_panel.variable_count = Some(4);
+        let ctx = crate::theme::ui_context();
+        let rendered = |app: &mut App| texts_in(app, 260.0, &ctx);
+        assert!(rendered(&mut app).contains(&"1 | 1/1 | 3 | 4".into()));
+        app.select(Vec::new());
+        assert!(rendered(&mut app).contains(&"0 | 1/1 | 3 | 4".into()));
+        app.new_document();
+        app.add_page();
+        app.goto_page(1);
+        assert!(rendered(&mut app).contains(&"0 | 2/2 | 3 | 4".into()));
+        app.switch_document(0);
+        assert!(rendered(&mut app).contains(&"0 | 1/1 | 3 | 4".into()));
+        assert!(app.assistant_sequence.is_none());
+    }
+
+    #[test]
+    fn invalid_or_literal_variables_show_the_reason_and_ignore_enter() {
+        let mut app = App::headless();
+        for (input, key) in [
+            ("{oops} 上移 3 毫米", "assistant.variable_unknown"),
+            ("{} 上移 3 毫米", "assistant.variable_syntax"),
+            ("{{page}} 上移 3 毫米", "assistant.variable_literal"),
+        ] {
+            app.assistant_panel.input = input.into();
+            assert!(texts(&mut app, 260.0).contains(&tr(key)));
+            let enter = key_event(egui::Key::Enter, egui::Modifiers::NONE);
+            panel_frame(&mut app, 260.0, vec![enter]);
+            assert_eq!(app.assistant_panel.input, input);
+            assert!(app.assistant_panel.notice.is_none());
+            assert!(app.assistant_sequence.is_none());
+        }
+    }
+
+    #[test]
+    fn a_paste_never_submits_a_truncated_template_or_plain_command() {
+        use crate::assistant::variables::MAX_TEMPLATE_LEN;
+        let mut app = App::headless();
+        let id = app
+            .new_shape(ShapeKind::Rect {
+                rect: Rect::new(10.0, 10.0, 40.0, 30.0),
+                radius: 0.0,
+                corners: None,
+            })
+            .expect("rectangle");
+        app.select(vec![id]);
+        let revision = app.engine.revision();
+        let enter = || key_event(egui::Key::Enter, egui::Modifiers::NONE);
+        let template = "上移 {mm} 毫米";
+        let plain = "上移 3 毫米";
+        let boundary = format!(
+            "{template}{}",
+            " ".repeat(MAX_TEMPLATE_LEN - template.len())
+        );
+        for input in [
+            // The old input box discarded the final unknown placeholder.
+            format!("{template:<2000}{{oops}}"),
+            format!("{plain:<4096}{{oops}}"),
+            format!("{plain:<4096}"),
+            format!("{boundary} "),
+        ] {
+            app.assistant_panel.input.clear();
+            let ctx = panel_frame(&mut app, 320.0, vec![egui::Event::Paste(input)]);
+            run_panel_frame(&mut app, &ctx, 320.0, vec![enter()]);
+            assert!(
+                app.assistant_sequence.is_none(),
+                "submitted a partial command"
+            );
+            assert!(!app.assistant_panel.input.is_empty());
+            assert!(app.assistant_panel.notice.is_none());
+            assert_eq!(app.engine.revision(), revision);
+        }
+        // A multibyte template at exactly the byte limit is still valid.
+        app.assistant_panel.input.clear();
+        let ctx = panel_frame(&mut app, 320.0, vec![egui::Event::Paste(boundary.clone())]);
+        assert_eq!(app.assistant_panel.input, boundary);
+        run_panel_frame(&mut app, &ctx, 320.0, vec![enter()]);
+        assert!(app.assistant_sequence.is_some());
+        assert_eq!(app.engine.revision(), revision);
     }
 
     /// A sequence preview lists each step with its difference and offers

@@ -25,6 +25,7 @@ use crate::assistant::batch::BatchError;
 use crate::assistant::intent::{self, Intent, ParseError};
 use crate::assistant::movement::MoveDirection;
 use crate::assistant::sequence::{self, SequenceError, SequencePreview};
+use crate::assistant::variables::{self, VarError, Variables};
 use egui::{Event, ImeEvent, Key, Modifiers};
 use tracedraw_core::ShapeId;
 
@@ -491,7 +492,7 @@ pub fn status(app: &App) -> PanelStatus {
     if let Some(preview) = app.assistant_sequence.as_ref() {
         if preview.is_valid(app) {
             return PanelStatus::WaitingForApply {
-                count: preview.len(),
+                count: preview.snapshot.len(),
             };
         }
         return PanelStatus::PreviewStale;
@@ -633,10 +634,54 @@ pub fn merge_intents(previous: &[Intent], next: &[Intent]) -> Vec<Intent> {
     merged
 }
 
+/// E17. The instruction box never sends escaped, literal braces to the
+/// lenient command parser, even when a valid move follows them.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum TemplatePreview {
+    Plain,
+    Resolved(String),
+    Literal(String),
+    Invalid(VarError),
+}
+
+/// Re-sample at paint and submit time. Never cache another drawing's values.
+pub(crate) fn template_preview(app: &App) -> TemplatePreview {
+    let input = &app.assistant_panel.input;
+    // TextEdit counts characters, not UTF-8 bytes. Reject its overflow
+    // marker even when truncation removed every brace. Actual templates
+    // still go through interpolate's stricter byte limit below.
+    if input.chars().nth(variables::MAX_TEMPLATE_LEN).is_some() {
+        return TemplatePreview::Invalid(VarError::TemplateTooLong);
+    }
+    if !input.contains(['{', '}']) {
+        return TemplatePreview::Plain;
+    }
+    let distance = app.assistant_move.distance_text.trim();
+    let mut vars = Variables::sample(app);
+    if !distance.is_empty() {
+        // interpolate checks the distance only if the template uses {mm}.
+        vars.mm = crate::assistant::movement::parse_distance(distance).unwrap_or(f64::NAN);
+    }
+    if let Some(count) = app.assistant_panel.variable_count {
+        vars.n = count;
+    }
+    match variables::interpolate(input, &vars) {
+        Ok(text) if text.contains(['{', '}']) => TemplatePreview::Literal(text),
+        Ok(text) => TemplatePreview::Resolved(text),
+        Err(error) => TemplatePreview::Invalid(error),
+    }
+}
+
 /// Submit the instruction box's text: clarify, parse, build a preview, or
 /// continue the previous batch. Never edits the drawing directly.
 pub fn submit(app: &mut App) -> SubmitOutcome {
-    let text = app.assistant_panel.input.trim().to_string();
+    let text = match template_preview(app) {
+        TemplatePreview::Plain => app.assistant_panel.input.trim().to_string(),
+        TemplatePreview::Resolved(text) => text,
+        TemplatePreview::Literal(_) | TemplatePreview::Invalid(_) => {
+            return SubmitOutcome::Unparsed(ParseError::Unrecognized);
+        }
+    };
     if text.is_empty() {
         return SubmitOutcome::Empty;
     }
@@ -891,6 +936,8 @@ fn same_selection(selection: &[ShapeId], ids: &[ShapeId]) -> bool {
 pub struct PanelState {
     /// The text in the instruction box.
     pub input: String,
+    /// Optional session value for {n}, independent of the active document.
+    pub variable_count: Option<usize>,
     /// The input method's composition state for the box.
     pub ime: ImeTracker,
     /// The clarification waiting for a choice, if any.
@@ -1148,6 +1195,63 @@ mod tests {
             clarify("放大").expect("clarify").direction,
             ScaleDirection::Grow
         );
+    }
+
+    #[test]
+    fn templates_sample_live_values_and_only_apply_an_explicit_preview() {
+        let mut app = App::headless();
+        let id = rect(&mut app);
+        app.select(vec![id]);
+        let revision = app.engine.revision();
+        app.assistant_panel.input = "把 {selection} 个对象上移 {mm} 毫米，右移 {n} 毫米".into();
+        assert_eq!(
+            template_preview(&app),
+            TemplatePreview::Resolved("把 1 个对象上移 3 毫米，右移 1 毫米".into())
+        );
+        app.assistant_move.distance_text = "2,5".into();
+        app.assistant_panel.variable_count = Some(4);
+        assert!(matches!(
+            submit(&mut app),
+            SubmitOutcome::Previewed { steps: 2, .. }
+        ));
+        assert_eq!(status(&app), PanelStatus::WaitingForApply { count: 1 });
+        assert_eq!(app.engine.revision(), revision);
+        assert_eq!(
+            apply_current(&mut app),
+            ApplyOutcome::Applied { steps: 2, count: 1 }
+        );
+        assert!((bounds(&app, id).y0 - 7.5).abs() < 0.01);
+        assert!((bounds(&app, id).x0 - 14.0).abs() < 0.01);
+        app.undo();
+        assert!((bounds(&app, id).y0 - 10.0).abs() < 0.01);
+        assert!((bounds(&app, id).x0 - 10.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn malformed_and_literal_templates_never_reach_the_command_parser() {
+        let mut app = App::headless();
+        let id = rect(&mut app);
+        app.select(vec![id]);
+        let revision = app.engine.revision();
+        app.assistant_move.distance_text = "3 毫米，再上移 5".into();
+        for input in [
+            "{unknown} 上移 3 毫米",
+            "{ 上移 3 毫米",
+            "{{page}} 上移 3 毫米",
+            "上移 {mm} 毫米",
+        ] {
+            app.assistant_panel.input = input.into();
+            assert!(matches!(submit(&mut app), SubmitOutcome::Unparsed(_)));
+            assert_eq!(app.assistant_panel.input, input);
+            assert!(app.assistant_sequence.is_none());
+            assert!(app.assistant_panel.clarification.is_none());
+        }
+        app.assistant_panel.input = "上移 {n} 毫米".into();
+        assert_eq!(
+            template_preview(&app),
+            TemplatePreview::Resolved("上移 1 毫米".into())
+        );
+        assert_eq!(app.engine.revision(), revision);
     }
 
     #[test]
