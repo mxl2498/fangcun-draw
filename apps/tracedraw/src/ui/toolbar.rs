@@ -1658,6 +1658,52 @@ fn unit_value(ui: &mut Ui, app: &App, label: &str, mm: &mut f64, speed: f64) -> 
     r.changed()
 }
 
+/// The style-only brush keeps the ordinary eyedropper's saved options
+/// intact. A sample can be used repeatedly until cancelled or replaced.
+fn property_brush_bar(app: &mut App, ui: &mut Ui) -> bool {
+    if ui
+        .iselectable(app.property_brush, "eyedropper.copy_style")
+        .rich_tip(crate::ui::tips::keyed("eyedropper.copy_style"))
+        .clicked()
+    {
+        app.toggle_property_brush();
+    }
+    if !app.property_brush {
+        return false;
+    }
+    let source = app.brush_source();
+    let ready = source.is_some_and(|id| app.selection.iter().any(|&target| target != id));
+    if ui
+        .add_enabled(
+            ready,
+            crate::ui::btn_icons::Ib::new("eyedropper.apply_selection"),
+        )
+        .rich_tip(crate::ui::tips::keyed("eyedropper.apply_selection"))
+        .rich_disabled_tip(crate::ui::tips::keyed("eyedropper.apply_selection"))
+        .clicked()
+    {
+        app.brush_attributes(&app.selection.clone());
+    }
+    if ui
+        .add_enabled(
+            source.is_some(),
+            crate::ui::btn_icons::Ib::new("eyedropper.cancel_sample"),
+        )
+        .rich_tip(crate::ui::tips::keyed("eyedropper.cancel_sample"))
+        .clicked()
+    {
+        app.cancel_brush_sample();
+        app.status = tr("hint.bar_attrs");
+    }
+    let hint = if app.brush_source().is_some() {
+        "hint.bar_attrs_apply"
+    } else {
+        "hint.bar_attrs"
+    };
+    crate::ui::propbar::bar_hint(ui, tr(hint));
+    true
+}
+
 pub fn property_bar(app: &mut App, ui: &mut Ui) {
     if app.pixel_edit.is_some() {
         crate::ui::pixel_mode::property_bar(app, ui);
@@ -2232,6 +2278,9 @@ pub fn property_bar(app: &mut App, ui: &mut Ui) {
                 }
             }
             Tool::AttributesEyedropper => {
+                if property_brush_bar(app, ui) {
+                    return;
+                }
                 let has = app.eyedropper_attrs.is_some();
                 if ui
                     .iselectable(!app.eyedropper_apply, "toolbar.select_attrs")

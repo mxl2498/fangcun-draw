@@ -1644,6 +1644,10 @@ pub struct App {
     pub text_align: tracedraw_core::TextAlign,
     pub eyedropper_color: Option<Color>,
     pub eyedropper_attrs: Option<crate::eyedropper::SampledAttrs>,
+    /// The source for style-only painting. Neither the drawing id nor
+    /// this mode is part of the saved Attributes Eyedropper settings.
+    pub eyedropper_source: Option<(u64, PageId, ShapeId)>,
+    pub property_brush: bool,
     pub eyedropper_groups: crate::eyedropper::AttrGroups,
     /// Apply mode (after a sample) versus Select mode.
     pub eyedropper_apply: bool,
@@ -4095,6 +4099,8 @@ impl App {
             text_align: tracedraw_core::TextAlign::Left,
             eyedropper_color: None,
             eyedropper_attrs: None,
+            eyedropper_source: None,
+            property_brush: false,
             eyedropper_groups: Default::default(),
             eyedropper_apply: false,
             eyedropper_shift_tap: None,
@@ -8173,6 +8179,7 @@ impl App {
         // (#2701). The colour is kept for the Color docker's Use.
         if self.tool != tool && matches!(tool, Tool::ColorEyedropper | Tool::AttributesEyedropper) {
             self.eyedropper_apply = false;
+            self.property_brush = false;
         }
         self.set_tool(tool);
         self.tool_chosen = self.tool_chosen.wrapping_add(1);

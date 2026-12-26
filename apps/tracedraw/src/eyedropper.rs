@@ -1337,7 +1337,10 @@ impl App {
     /// Read every attribute group from the object under `p` (locked
     /// objects included).
     pub fn sample_attrs_at(&self, p: Point) -> Option<SampledAttrs> {
-        let id = self.hit_test_to_read(p)?;
+        self.sample_attrs_from(self.hit_test_to_read(p)?, p)
+    }
+
+    fn sample_attrs_from(&self, id: ShapeId, p: Point) -> Option<SampledAttrs> {
         let (_, s) = self.doc().shape(id).ok()?;
         // The outline, fill and text of the object clicked inside a
         // group or clip frame, which shows them (#1550: a group has none
@@ -1389,16 +1392,51 @@ impl App {
         let Ok((_, s)) = self.doc().shape(id) else {
             return false;
         };
-        let s = s.clone();
+        let cmds = Self::attribute_commands(s, a, g);
+        self.run_attribute_commands(&cmds)
+    }
+
+    fn run_attribute_commands(&mut self, cmds: &[Command]) -> bool {
+        if cmds.is_empty() {
+            return false;
+        }
+        if let Err(e) = self.engine.run_batch("Copy Attributes", cmds) {
+            self.status = e.to_string();
+            return false;
+        }
+        true
+    }
+
+    fn attribute_commands(
+        s: &tracedraw_core::Shape,
+        a: &SampledAttrs,
+        g: AttrGroups,
+    ) -> Vec<Command> {
+        let id = s.id;
         let mut cmds = Vec::new();
         let shapes = vec![id];
-        let targets = [s.clone()];
+        let targets = std::slice::from_ref(s);
         if g.fill {
-            let src = a.fill_source.as_deref().unwrap_or(&s);
-            cmds.extend(crate::copy_props::fill_commands(&a.fill, src, &targets));
+            let src = a.fill_source.as_deref().unwrap_or(s);
+            cmds.extend(crate::copy_props::fill_commands(&a.fill, src, targets));
         }
         if g.outline && !(a.from_picture && a.stroke.is_none()) {
-            cmds.extend(crate::copy_props::clear_character_outlines(&targets));
+            for mut command in crate::copy_props::clear_character_outlines(targets) {
+                // Both colour resets replace the entire text kind. Do not
+                // restore old character fills when clearing outlines.
+                if let Command::SetShapeKind {
+                    kind: ShapeKind::Text { spans, .. },
+                    ..
+                } = &mut command
+                {
+                    if g.fill {
+                        for span in spans {
+                            span.fill = None;
+                        }
+                    }
+                }
+                cmds.push(command);
+            }
             cmds.push(Command::SetStroke {
                 shapes: shapes.clone(),
                 stroke: a.stroke.clone(),
@@ -1408,7 +1446,7 @@ impl App {
             if let Some(t) = &a.text {
                 // The kind as the commands above left it (the
                 // characters' own colours let go).
-                let now = crate::copy_props::kind_after(&cmds, &s);
+                let now = crate::copy_props::kind_after(&cmds, s);
                 let mut kind = now.clone();
                 if let ShapeKind::Text { spans, .. } = &mut kind {
                     for sp in spans.iter_mut() {
@@ -1482,13 +1520,99 @@ impl App {
                 transform: t,
             });
         }
-        if cmds.is_empty() {
+        cmds
+    }
+    pub(crate) fn toggle_property_brush(&mut self) {
+        self.property_brush = !self.property_brush;
+        // Leaving the brush must not arm the ordinary eyedropper's
+        // advanced settings (which may include size and position).
+        self.eyedropper_apply = self.brush_source().is_some();
+    }
+
+    /// A style sample belongs to one drawing. A different tab may reuse
+    /// the same shape ids. Do not let a click there apply the old sample.
+    pub(crate) fn brush_source(&self) -> Option<ShapeId> {
+        let (drawing, page, id) = self.eyedropper_source?;
+        (self.property_brush
+            && self.engine.instance() == drawing
+            && page == self.page
+            && self.eyedropper_attrs.is_some())
+        .then_some(id)
+    }
+
+    pub(crate) fn cancel_brush_sample(&mut self) {
+        self.eyedropper_source = None;
+        self.eyedropper_attrs = None;
+        self.eyedropper_apply = false;
+    }
+
+    /// Both a painted object and the explicit selection action go through
+    /// the same all-or-nothing guard. Never fall back to the whole page.
+    pub(crate) fn brush_attributes(&mut self, ids: &[ShapeId]) -> bool {
+        use crate::assistant::guard;
+        let (Some(source), Some(sample)) = (self.brush_source(), self.eyedropper_attrs.as_ref())
+        else {
+            self.status = crate::i18n::tr("hint.bar_attrs");
+            return false;
+        };
+        let mut seen = std::collections::HashSet::new();
+        let targets: Vec<_> = ids
+            .iter()
+            .copied()
+            .filter(|&id| id != source && seen.insert(id))
+            .collect();
+        let report = guard::check_ids(self, &targets, &guard::GuardPolicy::default());
+        if report.total != targets.len() {
+            self.status = crate::i18n::tr("eyedropper.invalid_targets");
             return false;
         }
-        if let Err(e) = self.engine.run_batch("Copy Attributes", &cmds) {
-            self.status = e.to_string();
+        if !report.can_apply() {
+            // The status bar has one line and no detailed guard list.
+            self.status = match report.objects.iter().flat_map(|o| &o.issues).next() {
+                Some(issue) if !report.read_only => issue.message(),
+                _ => report.headline(),
+            };
             return false;
         }
+        // check_ids skips missing objects. A selection from an earlier
+        // frame can also name an object outside this page or a group
+        // containing a locked child. Reject the entire set in these cases.
+        let layers = self.page_layers();
+        let locked = self.locked_ids();
+        let focus = self.focus_target();
+        let mut cmds = Vec::new();
+        for &id in &targets {
+            let Ok((layer, shape)) = self.doc().shape(id) else {
+                self.status = crate::i18n::tr("eyedropper.invalid_targets");
+                return false;
+            };
+            if !layers.iter().any(|l| l.id == layer.id)
+                || !self.layer_in_reach(layer.id)
+                || self.outside_clip_edit(id)
+                || locked.contains(&id)
+                // A stale selection must obey the same scope as a click.
+                // In a focused container only children can be picked, and
+                // the strict guard above already rejects loose children.
+                || focus.is_some_and(|f| {
+                    id != f
+                        || matches!(shape.kind, ShapeKind::Group { .. } | ShapeKind::ClipFrame { .. })
+                })
+            {
+                self.status = crate::i18n::tr("eyedropper.invalid_targets");
+                return false;
+            }
+            // The ordinary eyedropper still honours its saved advanced
+            // options. The brush never applies transforms or other effects.
+            cmds.extend(Self::attribute_commands(
+                shape,
+                sample,
+                AttrGroups::default(),
+            ));
+        }
+        if !self.run_attribute_commands(&cmds) {
+            return false;
+        }
+        self.status = crate::i18n::trf("eyedropper.applied", &[("n", &targets.len().to_string())]);
         true
     }
 
@@ -1501,8 +1625,28 @@ impl App {
     /// first.
     pub fn eyedropper_click(&mut self, p: Point, attributes: bool, shift: bool, resample: bool) {
         if attributes {
-            let apply =
-                self.eyedropper_apply && self.eyedropper_attrs.is_some() && !shift && !resample;
+            if self.property_brush && self.brush_source().is_some() && !shift && !resample {
+                // A locked shape on top must block the click, not let it
+                // through to the object below. In focus, try the empty
+                // interior of that object alone, never the entire page.
+                let target = self.hit_test_to_read(p).or_else(|| {
+                    let Some(id) = self.focus_target() else {
+                        return self.hit_test_inside(p);
+                    };
+                    let (_, s) = self.doc().shape(id).ok()?;
+                    (s.bounds().contains(p) && crate::tools2::point_in_path(&s.page_path(), p))
+                        .then_some(id)
+                });
+                if let Some(id) = target {
+                    self.brush_attributes(&[id]);
+                }
+                return;
+            }
+            let apply = !self.property_brush
+                && self.eyedropper_apply
+                && self.eyedropper_attrs.is_some()
+                && !shift
+                && !resample;
             if apply {
                 if let Some(a) = self.eyedropper_attrs.clone() {
                     let g = self.eyedropper_groups;
@@ -1513,7 +1657,11 @@ impl App {
                 if self.settings.eyedropper_sample_after_apply {
                     self.eyedropper_apply = false;
                 }
-            } else if let Some(a) = self.sample_attrs_at(p) {
+            } else if let Some(id) = self.hit_test_to_read(p) {
+                let Some(a) = self.sample_attrs_from(id, p) else {
+                    return;
+                };
+                self.eyedropper_source = Some((self.engine.instance(), self.page, id));
                 self.eyedropper_attrs = Some(a);
                 self.eyedropper_apply = true;
                 self.status = crate::i18n::tr("status.sampled_attrs");
@@ -1729,8 +1877,8 @@ impl App {
     /// Esc or the Select Color button: back to sampling.
     pub fn eyedropper_reset(&mut self) {
         self.eyedropper_color = None;
-        self.eyedropper_attrs = None;
-        self.eyedropper_apply = false;
+        self.cancel_brush_sample();
+        self.property_brush = false;
         self.mask.picking = false;
     }
 
@@ -1783,6 +1931,287 @@ mod tests {
             corners: None,
         })
         .expect("shape")
+    }
+
+    #[test]
+    fn property_brush_preserves_geometry_and_undoes_every_target_in_one_step() {
+        use tracedraw_core::geometry::Size;
+        let mut app = App::headless();
+        let text = |span, x| ShapeKind::Text {
+            spans: vec![span],
+            origin: Point::new(x, 20.0),
+            frame: Some(Size::new(30.0 + x, 18.0)),
+            align: Default::default(),
+            para: Default::default(),
+            on_path: None,
+        };
+        let mut from = TextSpan::new("Source", "Sans", 18.0);
+        from.bold = true;
+        from.italic = true;
+        let fill = Fill::Solid(Color::rgb8(17, 59, 126));
+        let stroke = Stroke::new(Color::rgb8(74, 17, 66), 0.8);
+        from.fill = Some(fill.clone());
+        from.outline = Some(stroke.clone());
+        let source = app.new_shape(text(from, 0.0)).unwrap();
+        app.run(Command::SetOpacity {
+            shapes: vec![source],
+            opacity: 0.4,
+        });
+        let mask = Effect::Transparency {
+            mask: Fill::Fountain(Default::default()),
+            merge: tracedraw_core::live::MergeMode::Multiply,
+            target: 2,
+        };
+        app.run(Command::SetEffects {
+            shape: source,
+            effects: vec![mask.clone()],
+        });
+        let mut old = TextSpan::new("Keep me", "Serif", 11.0);
+        old.fill = Some(Fill::Solid(Color::rgb8(255, 10, 5)));
+        old.outline = Some(Stroke::new(Color::rgb8(10, 240, 0), 0.3));
+        let word = app.new_shape(text(old, 40.0)).unwrap();
+        let box_id = rect(&mut app, Rect::new(10.0, 70.0, 55.0, 85.0));
+        app.select(vec![word, box_id]);
+        let selection = app.selection.clone();
+        let snapshot =
+            |app: &App| [source, word, box_id].map(|id| app.doc().find_shape(id).unwrap().clone());
+        let before = snapshot(&app);
+        let depth = app.engine.undo_len();
+        app.property_brush = true;
+        // Resolve the text directly so the test does not rely on the host's fonts.
+        app.eyedropper_attrs = app.sample_attrs_from(source, Point::new(2.0, 22.0));
+        app.eyedropper_source = Some((app.engine.instance(), app.page, source));
+        assert!(app.brush_attributes(&[source, word, box_id, word]));
+        assert_eq!(app.selection, selection);
+        assert_eq!(app.engine.undo_len(), depth + 1);
+        let after = snapshot(&app);
+        assert_eq!(after[0], before[0]);
+        for i in 1..=2 {
+            assert_eq!(after[i].fill, fill);
+            assert_eq!(after[i].stroke.as_ref(), Some(&stroke));
+            assert_eq!(after[i].opacity, 0.4);
+            assert_eq!(after[i].effects, vec![mask.clone()]);
+            assert_eq!(after[i].transform, before[i].transform);
+        }
+        assert_eq!(after[2].kind, before[2].kind);
+        let ShapeKind::Text {
+            spans,
+            origin,
+            frame,
+            ..
+        } = &after[1].kind
+        else {
+            panic!("text")
+        };
+        assert_eq!(*origin, Point::new(40.0, 20.0));
+        assert_eq!(*frame, Some(Size::new(70.0, 18.0)));
+        assert_eq!(spans[0].text, "Keep me");
+        assert_eq!(spans[0].font_family, "Sans");
+        assert_eq!(spans[0].size_pt, 18.0);
+        assert!(spans[0].bold && spans[0].italic);
+        assert!(spans[0].fill.is_none() && spans[0].outline.is_none());
+        app.undo();
+        assert_eq!(snapshot(&app), before);
+        app.redo();
+        assert_eq!(snapshot(&app), after);
+    }
+
+    #[test]
+    fn property_brush_repeats_resamples_and_cancels_without_copying_transforms() {
+        let mut app = App::headless();
+        app.settings.treat_all_filled = true;
+        app.settings.eyedropper_sample_after_apply = true;
+        app.property_brush = true;
+        app.eyedropper_groups.size = true;
+        app.eyedropper_groups.rotation = true;
+        app.eyedropper_groups.position = true;
+        app.eyedropper_groups.effects = true;
+        let options = app.eyedropper_groups;
+        let src = rect(&mut app, Rect::new(0.0, 0.0, 10.0, 20.0));
+        let a = rect(&mut app, Rect::new(40.0, 0.0, 65.0, 10.0));
+        let b = rect(&mut app, Rect::new(80.0, 0.0, 95.0, 15.0));
+        let fill = Fill::Solid(Color::rgb8(167, 11, 35));
+        app.run(Command::SetFill {
+            shapes: vec![src],
+            fill: fill.clone(),
+        });
+        let n = app.engine.undo_len();
+        app.eyedropper_click(Point::new(5.0, 5.0), true, false, false);
+        assert_eq!(app.brush_source(), Some(src));
+        assert!(!app.brush_attributes(&[src]));
+        for (i, (id, x)) in [(a, 45.0), (b, 85.0)].into_iter().enumerate() {
+            let before = app.doc().find_shape(id).unwrap().bounds();
+            app.eyedropper_click(Point::new(x, 5.0), true, false, false);
+            assert_eq!(app.engine.undo_len(), n + i + 1);
+            let t = app.doc().find_shape(id).unwrap();
+            assert_eq!(t.fill, fill);
+            assert_eq!(t.bounds(), before);
+        }
+        app.eyedropper_click(Point::new(45.0, 5.0), true, true, false);
+        assert_eq!(app.brush_source(), Some(a));
+        app.cancel_brush_sample();
+        assert!(!app.brush_attributes(&[b]));
+        assert!(app.eyedropper_attrs.is_none());
+        app.eyedropper_click(Point::new(85.0, 5.0), true, false, false);
+        assert_eq!(app.brush_source(), Some(b));
+        app.toggle_property_brush();
+        assert!(!app.property_brush && !app.eyedropper_apply);
+        // The next ordinary click samples instead of transferring b's size.
+        app.eyedropper_click(Point::new(45.0, 5.0), true, false, false);
+        app.toggle_property_brush();
+        assert_eq!(app.brush_source(), Some(a));
+        app.eyedropper_reset();
+        assert!(!app.property_brush && app.brush_source().is_none());
+        assert_eq!(app.eyedropper_groups, options);
+        assert_eq!(app.engine.undo_len(), n + 2);
+    }
+
+    #[test]
+    fn property_brush_rejects_mixed_stale_and_other_drawing_targets() {
+        let mut app = App::headless();
+        app.settings.treat_all_filled = true;
+        app.property_brush = true;
+        let src = rect(&mut app, Rect::new(0.0, 0.0, 10.0, 10.0));
+        let r = Rect::new(40.0, 0.0, 55.0, 15.0);
+        let a = rect(&mut app, r);
+        let b = rect(&mut app, r);
+        app.run(Command::SetOpacity {
+            shapes: vec![src],
+            opacity: 0.25,
+        });
+        app.eyedropper_click(Point::new(5.0, 5.0), true, false, false);
+        assert_eq!(app.brush_source(), Some(src));
+        let before = app.doc().find_shape(a).unwrap().clone();
+        app.run(Command::SetLocked {
+            shapes: vec![b],
+            locked: true,
+        });
+        let n = app.engine.undo_len();
+        assert!(!app.brush_attributes(&[a, b]));
+        app.eyedropper_click(Point::new(45.0, 5.0), true, false, false);
+        assert_eq!(app.engine.undo_len(), n);
+        app.run(Command::SetLocked {
+            shapes: vec![b],
+            locked: false,
+        });
+        app.run(Command::SetVisible {
+            shapes: vec![b],
+            visible: false,
+        });
+        let depth = app.engine.undo_len();
+        assert!(!app.brush_attributes(&[a, b]));
+        assert!(!app.brush_attributes(&[a, ShapeId(u64::MAX)]));
+        assert_eq!(app.doc().find_shape(a), Some(&before));
+        assert_eq!(app.engine.undo_len(), depth);
+        // Simulate a late failure after a valid command in the same batch.
+        assert!(!app.run_attribute_commands(&[
+            Command::SetOpacity {
+                shapes: vec![a],
+                opacity: 0.25
+            },
+            Command::SetOpacity {
+                shapes: vec![ShapeId(u64::MAX)],
+                opacity: 0.5
+            },
+        ]));
+        assert_eq!(app.doc().find_shape(a), Some(&before));
+        assert_eq!(app.engine.undo_len(), depth);
+        app.open_document(tracedraw_core::Document::default(), None);
+        let other = rect(&mut app, r);
+        assert!(app.brush_source().is_none());
+        assert!(!app.brush_attributes(&[other]));
+        assert_eq!(app.engine.undo_len(), 1);
+    }
+
+    fn sampled_property_brush() -> (App, ShapeId, ShapeId, ShapeId) {
+        let mut app = App::headless();
+        app.settings.treat_all_filled = true;
+        app.property_brush = true;
+        let src = rect(&mut app, Rect::new(0.0, 0.0, 10.0, 10.0));
+        let target = rect(&mut app, Rect::new(20.0, 0.0, 30.0, 10.0));
+        let outside = rect(&mut app, Rect::new(40.0, 0.0, 50.0, 10.0));
+        app.run(Command::SetOpacity {
+            shapes: vec![src],
+            opacity: 0.25,
+        });
+        app.eyedropper_click(Point::new(5.0, 5.0), true, false, false);
+        assert_eq!(app.brush_source(), Some(src));
+        (app, src, target, outside)
+    }
+
+    #[test]
+    fn property_brush_focus_blocks_click_through_and_still_paints_the_focused_object() {
+        let (mut app, _, target, outside) = sampled_property_brush();
+        app.focus_on(target);
+        let depth = app.engine.undo_len();
+        let original = app.doc().find_shape(outside).unwrap().clone();
+        let miss = Point::new(45.0, 5.0);
+        assert_eq!(app.hit_test_to_read(miss), None);
+        app.eyedropper_click(miss, true, false, false);
+        assert_eq!(app.engine.undo_len(), depth);
+        assert_eq!(app.doc().find_shape(outside), Some(&original));
+        app.eyedropper_click(Point::new(25.0, 5.0), true, false, false);
+        assert_eq!(app.doc().find_shape(target).unwrap().opacity, 0.25);
+        assert_eq!(app.engine.undo_len(), depth + 1);
+        // With the normal pick setting, the inside of an empty outline
+        // still accepts a brush click on the focused object itself.
+        app.exit_focus();
+        app.settings.treat_all_filled = false;
+        app.run(Command::SetFill {
+            shapes: vec![outside],
+            fill: Fill::None,
+        });
+        app.focus_on(outside);
+        assert_eq!(app.hit_test_to_read(miss), None);
+        app.eyedropper_click(miss, true, false, false);
+        assert_eq!(app.doc().find_shape(outside).unwrap().opacity, 0.25);
+    }
+
+    #[test]
+    fn property_brush_focus_rejects_a_stale_mixed_selection_as_one_batch() {
+        let (mut app, _, a, b) = sampled_property_brush();
+        let snapshot = |app: &App| [a, b].map(|id| app.doc().find_shape(id).unwrap().clone());
+        let before = snapshot(&app);
+        let depth = app.engine.undo_len();
+        app.focus_on(a);
+        assert!(!app.brush_attributes(&[a, b]));
+        app.exit_focus();
+        app.clip_frame_edit = Some((b, Default::default()));
+        assert!(!app.brush_attributes(&[a, b]));
+        assert_eq!(snapshot(&app), before);
+        assert_eq!(app.engine.undo_len(), depth);
+        app.clip_frame_edit = None;
+        assert!(app.brush_attributes(&[a, b]));
+        assert_eq!(app.engine.undo_len(), depth + 1);
+    }
+
+    #[test]
+    fn property_brush_focus_never_replaces_a_group_member_with_its_parent() {
+        let (mut app, src, a, b) = sampled_property_brush();
+        let fill = Fill::Solid(Color::rgb8(34, 71, 123));
+        app.run(Command::SetFill {
+            shapes: vec![a],
+            fill: fill.clone(),
+        });
+        app.run(Command::Group { shapes: vec![a, b] });
+        let group = app.doc().ancestors(a)[0];
+        let on_member = Point::new(25.0, 5.0);
+        app.focus_on(group);
+        let before = app.doc().find_shape(group).unwrap().clone();
+        let depth = app.engine.undo_len();
+        assert_eq!(app.hit_test_to_read(on_member), Some(a));
+        // The strict guard blocks edits to loose children. Neither a click
+        // on one nor a stale selection of the whole group may paint it.
+        app.eyedropper_click(on_member, true, false, false);
+        assert!(!app.brush_attributes(&[group]));
+        assert_eq!(app.doc().find_shape(group), Some(&before));
+        assert_eq!(app.engine.undo_len(), depth);
+        app.exit_focus();
+        // Normal sampling still reads the exact child under the pointer.
+        app.eyedropper_click(on_member, true, true, false);
+        assert_eq!(app.brush_source(), Some(group));
+        assert!(app.brush_attributes(&[src]));
+        assert_eq!(app.doc().find_shape(src).unwrap().fill, fill);
     }
 
     /// #4051: a gradient is read where it is sampled, a half transparent
