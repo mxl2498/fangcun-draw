@@ -474,7 +474,7 @@ mod tests {
 
     #[test]
     fn sampling_reads_the_drawing_without_editing_it() {
-        let mut app = App::headless();
+        let app = App::headless();
         let revision = app.engine.revision();
         let pages = app.doc().pages.clone();
         let vars = Variables::sample(&app);

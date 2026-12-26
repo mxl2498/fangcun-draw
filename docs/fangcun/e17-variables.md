@@ -13,8 +13,18 @@
 解析在本地一次完成，结果只是展示文本：调用方在执行前把它展示给用户，
 本模块不把模板、变量值或结果当作表达式、命令或脚本执行，也不拼接命令行。
 
-本模块不改文档、不改选区、不改界面，也不新增界面文案或语言包键；
-24 个语言包无需同步。`assistant/mod.rs` 未改动，由主理人注册模块。
+解析模块只读。助手面板通过 `assistant/panel_input.rs` 和 `ui/assistant_docker.rs`
+调用它，提示文字由 24 个语言包提供。
+
+## 在方寸助手中使用
+
+选中对象，在指令框输入「把 {selection} 个对象上移 {mm} 毫米，右移 {n} 毫米」。
+指令框下方立即显示替换结果。移动距离沿用下方的精确移动输入框，留空取 3 毫米。
+输入 `{n}` 后可直接调整数量。切换图稿、翻页或改变选区时，未提交的内容会重新取值。
+
+按「提交」或回车时，面板重新读取当前数值，再由现有本地指令解析器生成操作预览。
+检查对象数和各步操作后，按「应用」才会改稿。替换不会扩充指令语法，也不会自动重复执行。
+未知变量、错误括号、超长输入和不合法的移动距离会提示原因。转义后含花括号的内容只能查看。
 
 ## 变量
 
@@ -101,23 +111,24 @@ vars.refresh(&app);
 
 所有用例使用 `App::headless()` 合成样稿（矩形、加页），不读客户文件，不访问网络。
 
-## 接入位置
+## 模块注册与测试
 
-在 `apps/tracedraw/src/assistant/mod.rs` 的模块声明区末尾，第 83 行
-`pub mod upscale_replace;` 之后加入一行：
+`apps/tracedraw/src/assistant/mod.rs` 已注册解析模块。
 
 ```rust
 pub mod variables;
 ```
 
-模块声明区之后的 `#[cfg(test)] mod tests` 保持不变。注册后运行：
+云端可运行以下测试。
 
 ```sh
 cargo test -p tracedraw --lib assistant::variables
+cargo test -p tracedraw --lib assistant::panel_input
+cargo test -p tracedraw --lib ui::assistant_docker::render_tests
 cargo clippy --workspace --tests
 ```
 
-## 本地验证结果与未验证项
+## 解析模块初版验证记录
 
 本地按项目约定未运行 `cargo build` / `cargo test` / `cargo clippy`，因此：
 
@@ -126,9 +137,8 @@ cargo clippy --workspace --tests
   模板用例、`{mm}` 格式与 2048 / 4096 边界，结果与测试期望一致（仅为逻辑辅助核对，
   不等同于 Rust 单元测试）。
 - 未验证：真实 `cargo test` 运行结果、`cargo clippy` 告警与 wasm32 编译；
-  需由主理人注册模块后经本地或云端 CI 运行上述命令确认。
-- 未实现：面板预览区与快捷指令入口的接入、24 语言包文案（本模块无界面改动）。
+  仍需云端 CI 运行上述命令确认。
 
 ## 可回退方法
 
-本任务只新增两个文件，不修改既有文件；回退时还原该提交即可恢复原状。
+可独立回退面板和语言包接入，保留解析模块及原有测试。
