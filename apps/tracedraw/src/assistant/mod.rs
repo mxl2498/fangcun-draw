@@ -53,6 +53,7 @@ pub mod capability_check;
 pub mod capability_panel;
 pub mod follow_up;
 pub mod guard;
+pub mod idempotency;
 pub mod input;
 pub mod intent;
 pub mod movement;
