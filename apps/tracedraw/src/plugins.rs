@@ -427,7 +427,11 @@ pub fn manager(app: &mut App, ctx: &egui::Context, close: &mut bool) {
         if catalog::show(ui) {
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(tr("dialog.close")).clicked() {
+                    if ui
+                        .button(tr("dialog.close"))
+                        .rich_tip(crate::ui::tips::keyed("dialog.close"))
+                        .clicked()
+                    {
                         *close = true;
                     }
                 });

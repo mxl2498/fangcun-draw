@@ -4,6 +4,7 @@
 use crate::i18n::{tr, trf};
 use crate::theme::Tokens;
 use crate::ui::btn_icons::IconUi;
+use crate::ui::tips::{self, RichTip};
 use std::sync::OnceLock;
 
 const INDEX: &str = include_str!("catalog.json");
@@ -92,11 +93,16 @@ pub(super) fn show(ui: &mut egui::Ui) -> bool {
         ui.spacing_mut().interact_size.y = 28.0;
         if ui
             .iselectable(!filter.open, "plugin.catalog_settings")
+            .rich_tip(tips::pair("plugin.catalog_settings", "dialog.plugins_hint"))
             .clicked()
         {
             filter.open = false;
         }
-        if ui.iselectable(filter.open, "plugin.catalog_view").clicked() {
+        if ui
+            .iselectable(filter.open, "plugin.catalog_view")
+            .rich_tip(tips::pair("plugin.catalog_view", "plugin.catalog_hint"))
+            .clicked()
+        {
             filter.open = true;
         }
     });
@@ -131,16 +137,19 @@ fn contents(ui: &mut egui::Ui, catalog: &Catalog, filter: &mut Filter) {
             .char_limit(128)
             .vertical_align(egui::Align::Center)
             .hint_text(tr("plugin.catalog_search")),
-    );
+    )
+    .rich_tip(tips::pair("plugin.catalog_view", "plugin.catalog_search"));
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().interact_size.y = 28.0;
         ui.radio_value(
             &mut filter.category,
             String::new(),
             tr("plugin.catalog_all"),
-        );
+        )
+        .rich_tip(tips::pair("font_list.filter", "tpl.all_categories"));
         for key in &catalog.categories {
-            ui.radio_value(&mut filter.category, key.clone(), tr(key));
+            ui.radio_value(&mut filter.category, key.clone(), tr(key))
+                .rich_tip(tips::pair("font_list.filter", key));
         }
     });
 
@@ -257,6 +266,43 @@ mod tests {
         assert_eq!(catalog.skipped, 8);
         assert!(parse("{").is_err());
         assert!(parse("{}").is_err());
+    }
+
+    #[test]
+    fn catalog_registers_tips_for_both_tabs_search_and_filters() {
+        crate::i18n::with_thread_language("en", || {
+            let ctx = crate::theme::ui_context();
+            tips::start_recording();
+            let mut frame = ctx.run_ui(Default::default(), |ui| {
+                let id = ui.id().with("offline_plugin_catalog");
+                ui.data_mut(|d| {
+                    d.insert_temp(
+                        id,
+                        Filter {
+                            open: true,
+                            ..Default::default()
+                        },
+                    )
+                });
+                assert!(show(ui));
+            });
+            frame.textures_delta.clear();
+            let registered = tips::recorded();
+            for (title, description) in [
+                ("plugin.catalog_settings", "dialog.plugins_hint"),
+                ("plugin.catalog_view", "plugin.catalog_hint"),
+                ("plugin.catalog_view", "plugin.catalog_search"),
+                ("font_list.filter", "tpl.all_categories"),
+                ("font_list.filter", "plugin.category_drawing"),
+                ("font_list.filter", "plugin.category_layers"),
+                ("font_list.filter", "plugin.category_canvas"),
+            ] {
+                assert!(
+                    registered.contains(&tips::pair(title, description)),
+                    "{description}"
+                );
+            }
+        });
     }
 
     #[test]
