@@ -1,6 +1,22 @@
 # HANDOFF - 方寸设计套件（TraceDraw fork）
 
-## 基线与进度
+## 接手入口
+
+先读[任务表](docs/fangcun/DesignTasks-v1.1.csv)中的状态、完成标准和证据，再查[组件合入记录](docs/fangcun/ROADMAP.md#组件合入记录)、[开放 PR](https://github.com/mxl2498/fangcun-draw/pulls)和 [Issue 负责人](https://github.com/mxl2498/fangcun-draw/issues)。认领与合并遵循[贡献指南](CONTRIBUTING.md)。
+
+主分支 `93344c0` 已包含 B10 [编辑链路验证](docs/fangcun/reports/b10-edit-chain.md)和 Q01 [快速开始首页](https://github.com/mxl2498/fangcun-draw/pull/53)。以下两项在本次核对时仍为 `REVIEW`，补齐验收证据后再更新任务表。
+
+- **U10 新手试用**。按[试用记录](docs/fangcun/reports/u10-trial.md)跟进 [#102](https://github.com/mxl2498/fangcun-draw/issues/102)，记录三位首次使用者独立建稿、导出和复测的结果。
+- **P08 中断恢复**。核对 [#129](https://github.com/mxl2498/fangcun-draw/pull/129) 的云端检查和人工验收，确认恢复时跳过已验证的输出，配方变化时要求重新确认。
+
+## 历史交接
+
+以下保留早期的开发分支、任务顺序、测试结果与当时的授权范围。请按[路线图](docs/fangcun/ROADMAP.md)和任务表核对进度，操作权限以本次授权为准。
+
+<details>
+<summary>展开截至 2026-12-24 的开发与验证记录</summary>
+
+### 基线与进度
 
 - 规格：`docs/fangcun/DesignSuite-v1.1.md`
 - 任务表：`docs/fangcun/DesignTasks-v1.1.csv`（130 项，状态列维护）
@@ -16,7 +32,7 @@
 - 当前任务：**B10 编辑链路验证**（REVIEW）：新增 `assistant::tests` 两项（T01 两页样稿锚点/字号、T10 关闭面板与 MCP 后旧稿编辑保存撤销），`cargo test -p tracedraw --lib -- assistant::` 115 passed；实机核对 125%/150% 面板截图（`docs/fangcun/reports/img/b10-panel-125.png`、`docs/fangcun/reports/img/b10-panel-150.png`）；报告 `docs/fangcun/reports/b10-edit-chain.md`，待云端 CI 全绿后合并。**H01 宿主调研**（仅依赖 A01）已完成（`docs/fangcun/h01-host-investigation.md`），**H02 统一界面规范**（依赖 H01 + G10）已完成草案（`docs/fangcun/h02-ui-spec.md`），**H03 能力协商**协议草案已提交（`docs/fangcun/h03-capability-negotiation.md`）
 - 下一任务：Q01 快速开始首页（依赖 B10；用户要求先改 UI 让界面出来，再慢慢推后续功能）
 
-## 全阶段进度（13 阶段 / 130 项）
+### 当时的全阶段进度（13 阶段 / 130 项）
 
 | 阶段 | 里程碑 | 任务数 | 已完成 | 剩余 |
 |---|---|---|---|---|
@@ -121,3 +137,5 @@
 - 基线测试并非全绿（见 `docs/fangcun/a01-baseline.md`），"通过"需相对基线对比。
 - 真实模型/生图/超分服务联测与真人验收（U10/R10/P09）待用户授权。
 - UI 后续分区精修（框架、面板体系、对话框、图标）尚未开始，设计系统层已就位。
+
+</details>
