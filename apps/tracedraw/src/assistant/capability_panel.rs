@@ -14,8 +14,14 @@ use crate::assistant::capability_check::{
     check, Capability, CapabilityChecks, Declarations, Failure, Outcome, Unsupported,
 };
 use crate::assistant::provider::{ConfigError, NetTransport, ProviderClient, Secret};
-use crate::connections::Connection;
+use crate::connections::{key_ref_supported, Channel, Connection};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+
+#[derive(Default)]
+struct SeenConfiguration {
+    marker: Option<u64>,
+    ready: bool,
+}
 
 /// The state of the capability checks in the connection manager.
 #[derive(Default)]
@@ -23,6 +29,10 @@ pub struct CapabilityPanel {
     checks: CapabilityChecks,
     running: Option<Capability>,
     answer: Option<Receiver<Outcome>>,
+    discard_answer: bool,
+    configuration_ids: std::collections::hash_map::RandomState,
+    text: SeenConfiguration,
+    image: SeenConfiguration,
 }
 
 impl CapabilityPanel {
@@ -35,8 +45,7 @@ impl CapabilityPanel {
     pub fn with_checks(checks: CapabilityChecks) -> CapabilityPanel {
         CapabilityPanel {
             checks,
-            running: None,
-            answer: None,
+            ..Default::default()
         }
     }
 
@@ -52,7 +61,76 @@ impl CapabilityPanel {
 
     /// The capability being checked.
     pub fn running(&self) -> Option<Capability> {
-        self.running
+        self.running.filter(|_| !self.discard_answer)
+    }
+
+    /// Compare even two incomplete configurations, since either can
+    /// have its own local check failure. Keep only a per-panel change
+    /// marker and a boolean. Never read a session or environment key.
+    pub fn sync_configuration(
+        &mut self,
+        channel: Channel,
+        conn: &Connection,
+        edited: bool,
+    ) -> bool {
+        use crate::assistant::provider::MappedAuth;
+        use std::hash::BuildHasher;
+
+        let mapping = conn.mapping.as_ref().map(|fields| {
+            let auth = match &fields.auth {
+                MappedAuth::Header { name, prefix } => (name, Some(prefix)),
+                MappedAuth::Query { name } => (name, None),
+            };
+            (
+                auth,
+                &fields.model_field,
+                &fields.prompt_field,
+                &fields.reply_pointer,
+            )
+        });
+        let marker = self.configuration_ids.hash_one((
+            &conn.name,
+            &conn.base_url,
+            &conn.protocol,
+            mapping,
+            &conn.model,
+            &conn.key_ref,
+            conn.timeout_secs,
+            conn.max_concurrency,
+            conn.cost_limit.map(f64::to_bits),
+            conn.text,
+            conn.tools,
+            conn.images,
+        ));
+        let seen = match channel {
+            Channel::Text => &mut self.text,
+            Channel::Image => &mut self.image,
+        };
+        let previous = seen.marker.replace(marker);
+        if previous != Some(marker) {
+            seen.ready = key_ref_supported(&conn.key_ref) && conn.validate().is_ok();
+        }
+        let ready = seen.ready;
+        if edited || previous.is_some_and(|old| old != marker) {
+            self.invalidate(channel);
+        }
+        ready
+    }
+
+    /// An edit to one service must not invalidate checks of the other.
+    /// Keep the active slot until the previous request finishes, but
+    /// never attribute its reply to the new configuration.
+    fn invalidate(&mut self, channel: Channel) {
+        let affected = match channel {
+            Channel::Text => [Capability::Text, Capability::Vision],
+            Channel::Image => [Capability::Image, Capability::Upscale],
+        };
+        for capability in affected {
+            self.checks.record(capability, Outcome::Unchecked);
+            if self.running == Some(capability) {
+                self.discard_answer = true;
+            }
+        }
     }
 
     /// Start checking `capability` of `conn`, with `session_key` when
@@ -116,7 +194,13 @@ impl CapabilityPanel {
             self.running = None;
             return false;
         };
-        match answer.try_recv() {
+        let result = answer.try_recv();
+        if self.discard_answer && !matches!(result, Err(TryRecvError::Empty)) {
+            self.discard_answer = false;
+            self.running = None;
+            return true;
+        }
+        match result {
             Ok(outcome) => {
                 self.checks.record(capability, outcome);
                 self.running = None;
@@ -153,6 +237,61 @@ mod tests {
             text: true,
             images,
             ..Connection::default()
+        }
+    }
+
+    #[test]
+    fn a_pending_probe_of_an_edited_connection_is_drained_without_reusing_its_result() {
+        for disconnect in [false, true] {
+            let (send, receive) = mpsc::channel();
+            let mut panel = CapabilityPanel::new();
+            let failed = Outcome::Failed(Failure::Unauthorized);
+            for cap in Capability::ALL {
+                panel.checks.record(cap, failed.clone());
+            }
+            panel.running = Some(Capability::Text);
+            panel.answer = Some(receive);
+            panel.invalidate(Channel::Text);
+            assert!(panel.busy() && !panel.poll());
+            assert_eq!(panel.running(), None);
+            panel.start(Capability::Upscale, &connection(false), "");
+            assert_eq!(panel.outcome(Capability::Upscale), &failed);
+            if !disconnect {
+                send.send(Outcome::Passed {
+                    text: true,
+                    tools: false,
+                    model: None,
+                })
+                .unwrap();
+            }
+            drop(send);
+            assert!(panel.poll());
+            assert!(!panel.busy());
+            assert!(panel.outcome(Capability::Text).unchecked());
+            assert!(panel.outcome(Capability::Vision).unchecked());
+            assert_eq!(panel.outcome(Capability::Image), &failed);
+            assert_eq!(panel.outcome(Capability::Upscale), &failed);
+        }
+    }
+
+    #[test]
+    fn distinct_invalid_values_are_not_collapsed_to_the_same_saved_setting() {
+        let mut panel = CapabilityPanel::new();
+        let mut conn = connection(false);
+        conn.key_ref = "invalid reference".into();
+        conn.base_url = "https://example.invalid/a?x=1".into();
+        for (address, reference) in [
+            ("https://example.invalid/b?x=2", "invalid reference"),
+            ("https://example.invalid/b?x=2", "another invalid reference"),
+        ] {
+            assert!(!panel.sync_configuration(Channel::Text, &conn, false));
+            panel.start(Capability::Text, &conn, "");
+            assert!(!panel.sync_configuration(Channel::Text, &conn, false));
+            assert!(panel.outcome(Capability::Text).closed());
+            conn.base_url = address.into();
+            conn.key_ref = reference.into();
+            assert!(!panel.sync_configuration(Channel::Text, &conn, false));
+            assert!(panel.outcome(Capability::Text).unchecked());
         }
     }
 

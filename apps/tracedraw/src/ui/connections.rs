@@ -24,10 +24,91 @@ pub fn section(app: &mut App, ui: &mut Ui) {
     ui.add_space(8.0);
     ui.separator();
     ui.add_space(6.0);
+    overview(app, ui);
     egui::CollapsingHeader::new(tr("conn.title"))
         .id_salt("connections_section")
         .default_open(false)
         .show(ui, |ui| body(app, ui));
+}
+
+fn overview(app: &mut App, ui: &mut Ui) {
+    let offline = !app.ai_features_on();
+    let panel = &mut app.assistant_capabilities;
+    let ready = Channel::ALL.map(|channel| {
+        let conn = app.settings.connections.channel(channel);
+        (channel, panel.sync_configuration(channel, conn, false))
+    });
+    // Collect a manual check even after the user folds the manager.
+    if panel.poll() {
+        ui.ctx().request_repaint();
+    }
+    if panel.busy() {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(100));
+    }
+    ui.group(|ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal_wrapped(|ui| {
+            ui.strong(tr("conn.overview"));
+            if offline {
+                ui.label(egui::RichText::new(tr("conn.overview_off")).small());
+            }
+        });
+        for (channel, valid) in ready {
+            let name = match channel {
+                Channel::Text => "conn.overview_text",
+                Channel::Image => "conn.cap_image",
+            };
+            let state = if valid {
+                "conn.overview_ready"
+            } else {
+                "conn.overview_setup"
+            };
+            ui.horizontal_wrapped(|ui| {
+                ui.label(tr(name));
+                ui.label(egui::RichText::new(tr(state)).color(if valid {
+                    OK
+                } else {
+                    Tokens::text_dim()
+                }));
+            });
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.label(egui::RichText::new(tr("conn.overview_registry")).size(11.0));
+            for entry in examples().0.values() {
+                let text = format!("v{} · {}×", entry.version, entry.scale);
+                ui.label(
+                    egui::RichText::new(text)
+                        .size(11.0)
+                        .color(Tokens::text_dim()),
+                );
+            }
+        });
+        ui.separator();
+        ui.label(
+            egui::RichText::new(tr("conn.overview_last"))
+                .strong()
+                .size(11.0),
+        );
+        ui.horizontal_wrapped(|ui| {
+            for cap in CheckCapability::ALL {
+                let outcome = panel.outcome(cap);
+                let (state, color) = if panel.running() == Some(cap) {
+                    ("conn.cap_checking", Tokens::text())
+                } else {
+                    let color = match outcome {
+                        Outcome::Passed { .. } => OK,
+                        Outcome::Failed(_) => ERROR,
+                        _ => Tokens::text_dim(),
+                    };
+                    (outcome.key(), color)
+                };
+                let text = format!("{} · {}", tr(cap.key()), tr(state));
+                let label = egui::Label::new(egui::RichText::new(text).size(11.0).color(color));
+                ui.add(label.extend());
+            }
+        });
+    });
 }
 
 /// The two connection groups; drawn on their own by the render tests.
@@ -51,7 +132,15 @@ pub(crate) fn body(app: &mut App, ui: &mut Ui) {
     for (index, channel) in Channel::ALL.into_iter().enumerate() {
         ui.add_space(6.0);
         let input = if index == 0 { &mut keys.0 } else { &mut keys.1 };
-        group(app, ui, channel, input);
+        let key_changed = group(app, ui, channel, input);
+        if key_changed || previous.channel(channel) != app.settings.connections.channel(channel) {
+            app.assistant_capabilities.sync_configuration(
+                channel,
+                app.settings.connections.channel(channel),
+                true,
+            );
+            ui.ctx().request_repaint();
+        }
     }
     crate::assistant::upscale_budget::panel::section(app, ui, || selected_resolution(app), |key| examples().0.get(key).map(|e| (e.input, e.version, e.scale, e.max_pixels)));
     capability_checks(app, ui, &keys);
@@ -247,7 +336,8 @@ fn protocol_key(protocol: ProviderProtocol) -> &'static str {
     }
 }
 
-fn group(app: &mut App, ui: &mut Ui, channel: Channel, key_input: &mut String) {
+fn group(app: &mut App, ui: &mut Ui, channel: Channel, key_input: &mut String) -> bool {
+    let mut key_changed = false;
     let conn = app.settings.connections.channel_mut(channel);
     egui::Frame::group(ui.style()).show(ui, |ui| {
         ui.set_width(ui.available_width());
@@ -303,12 +393,14 @@ fn group(app: &mut App, ui: &mut Ui, channel: Channel, key_input: &mut String) {
         });
         // The key itself: session memory only, masked, never saved.
         field(ui, "conn.key_session", |ui| {
-            ui.add(
-                egui::TextEdit::singleline(key_input)
-                    .password(true)
-                    .hint_text(tr("conn.key_session_hint"))
-                    .desired_width(f32::INFINITY),
-            );
+            key_changed = ui
+                .add(
+                    egui::TextEdit::singleline(key_input)
+                        .password(true)
+                        .hint_text(tr("conn.key_session_hint"))
+                        .desired_width(f32::INFINITY),
+                )
+                .changed();
         });
         key_status(ui, conn, key_input);
         if !key_ref_supported(&conn.key_ref) {
@@ -327,6 +419,7 @@ fn group(app: &mut App, ui: &mut Ui, channel: Channel, key_input: &mut String) {
             }
         }
     });
+    key_changed
 }
 
 fn field(ui: &mut Ui, label_key: &str, add: impl FnOnce(&mut Ui)) {
@@ -362,9 +455,6 @@ fn key_status(ui: &mut Ui, conn: &Connection, key_input: &str) {
 /// panel stays usable while a service is slow.
 fn capability_checks(app: &mut App, ui: &mut Ui, keys: &(String, String)) {
     let mut panel = std::mem::take(&mut app.assistant_capabilities);
-    if panel.poll() {
-        ui.ctx().request_repaint();
-    }
     ui.add_space(6.0);
     ui.label(egui::RichText::new(tr("conn.cap_title")).strong());
     ui.label(
@@ -444,11 +534,6 @@ fn capability_checks(app: &mut App, ui: &mut Ui, keys: &(String, String)) {
         panel.start(capability, &conn, session_key_for(capability, keys));
         ui.ctx().request_repaint();
     }
-    if panel.busy() {
-        // Wake up now and then to take in the answer of a slow check.
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(100));
-    }
     app.assistant_capabilities = panel;
 }
 
@@ -504,7 +589,15 @@ mod render_tests {
     }
 
     fn texts(app: &mut App, width: f32) -> Vec<String> {
-        let ctx = crate::theme::ui_context();
+        draw_texts(app, width, &crate::theme::ui_context(), body)
+    }
+
+    fn draw_texts(
+        app: &mut App,
+        width: f32,
+        ctx: &egui::Context,
+        render: fn(&mut App, &mut Ui),
+    ) -> Vec<String> {
         let mut found = Vec::new();
         for _ in 0..2 {
             let input = egui::RawInput {
@@ -514,7 +607,7 @@ mod render_tests {
                 )),
                 ..Default::default()
             };
-            let mut out = ctx.run_ui(input, |ui| body(app, ui));
+            let mut out = ctx.run_ui(input, |ui| render(app, ui));
             out.textures_delta.clear();
             found.clear();
             fn walk(s: &egui::Shape, texts: &mut Vec<String>) {
@@ -527,6 +620,151 @@ mod render_tests {
             out.shapes.iter().for_each(|c| walk(&c.shape, &mut found));
         }
         found
+    }
+
+    #[test]
+    fn collapsed_overview_separates_configuration_from_last_checks_and_never_shows_credentials() {
+        use crate::assistant::capability_check::Unsupported;
+        use crate::assistant::capability_panel::CapabilityPanel;
+        for language in ["en", "zh-CN"] {
+            crate::i18n::with_thread_language(language, || {
+                let mut app = App::headless();
+                let ctx = crate::theme::ui_context();
+                let show = |app: &mut App| draw_texts(app, 220.0, &ctx, section);
+                let missing = show(&mut app);
+                assert!(missing.contains(&tr("conn.overview_off")));
+                assert_eq!(
+                    missing
+                        .iter()
+                        .filter(|s| **s == tr("conn.overview_setup"))
+                        .count(),
+                    2
+                );
+                assert!(!missing.contains(&tr("conn.base_url")));
+                assert!(missing.contains(&tr("conn.title")));
+                assert!(missing.contains(&tr("conn.overview_registry")));
+                assert!(missing.iter().any(|s| s.contains("v1") && s.contains("2×")));
+                assert!(missing.iter().any(|s| s.contains("v3") && s.contains("4×")));
+
+                app.settings.ai_enabled = true;
+                for channel in Channel::ALL {
+                    let config = app.settings.connections.channel_mut(channel);
+                    config.model = "private-model".into();
+                    config.key_ref = "env:PRIVATE_REFERENCE".into();
+                    config.base_url = "https://example.invalid/private-endpoint".into();
+                }
+                ctx.data_mut(|d| {
+                    d.insert_temp(
+                        Id::new(SESSION_KEYS),
+                        ("private-key".to_string(), String::new()),
+                    )
+                });
+                let ready = show(&mut app);
+                assert!(!ready.contains(&tr("conn.overview_off")));
+                assert_eq!(
+                    ready
+                        .iter()
+                        .filter(|s| **s == tr("conn.overview_ready"))
+                        .count(),
+                    2
+                );
+                let mut checks = CapabilityChecks::new();
+                checks.record(
+                    CheckCapability::Text,
+                    Outcome::Passed {
+                        text: true,
+                        tools: false,
+                        model: Some("private-reply".into()),
+                    },
+                );
+                checks.record(
+                    CheckCapability::Vision,
+                    Outcome::Unsupported(Unsupported::NotDeclared),
+                );
+                checks.record(
+                    CheckCapability::Image,
+                    Outcome::Failed(Failure::Transport("private-response".into())),
+                );
+                app.assistant_capabilities = CapabilityPanel::with_checks(checks);
+                let checked = show(&mut app);
+                for cap in CheckCapability::ALL {
+                    let state = tr(app.assistant_capabilities.outcome(cap).key());
+                    assert!(checked
+                        .iter()
+                        .any(|s| s.contains(&tr(cap.key())) && s.contains(&state)));
+                }
+
+                app.settings.connections.text.base_url =
+                    "https://example.invalid/?key=private-query".into();
+                let changed = show(&mut app);
+                assert!(changed.contains(&tr("conn.overview_setup")));
+                assert!(changed.contains(&tr("conn.overview_ready")));
+                assert!(app
+                    .assistant_capabilities
+                    .outcome(CheckCapability::Text)
+                    .unchecked());
+                assert!(app
+                    .assistant_capabilities
+                    .outcome(CheckCapability::Vision)
+                    .unchecked());
+                assert!(app
+                    .assistant_capabilities
+                    .outcome(CheckCapability::Image)
+                    .closed());
+                for labels in [ready, checked, changed] {
+                    let rendered = labels.join("\n").to_ascii_lowercase();
+                    assert!(!rendered.contains("private") && !rendered.contains("example.invalid"));
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn importing_a_different_incomplete_connection_clears_only_its_old_failure() {
+        use crate::workspace_file::{WorkspaceFile, WorkspaceParts};
+        let mut app = App::headless();
+        let ctx = crate::theme::ui_context();
+        for channel in Channel::ALL {
+            let conn = app.settings.connections.channel_mut(channel);
+            conn.model.clear();
+            conn.key_ref.clear();
+        }
+        draw_texts(&mut app, 220.0, &ctx, section);
+        for cap in [CheckCapability::Text, CheckCapability::Image] {
+            let conn = connection_for(&app, cap);
+            app.assistant_capabilities.start(cap, &conn, "");
+            assert_eq!(
+                app.assistant_capabilities.outcome(cap),
+                &Outcome::Failed(Failure::Config(ConfigError::EmptySecret))
+            );
+        }
+        let mut next = app.settings.connections.clone();
+        next.text.model = "planner-2".into();
+        let mut prefs = serde_json::Map::new();
+        prefs.insert("connections".into(), serde_json::to_value(&next).unwrap());
+        let file = WorkspaceFile {
+            preferences: Some(prefs),
+            ..Default::default()
+        };
+        app.import_workspace(&file, WorkspaceParts::ALL);
+        assert_eq!(app.settings.connections, next);
+        let shown = draw_texts(&mut app, 220.0, &ctx, section);
+        assert_eq!(
+            shown
+                .iter()
+                .filter(|s| **s == tr("conn.overview_setup"))
+                .count(),
+            2
+        );
+        assert!(app
+            .assistant_capabilities
+            .outcome(CheckCapability::Text)
+            .unchecked());
+        assert!(app
+            .assistant_capabilities
+            .outcome(CheckCapability::Image)
+            .closed());
+        assert!(!app.assistant_capabilities.busy());
     }
 
     #[test]
