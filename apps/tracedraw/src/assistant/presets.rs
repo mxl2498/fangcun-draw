@@ -645,7 +645,10 @@ mod tests {
         );
         // Another version, an empty list and too many rows.
         assert_eq!(
-            parse_import(br#"{"version":2,"presets":[{"name":"x","instruction":"上移 3 毫米"}]}"#),
+            parse_import(
+                r#"{"version":2,"presets":[{"name":"x","instruction":"上移 3 毫米"}]}"#
+                    .as_bytes()
+            ),
             Err(PresetError::UnsupportedVersion)
         );
         assert_eq!(
@@ -666,19 +669,21 @@ mod tests {
         // Duplicate names and a bad row behind a good one.
         assert_eq!(
             parse_import(
-                br#"{"version":1,"presets":[
+                r#"{"version":1,"presets":[
                     {"name":"x","category":"","instruction":"上移 3 毫米"},
                     {"name":" x ","category":"","instruction":"下移 3 毫米"}
                 ]}"#
+                .as_bytes()
             ),
             Err(PresetError::DuplicateName)
         );
         assert_eq!(
             parse_import(
-                br#"{"version":1,"presets":[
+                r#"{"version":1,"presets":[
                     {"name":"ok","category":"","instruction":"上移 3 毫米"},
                     {"name":"bad","category":"","instruction":""}
                 ]}"#
+                .as_bytes()
             ),
             Err(PresetError::InstructionEmpty)
         );
