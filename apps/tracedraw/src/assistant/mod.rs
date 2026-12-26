@@ -58,6 +58,7 @@ pub mod movement;
 pub mod nondestruct_edit;
 pub mod nondestruct_manifest;
 pub mod outbound;
+pub mod upscale_cache;
 pub mod panel;
 pub mod panel_input;
 pub mod planner;
