@@ -82,6 +82,7 @@ pub mod tool_registry;
 pub mod upscale_budget;
 pub mod upscale_job;
 pub mod upscale_replace;
+pub mod variables;
 
 #[cfg(test)]
 mod tests {
