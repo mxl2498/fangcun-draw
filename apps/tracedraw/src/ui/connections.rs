@@ -47,6 +47,7 @@ pub(crate) fn body(app: &mut App, ui: &mut Ui) {
     let mut keys: (String, String) = ui
         .data(|d| d.get_temp::<(String, String)>(Id::new(SESSION_KEYS)))
         .unwrap_or_default();
+    crate::assistant::upscale_compare::panel::section(app, ui);
     for (index, channel) in Channel::ALL.into_iter().enumerate() {
         ui.add_space(6.0);
         let input = if index == 0 { &mut keys.0 } else { &mut keys.1 };

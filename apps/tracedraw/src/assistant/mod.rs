@@ -64,6 +64,7 @@ pub mod panel;
 pub mod panel_input;
 pub mod planner;
 pub mod preview;
+pub mod upscale_compare;
 pub mod reminder;
 pub mod proof;
 mod protected_qr;
