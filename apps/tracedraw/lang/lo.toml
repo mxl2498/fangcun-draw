@@ -13384,6 +13384,7 @@ command_search.field = "ຊອກຫາຟັງຊັນ..." # mt
 command_search.field_tip = "ຊອກຫາຄຳສັ່ງ, ແຜງ, ເຄື່ອງມື ຫຼື ການຕັ້ງຄ່າໃດໜຶ່ງຕາມຊື່ ແລ້ວເອີ້ນໃຊ້." # mt
 command_search.hide_field = "ເຊື່ອງຊ່ອງນີ້" # mt
 command_search.show_field = "ຊ່ອງຊອກຫາຟັງຊັນ" # mt
+command_search.web_keys = "In the browser, keys the browser keeps use the alternatives shown in this list."
 bars.more_reset = "ຕັ້ງຄືນ" # mt
 bars.shaping_separate = "ລວມຮູບຮ່າງເປັນປຸ່ມແຍກກັນ" # mt
 bars.more_reset_tip = "ເອົາທຸກກຸ່ມກັບໄປໄວ້ໃຕ້ປຸ່ມ ···." # mt

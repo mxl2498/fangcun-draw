@@ -13384,6 +13384,7 @@ command_search.field = "尋找功能..." # mt
 command_search.field_tip = "依名稱尋找任何命令、面板、工具或設定並執行。" # mt
 command_search.hide_field = "隱藏此欄" # mt
 command_search.show_field = "尋找功能欄" # mt
+command_search.web_keys = "在網頁版中，瀏覽器保留的按鍵會使用本清單顯示的替代按鍵。"
 bars.more_reset = "重設" # mt
 bars.shaping_separate = "組合形狀顯示為個別按鈕" # mt
 bars.more_reset_tip = "把所有群組放回 ··· 按鈕下。" # mt

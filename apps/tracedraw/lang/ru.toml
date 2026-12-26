@@ -13384,6 +13384,7 @@ command_search.field = "Найти функции..." # mt
 command_search.field_tip = "Найдите любую команду, панель, инструмент или настройку по названию и запустите." # mt
 command_search.hide_field = "Скрыть это поле" # mt
 command_search.show_field = "Поле «Найти функции»" # mt
+command_search.web_keys = "In the browser, keys the browser keeps use the alternatives shown in this list."
 bars.more_reset = "Сбросить" # mt
 bars.shaping_separate = "Объединение фигур отдельными кнопками" # mt
 bars.more_reset_tip = "Вернуть все группы под кнопку ···." # mt

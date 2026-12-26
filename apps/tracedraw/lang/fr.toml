@@ -13384,6 +13384,7 @@ command_search.field = "Rechercher des fonctions..." # mt
 command_search.field_tip = "Trouvez une commande, un panneau, un outil ou un réglage par son nom et lancez-le." # mt
 command_search.hide_field = "Masquer ce champ" # mt
 command_search.show_field = "Champ Rechercher des fonctions" # mt
+command_search.web_keys = "In the browser, keys the browser keeps use the alternatives shown in this list."
 bars.more_reset = "Réinitialiser" # mt
 bars.shaping_separate = "Combiner les formes en boutons séparés" # mt
 bars.more_reset_tip = "Remet tous les groupes sous le bouton ···." # mt

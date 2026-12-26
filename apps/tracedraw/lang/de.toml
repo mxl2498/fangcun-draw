@@ -13384,6 +13384,7 @@ command_search.field = "Funktionen suchen..." # mt
 command_search.field_tip = "Jeden Befehl, jedes Bedienfeld, Werkzeug oder jede Einstellung nach Namen finden und ausführen." # mt
 command_search.hide_field = "Dieses Feld ausblenden" # mt
 command_search.show_field = "Feld Funktionen suchen" # mt
+command_search.web_keys = "In the browser, keys the browser keeps use the alternatives shown in this list."
 bars.more_reset = "Zurücksetzen" # mt
 bars.shaping_separate = "Formen kombinieren als einzelne Schaltflächen" # mt
 bars.more_reset_tip = "Alle Gruppen wieder unter die Schaltfläche ··· legen." # mt

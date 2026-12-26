@@ -13377,6 +13377,7 @@ command_search.field = "Trovi funkciojn..." # mt
 command_search.field_tip = "Trovu ajnan komandon, panelon, ilon aŭ agordon laŭ ĝia nomo kaj rulu ĝin." # mt
 command_search.hide_field = "Kaŝi ĉi tiun kampon" # mt
 command_search.show_field = "Kampo Trovi funkciojn" # mt
+command_search.web_keys = "In the browser, keys the browser keeps use the alternatives shown in this list."
 bars.more_reset = "Restarigi" # mt
 bars.shaping_separate = "Kombini formojn kiel apartajn butonojn" # mt
 bars.more_reset_tip = "Remeti ĉiujn grupojn sub la butonon ···." # mt

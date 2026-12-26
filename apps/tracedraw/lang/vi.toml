@@ -13379,6 +13379,7 @@ command_search.field = "Tìm chức năng..." # mt
 command_search.field_tip = "Tìm lệnh, bảng, công cụ hoặc cài đặt bất kỳ theo tên rồi chạy." # mt
 command_search.hide_field = "Ẩn ô này" # mt
 command_search.show_field = "Ô Tìm chức năng" # mt
+command_search.web_keys = "In the browser, keys the browser keeps use the alternatives shown in this list."
 bars.more_reset = "Đặt lại" # mt
 bars.shaping_separate = "Kết hợp hình dạng thành các nút riêng" # mt
 bars.more_reset_tip = "Đưa mọi nhóm trở lại dưới nút ···." # mt

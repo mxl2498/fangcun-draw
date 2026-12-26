@@ -13384,6 +13384,7 @@ command_search.field = "機能を検索..." # mt
 command_search.field_tip = "コマンド、パネル、ツール、設定を名前で探して実行します。" # mt
 command_search.hide_field = "この欄を隠す" # mt
 command_search.show_field = "機能検索欄" # mt
+command_search.web_keys = "In the browser, keys the browser keeps use the alternatives shown in this list."
 bars.more_reset = "リセット" # mt
 bars.shaping_separate = "図形の結合を個別のボタンで表示" # mt
 bars.more_reset_tip = "すべてのグループを ··· ボタンの下に戻します。" # mt

@@ -13384,6 +13384,7 @@ command_search.field = "Znajdź funkcje..." # mt
 command_search.field_tip = "Znajdź dowolne polecenie, panel, narzędzie lub ustawienie po nazwie i uruchom je." # mt
 command_search.hide_field = "Ukryj to pole" # mt
 command_search.show_field = "Pole Znajdź funkcje" # mt
+command_search.web_keys = "In the browser, keys the browser keeps use the alternatives shown in this list."
 bars.more_reset = "Resetuj" # mt
 bars.shaping_separate = "Łączenie kształtów jako osobne przyciski" # mt
 bars.more_reset_tip = "Przenosi wszystkie grupy z powrotem pod przycisk ···." # mt

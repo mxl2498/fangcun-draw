@@ -13384,6 +13384,7 @@ command_search.field = "फ़ंक्शन खोजें..." # mt
 command_search.field_tip = "किसी भी कमांड, पैनल, टूल या सेटिंग को नाम से खोजें और चलाएँ।" # mt
 command_search.hide_field = "यह फ़ील्ड छिपाएँ" # mt
 command_search.show_field = "फ़ंक्शन खोज फ़ील्ड" # mt
+command_search.web_keys = "In the browser, keys the browser keeps use the alternatives shown in this list."
 bars.more_reset = "रीसेट" # mt
 bars.shaping_separate = "आकृतियाँ जोड़ें अलग-अलग बटनों के रूप में" # mt
 bars.more_reset_tip = "सभी समूहों को फिर से ··· बटन के नीचे रखें।" # mt
