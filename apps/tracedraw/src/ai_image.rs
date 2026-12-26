@@ -1066,6 +1066,54 @@ pub enum Mode {
     Draw,
 }
 
+/// The most reference pictures the new panel takes.
+pub const MAX_REFERENCES: usize = 4;
+
+/// The resolution asked for in the new panel (a hint for services that
+/// take one; the classic providers size by aspect alone).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ImageResolution {
+    K1,
+    K2,
+    #[default]
+    K4,
+}
+
+impl ImageResolution {
+    pub const ALL: [ImageResolution; 3] = [
+        ImageResolution::K1,
+        ImageResolution::K2,
+        ImageResolution::K4,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            ImageResolution::K1 => "aigen.res_1k",
+            ImageResolution::K2 => "aigen.res_2k",
+            ImageResolution::K4 => "aigen.res_4k",
+        }
+    }
+}
+
+/// How the pictures of one order are sent: all at once or round by round.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ImageGenMode {
+    #[default]
+    Concurrent,
+    Sequential,
+}
+
+impl ImageGenMode {
+    pub const ALL: [ImageGenMode; 2] = [ImageGenMode::Concurrent, ImageGenMode::Sequential];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            ImageGenMode::Concurrent => "aigen.mode_concurrent",
+            ImageGenMode::Sequential => "aigen.mode_sequential",
+        }
+    }
+}
+
 /// Where the requests stand.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub enum ImageStatus {
@@ -1124,6 +1172,14 @@ pub struct ImageSession {
     pub vector_style: Option<usize>,
     pub vector_engine: VectorEngine,
     pub count: u8,
+    /// Reference pictures of Create (up to [`MAX_REFERENCES`]).
+    pub references: Vec<SourceImage>,
+    /// Resolution and batching chosen in the new panel.
+    pub resolution: ImageResolution,
+    pub gen_mode: ImageGenMode,
+    pub per_round: u8,
+    /// A picked file is on its way into `references`.
+    reference_pending: bool,
     /// The reference picture (Remix needs one; Create may use one).
     pub source: Option<SourceImage>,
     /// Pictures go into the drawing as they come (else only to Results).
@@ -1173,6 +1229,11 @@ impl Default for ImageSession {
             vector_style: None,
             vector_engine: VectorEngine::Trace,
             count: 1,
+            references: Vec::new(),
+            resolution: ImageResolution::default(),
+            gen_mode: ImageGenMode::default(),
+            per_round: 1,
+            reference_pending: false,
             source: None,
             auto_place: true,
             folded: false,
@@ -1480,14 +1541,25 @@ impl App {
     pub fn ai_source_from_bytes(&mut self, bytes: &[u8]) {
         match to_png(bytes) {
             Some((png, width, height)) => {
-                self.ai_image.source = Some(SourceImage {
+                let img = SourceImage {
                     png,
                     width,
                     height,
                     shape: None,
-                })
+                };
+                if std::mem::take(&mut self.ai_image.reference_pending)
+                    && self.ai_image.references.len() < MAX_REFERENCES
+                {
+                    self.ai_image.references.push(img);
+                    self.ai_image.source = self.ai_image.references.first().cloned();
+                } else {
+                    self.ai_image.source = Some(img);
+                }
             }
-            None => self.ai_image.status = ImageStatus::Failed(tr("aiimg.unreadable_image")),
+            None => {
+                self.ai_image.reference_pending = false;
+                self.ai_image.status = ImageStatus::Failed(tr("aiimg.unreadable_image"));
+            }
         }
     }
 
@@ -1502,6 +1574,56 @@ impl App {
                 Ok(bytes) => app.ai_source_from_bytes(&bytes),
                 Err(e) => app.ai_image.status = ImageStatus::Failed(e.to_string()),
             });
+    }
+
+    /// Switch the picture service from the new panel's provider list:
+    /// the shared AI endpoint and its picture model go with it.
+    pub fn ai_image_set_provider(&mut self, provider: ImageProvider) {
+        use crate::ai::Provider as ChatProvider;
+        self.settings.ai.provider = ChatProvider::OpenAiCompatible;
+        self.settings.ai.endpoint = match provider {
+            ImageProvider::OpenAi => "https://api.openai.com/v1/chat/completions".to_string(),
+            ImageProvider::Gemini => {
+                "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+                    .to_string()
+            }
+            ImageProvider::OpenRouter => format!("{OPENROUTER_BASE}/chat/completions"),
+        };
+        self.settings.ai.image_model = provider.default_model().to_string();
+        self.ai_image.models.clear();
+    }
+
+    /// Add the selected picture (or the selection drawn as one) to the
+    /// new panel's reference list, up to [`MAX_REFERENCES`].
+    pub fn ai_reference_from_selection(&mut self) {
+        if self.ai_image.references.len() >= MAX_REFERENCES {
+            self.ai_image.status = ImageStatus::Failed(tr("aigen.refs_full"));
+            return;
+        }
+        self.ai_image.source = None;
+        self.ai_source_from_selection();
+        if let Some(img) = self.ai_image.source.take() {
+            self.ai_image.references.push(img);
+        }
+        self.ai_image.source = self.ai_image.references.first().cloned();
+    }
+
+    /// Pick a file as another reference picture of Create.
+    pub fn ai_reference_from_file(&mut self) {
+        if self.ai_image.references.len() >= MAX_REFERENCES {
+            self.ai_image.status = ImageStatus::Failed(tr("aigen.refs_full"));
+            return;
+        }
+        self.ai_image.reference_pending = true;
+        self.ai_source_from_file();
+    }
+
+    /// Take one reference picture out of the new panel's list.
+    pub fn ai_remove_reference(&mut self, index: usize) {
+        if index < self.ai_image.references.len() {
+            self.ai_image.references.remove(index);
+            self.ai_image.source = self.ai_image.references.first().cloned();
+        }
     }
 
     /// The aspect ratio asked for: the reference picture's when matching.
