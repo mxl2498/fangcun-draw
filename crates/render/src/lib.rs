@@ -10428,22 +10428,20 @@ pub fn render_area_image_on_desk(
             ..RenderOptions::default()
         },
     )?;
+    let Some([r, g, b]) = desk else {
+        return Some(over_white(objects));
+    };
     let mut out = Pixmap::new(w, h)?;
-    match desk {
-        Some([r, g, b]) => {
-            out.fill(SkColor::from_rgba8(r, g, b, 255));
-            // The paper: the page's box (y up from its bottom edge).
-            let x0 = (-area.x0 * zoom) as f32;
-            let x1 = ((page_size.width - area.x0) * zoom) as f32;
-            let y0 = (h as f64 - (page_size.height - area.y0) * zoom) as f32;
-            let y1 = (h as f64 + area.y0 * zoom) as f32;
-            if let Some(paper) = tiny_skia::Rect::from_ltrb(x0, y0, x1, y1) {
-                let mut paint = tiny_skia::Paint::default();
-                paint.set_color(SkColor::WHITE);
-                out.fill_rect(paper, &paint, Transform::identity(), None);
-            }
-        }
-        None => out.fill(SkColor::WHITE),
+    out.fill(SkColor::from_rgba8(r, g, b, 255));
+    // The paper: the page's box (y up from its bottom edge).
+    let x0 = (-area.x0 * zoom) as f32;
+    let x1 = ((page_size.width - area.x0) * zoom) as f32;
+    let y0 = (h as f64 - (page_size.height - area.y0) * zoom) as f32;
+    let y1 = (h as f64 + area.y0 * zoom) as f32;
+    if let Some(paper) = tiny_skia::Rect::from_ltrb(x0, y0, x1, y1) {
+        let mut paint = tiny_skia::Paint::default();
+        paint.set_color(SkColor::WHITE);
+        out.fill_rect(paper, &paint, Transform::identity(), None);
     }
     out.draw_pixmap(
         0,
@@ -10454,6 +10452,19 @@ pub fn render_area_image_on_desk(
         None,
     );
     Some(out)
+}
+
+// Premultiplied source over opaque white: add the uncovered fraction
+// to each channel. Reuse the rendered frame instead of a second pixmap.
+fn over_white(mut frame: Pixmap) -> Pixmap {
+    for px in frame.data_mut().chunks_exact_mut(4) {
+        let uncovered = 255 - px[3];
+        px[0] = px[0].saturating_add(uncovered);
+        px[1] = px[1].saturating_add(uncovered);
+        px[2] = px[2].saturating_add(uncovered);
+        px[3] = 255;
+    }
+    frame
 }
 
 /// How far around the page, in page sizes, [`whole_page_area`] reaches:
@@ -10962,6 +10973,26 @@ impl CutLens {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn white_view_matches_source_over_for_every_alpha() {
+        let mut src = Pixmap::new(256, 256).unwrap();
+        for (i, p) in src.data_mut().chunks_exact_mut(4).enumerate() {
+            let a = (i / 256) as u8;
+            let c = (i as u8).min(a);
+            p.copy_from_slice(&[c, a - c, a, a]);
+        }
+        let mut reference = Pixmap::new(256, 256).unwrap();
+        reference.fill(SkColor::WHITE);
+        reference.draw_pixmap(
+            0,
+            0,
+            src.as_ref(),
+            &tiny_skia::PixmapPaint::default(),
+            Transform::identity(),
+            None,
+        );
+        assert_eq!(over_white(src).data(), reference.data());
+    }
 
     #[test]
     fn a_sparse_layer_lays_over_the_same_pixels_as_drawn_whole() {
