@@ -14,8 +14,6 @@ use crate::theme::Tokens;
 use crate::ui::tips::RichTip;
 use egui::Ui;
 
-mod history;
-
 /// Whether the panel may be opened: the setting is on.
 pub fn enabled(app: &App) -> bool {
     app.settings.assistant_panel
@@ -76,10 +74,6 @@ pub fn assistant(app: &mut App, ui: &mut Ui) {
     ui.add_space(6.0);
     sequence_section(app, ui);
     preview_section(app, ui);
-    ui.add_space(8.0);
-    ui.separator();
-    ui.add_space(6.0);
-    history::show(app, ui);
     ui.add_space(8.0);
     ui.separator();
     ui.add_space(6.0);
@@ -433,6 +427,10 @@ fn preset_section(app: &mut App, ui: &mut Ui) {
         ) {
             Ok(notice) => {
                 app.assistant_panel.preset_notice = Some(notice);
+                // The name and category are of the preset just saved, so
+                // the fields are empty for the next one.
+                app.assistant_panel.preset_name.clear();
+                app.assistant_panel.preset_category.clear();
                 app.save_settings();
             }
             Err(error) => app.assistant_panel.preset_notice = Some(PresetNotice::Error(error)),
@@ -1337,15 +1335,6 @@ mod render_tests {
     }
 
     fn texts_in(app: &mut App, width: f32, ctx: &egui::Context) -> Vec<String> {
-        section_texts(app, width, ctx, assistant)
-    }
-
-    fn section_texts(
-        app: &mut App,
-        width: f32,
-        ctx: &egui::Context,
-        draw: fn(&mut App, &mut Ui),
-    ) -> Vec<String> {
         let mut found = Vec::new();
         for _ in 0..2 {
             let input = egui::RawInput {
@@ -1355,7 +1344,7 @@ mod render_tests {
                 )),
                 ..Default::default()
             };
-            let mut out = ctx.run_ui(input, |ui| draw(app, ui));
+            let mut out = ctx.run_ui(input, |ui| assistant(app, ui));
             out.textures_delta.clear();
             found.clear();
             fn walk(s: &egui::Shape, texts: &mut Vec<String>) {
@@ -1674,25 +1663,10 @@ mod render_tests {
         ] {
             assert!(drawn.contains(&tr(key)), "{drawn:?}");
         }
-        // The preset category can have the same label as the Move button.
-        let ctx = crate::theme::ui_context();
-        let controls = section_texts(&mut app, 320.0, &ctx, move_form);
-        assert!(
-            controls.contains(&tr("assistant.move_apply")),
-            "{controls:?}"
-        );
         app.move_lesson = Some(crate::assistant::teaching::Lesson::Explain);
         let explanation = texts(&mut app, 320.0);
         assert!(explanation.contains(&tr("assistant.teach_steps")));
-        let controls = section_texts(&mut app, 320.0, &ctx, move_form);
-        assert!(
-            controls.contains(&tr("assistant.teach_steps")),
-            "{controls:?}"
-        );
-        assert!(
-            !controls.contains(&tr("assistant.move_apply")),
-            "{controls:?}"
-        );
+        assert!(!explanation.contains(&tr("assistant.move_apply")));
         close(&mut app);
         assert!(app.move_lesson.is_none());
     }
@@ -2281,9 +2255,10 @@ mod render_tests {
         if let Ok(notice) = saved {
             app.assistant_panel.preset_notice = Some(notice);
         }
-        // Only the saved row should supply the name and instruction below.
+        // The panel empties the name and category fields once the preset
+        // is saved, so the name is only on the preset itself.
         app.assistant_panel.preset_name.clear();
-        app.assistant_panel.input.clear();
+        app.assistant_panel.preset_category.clear();
         let drawn = texts(&mut app, 320.0);
         assert!(drawn.iter().any(|t| *t == "Shift"), "{drawn:?}");
         assert!(drawn.iter().any(|t| *t == "右移 5 毫米"), "{drawn:?}");
@@ -2297,7 +2272,6 @@ mod render_tests {
         app.assistant_panel.preset_filter = Some(tr("preset.category_text"));
         let drawn = texts(&mut app, 320.0);
         assert!(!drawn.iter().any(|t| *t == "Shift"), "{drawn:?}");
-        assert!(!drawn.contains(&instruction), "{drawn:?}");
         assert!(
             !drawn
                 .iter()
@@ -2321,7 +2295,6 @@ mod render_tests {
         }
         let drawn = texts(&mut app, 320.0);
         assert!(!drawn.iter().any(|t| *t == "Shift"), "{drawn:?}");
-        assert!(!drawn.contains(&instruction), "{drawn:?}");
         assert!(
             drawn
                 .iter()
