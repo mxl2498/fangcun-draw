@@ -280,6 +280,10 @@ pub fn build(app: &App, intents: &[Intent]) -> Result<SequencePreview, SequenceE
                 }
                 (0.0, 0.0, *factor)
             }
+            PlanStep::Align { .. } | PlanStep::Distribute { .. } | PlanStep::Rename { .. } => {
+                // Local instructions do not build these steps yet (E18).
+                return Err(SequenceError::StepFailed(index));
+            }
         };
         let step_after =
             bounds_of(isolated.document(), step_ids).ok_or(SequenceError::StepFailed(index))?;
