@@ -13417,6 +13417,7 @@ command_search.field = "البحث عن الوظائف..." # mt
 command_search.field_tip = "ابحث عن أي أمر أو لوحة أو أداة أو إعداد باسمه ثم شغّله." # mt
 command_search.hide_field = "إخفاء هذا الحقل" # mt
 command_search.show_field = "حقل البحث عن الوظائف" # mt
+command_search.web_keys = "In the browser, keys the browser keeps use the alternatives shown in this list."
 bars.more_reset = "إعادة التعيين" # mt
 bars.shaping_separate = "دمج الأشكال كأزرار منفصلة" # mt
 bars.more_reset_tip = "أعد كل المجموعات تحت زر ···." # mt

@@ -13417,6 +13417,7 @@ command_search.field = "ফাংশন খুঁজুন..." # mt
 command_search.field_tip = "যেকোনো কমান্ড, প্যানেল, টুল বা সেটিং নাম দিয়ে খুঁজে চালান।" # mt
 command_search.hide_field = "এই ঘর লুকান" # mt
 command_search.show_field = "ফাংশন খোঁজার ঘর" # mt
+command_search.web_keys = "In the browser, keys the browser keeps use the alternatives shown in this list."
 bars.more_reset = "রিসেট" # mt
 bars.shaping_separate = "আকৃতি মিলানো আলাদা বোতাম হিসেবে" # mt
 bars.more_reset_tip = "সব গ্রুপ আবার ··· বোতামের নিচে রাখুন।" # mt

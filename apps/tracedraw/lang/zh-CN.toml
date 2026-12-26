@@ -13417,6 +13417,7 @@ command_search.field = "查找功能..." # mt
 command_search.field_tip = "按名称查找任意命令、面板、工具或设置并运行。" # mt
 command_search.hide_field = "隐藏此栏" # mt
 command_search.show_field = "查找功能栏" # mt
+command_search.web_keys = "在网页版中，浏览器保留的按键会使用本列表显示的替代按键。"
 bars.more_reset = "重置" # mt
 bars.shaping_separate = "组合形状显示为单独的按钮" # mt
 bars.more_reset_tip = "把所有分组放回 ··· 按钮下。" # mt

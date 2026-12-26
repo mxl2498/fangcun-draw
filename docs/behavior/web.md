@@ -367,7 +367,21 @@ Options > Customization > Commands:
 | Alt+F4 | Exit | close the tab |
 
 The table is `shortcuts::BROWSER_KEYS`; see `shortcuts.md`, "In the
-browser". The desktop apps keep their own keys only.
+browser". The desktop apps keep their own keys only. Help > Find
+Functions lists those alternatives in its rows and finds a row by
+them (`command-search.md`).
+
+An input method keeps its keys. While text is being composed
+(`KeyboardEvent.isComposing`, or `keyCode` 229, which browsers report
+for the keys that compose or commit text), the page keeps nothing from
+the browser, so candidates, commit, cancel and layout switching reach
+the input method, and the editor takes none of those keys as a command:
+eframe's text agent skips them too. Modifier, lock and process keys
+(Shift, Control, Alt, Meta, AltGraph, CapsLock, NumLock, Dead,
+Process) are left to the browser and the system as well: Ctrl+Shift
+and Ctrl+Space switch a keyboard layout or an input method there, and
+keeping them from the browser would break that switching
+(`web_page::tests::composition_and_modifier_keys_are_left_to_the_system`).
 
 AltGr types its characters (`€ @ [ ] { } \`, the Polish, Czech and
 other letters of many keyboard layouts) in text and in every field.

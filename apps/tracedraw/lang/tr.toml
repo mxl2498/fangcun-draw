@@ -13417,6 +13417,7 @@ command_search.field = "İşlev bul..." # mt
 command_search.field_tip = "Herhangi bir komutu, paneli, aracı veya ayarı adıyla bulup çalıştırın." # mt
 command_search.hide_field = "Bu alanı gizle" # mt
 command_search.show_field = "İşlev bul alanı" # mt
+command_search.web_keys = "In the browser, keys the browser keeps use the alternatives shown in this list."
 bars.more_reset = "Sıfırla" # mt
 bars.shaping_separate = "Şekilleri Birleştir ayrı düğmeler olarak" # mt
 bars.more_reset_tip = "Tüm grupları ··· düğmesinin altına geri koyar." # mt

@@ -13417,6 +13417,7 @@ command_search.field = "Najít funkce..." # mt
 command_search.field_tip = "Najděte libovolný příkaz, panel, nástroj nebo nastavení podle názvu a spusťte ho." # mt
 command_search.hide_field = "Skrýt toto pole" # mt
 command_search.show_field = "Pole Najít funkce" # mt
+command_search.web_keys = "In the browser, keys the browser keeps use the alternatives shown in this list."
 bars.more_reset = "Obnovit" # mt
 bars.shaping_separate = "Kombinovat tvary jako samostatná tlačítka" # mt
 bars.more_reset_tip = "Vrátit všechny skupiny pod tlačítko ···." # mt

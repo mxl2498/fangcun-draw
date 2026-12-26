@@ -13414,6 +13414,7 @@ command_search.field = "Знайти функції..." # mt
 command_search.field_tip = "Знайдіть будь-яку команду, панель, інструмент чи налаштування за назвою та запустіть." # mt
 command_search.hide_field = "Сховати це поле" # mt
 command_search.show_field = "Поле «Знайти функції»" # mt
+command_search.web_keys = "In the browser, keys the browser keeps use the alternatives shown in this list."
 bars.more_reset = "Скинути" # mt
 bars.shaping_separate = "Об'єднання фігур окремими кнопками" # mt
 bars.more_reset_tip = "Повернути всі групи під кнопку ···." # mt

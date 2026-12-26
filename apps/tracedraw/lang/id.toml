@@ -13417,6 +13417,7 @@ command_search.field = "Cari fungsi..." # mt
 command_search.field_tip = "Cari perintah, panel, alat, atau pengaturan apa pun menurut namanya, lalu jalankan." # mt
 command_search.hide_field = "Sembunyikan kolom ini" # mt
 command_search.show_field = "Kolom Cari fungsi" # mt
+command_search.web_keys = "In the browser, keys the browser keeps use the alternatives shown in this list."
 bars.more_reset = "Atur ulang" # mt
 bars.shaping_separate = "Gabungkan Bentuk sebagai tombol terpisah" # mt
 bars.more_reset_tip = "Kembalikan semua grup ke bawah tombol ···." # mt
