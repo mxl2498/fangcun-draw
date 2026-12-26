@@ -1,10 +1,11 @@
 # E19 智能选区（Smart Select）
 
-对应 GitHub Issue #189（`mxl2498/fangcun-draw`）。按参考对象的某个属性，在当前页面上找出所有符合条件的可选对象。本文件说明条件定义、边界行为与后续接入方式；纯逻辑实现见 `apps/tracedraw/src/assistant/smart_select.rs`，本次不含界面面板与命令。
+对应 GitHub Issue #189（`mxl2498/fangcun-draw`）。按参考对象的某个属性，在当前页面上找出所有符合条件的可选对象。在“编辑”菜单打开“选择相同”，点击“智能扩选”即可预览。再点一次可返回原面板。
 
 - 分支：`feat/e19-smart-select`（基于 `origin/main` `aefd766`）。
+- 四个查询见 `apps/tracedraw/src/assistant/smart_select.rs`，预览和确认见同目录的 `smart_select/preview.rs`。
 - 依赖：`&App`、`app.page`、`app.doc()`（`Document::layers_for_page`）与 `assistant::snapshot::ObjectKind`。
-- 不改动：`assistant/mod.rs`（注册由主理人完成）、`crates/core`、`select_same` / `select_similar` 现有逻辑。
+- 入口见 `apps/tracedraw/src/ui/select_same_docker/smart.rs`。原面板的筛选条件单独保留。
 
 ## 1. 接口
 
@@ -118,36 +119,34 @@
 - `same_layer_lists_the_selectable_objects_of_that_layer_only`：两层文档各自命中；顶层参考、组参考与嵌套参考（组内子对象）的结果；嵌套参考包含自身、略去其组。
 - `locked_hidden_and_unselectable_objects_are_never_listed`：锁定叶子、隐藏叶子、持有锁定子对象的组、锁定子对象、隐藏/锁定图层；嵌套参考组内结果；`SmartSelectCondition::ALL` 一致性。
 - `another_page_is_never_searched`：跨页不搜索；其它页对象作参考为空。
+- `same_font_size_expands_only_to_text_on_the_current_page` 验证同字号时只扩选当前页的第二段文字，换页后原页文字不能再作参考。
 - `same_kind_matches_the_kind_of_the_reference_across_groups`：矩形/椭圆/文本/组在组内外命中、嵌套矩形纳入。
 - `same_kind_lists_a_matched_container_once_in_place_of_its_contents`：嵌套组只列外层；参考为内层组时略去外层、列出内层；叶子参考列全部同类叶子。
 - `clip_frames_are_seen_through_their_contents_not_their_frame`：手工 `Command::AddShape` 构造剪切框，验证内容可命中、`frame` 内部形状不算候选、同图层/同类/同色行为一致。
 
 验证方式（按项目规则未在本地运行 `cargo build/test/clippy`）：`rustfmt --edition 2021 --emit stdout apps/tracedraw/src/assistant/smart_select.rs > /dev/null` 通过；`rustfmt` 格式化后无差异。
 
-## 6. 后续接入
+## 6. 界面接入
 
 ### 6.1 模块注册
 
-在 `apps/tracedraw/src/assistant/mod.rs` 的模块声明区，按字母顺序加在 `pub mod sequence;` 与 `pub mod snapshot;` 之间：
+`apps/tracedraw/src/assistant/mod.rs` 已注册查询模块。
 
 ```rust
 pub mod smart_select;
 ```
 
-（可选：在 `mod.rs` 顶部 `//!` 说明中补一句 `smart_select` 的职责。）
+### 6.2 面板操作
 
-### 6.2 面板 / 命令接入建议
-
-1. **参考对象**：面板取当前选区的主对象 id（如 `app.selection.first().copied()`，或产品定义的目标对象），调用 `SmartSelectCondition::matching` 或对应的 `same_*`；无选区时不调用并禁用按钮。不要直接拿 `app.selected_rc()` 的索引当 id，对象 id 以 `ShapeId` 为准。
-2. **预览**：`Vec<ShapeId>` 可直接高亮/列出计数；重复执行结果确定（同文档、同参考、同条件）。
-3. **应用选区**：结果已保证不含"容器 + 其后代"的组合，可直接交给一次性选区历史步骤（参考 `select_similar.rs` 的 `SelectionStep` / `App::selection_command`），使选区变化可撤销且不把文档标脏，不改文档修订号。若当前处于剪切框内容编辑态，可按 `select_same.rs` 的做法再用 `outside_clip_edit` 过滤。
-4. **多参考对象（可选扩展）**：本模块一次只接受一个参考对象；若要支持"以多个选中对象为参考"，由调用方对每个参考调用后按文档顺序做并集去重即可，无需改本模块。
-5. **命令（可选扩展）**：如后续要进 `Command`/脚本接口，可复用这四个纯函数作为查询实现（参考 core `Command::SelectSame` 只读查询、不进撤销历史的模式），本次不新增。
-6. **界面文案**：本次未改 i18n 文件；接入面板时再补 `assistant.smart_select_*` 相应语言的键（`SmartSelectCondition` 目前只带 `ALL` 与 `matching`，未内置文案 key）。
+1. 先选一个或多个对象，再选同填充色、同字号、同图层或同类形状。面板以首个选中对象为参考，保留其他已选对象。无选区时四个按钮禁用。
+2. 预览显示新增数量和选中总数。无可用参考、没有新匹配或已全选时给出提示并禁用确认。取消只清除预览。
+3. 预览限定当前页面及允许编辑的范围。锁定、隐藏、组内聚焦和剪切框边界均参与筛选，父容器与其内容不会同时加入选区。
+4. 确认前复核图稿、修订号、页面、选区及候选列表。只通过 `App::select` 扩选，不写文档或选区撤销历史，不改变保存状态。
+5. `select_same_docker.rs` 的交互测试覆盖取消、确认、切换图稿和历史记录。24 个语言包共用 `select.*` 键。
 
 ### 6.3 明确未包含
 
-- 界面面板、菜单项、快捷键、i18n 文案。
+- 单独的菜单项、快捷键和脚本命令。
 - 颜色容差 / 感知近似色 / 渐变按色标比较（core `Select Same` 的 `color_tolerance`、`gradient_colors` 能力未引入；需要时由调用方改用 `select_same::matching_ids`）。
 - 箭头/维度的"同尺寸"、同描边、同透明度等其它条件。
 - 多参考并集与跨页选区。
