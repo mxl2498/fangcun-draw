@@ -17,6 +17,7 @@
 
 mod action_lines;
 mod ai;
+mod ai_candidates;
 mod ai_image;
 pub mod ai_image_result;
 mod ai_photo;

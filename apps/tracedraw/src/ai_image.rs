@@ -1161,6 +1161,39 @@ struct Pending {
     job: Job,
 }
 
+/// A picture link of an answer, being downloaded (E10).
+///
+/// The download runs on its own thread, so the window keeps answering
+/// while the picture comes. The job the picture belongs to travels with
+/// it, so the picture that comes is placed as the job asks.
+struct PendingLink {
+    params: crate::ai_candidates::CandidateParams,
+    job: LinkJob,
+    rx: std::sync::mpsc::Receiver<Result<Vec<Vec<u8>>, String>>,
+}
+
+/// What to do with a picture that came from a link.
+///
+/// The link answer of a Generate or a Remix goes into the drawing as the
+/// picture itself does; any other job keeps the picture in the results.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LinkJob {
+    Generate { vector: bool },
+    Remix { source: Option<ShapeId> },
+    Other,
+}
+
+impl LinkJob {
+    /// The job a picture link belongs to.
+    fn of(job: &Job) -> LinkJob {
+        match job {
+            Job::Generate { vector } => LinkJob::Generate { vector: *vector },
+            Job::Remix { source } => LinkJob::Remix { source: *source },
+            _ => LinkJob::Other,
+        }
+    }
+}
+
 /// The image service's state for the session.
 pub struct ImageSession {
     pub mode: Mode,
@@ -1205,6 +1238,8 @@ pub struct ImageSession {
     /// the photo editor takes it (`App::ai_take_depth`).
     pub depth: Option<(ShapeId, image::GrayImage)>,
     pending: Vec<Pending>,
+    /// The picture links being downloaded, each on its own thread.
+    pending_links: Vec<PendingLink>,
     total: usize,
     pub(crate) made: usize,
     pub(crate) errors: Vec<String>,
@@ -1247,6 +1282,7 @@ impl Default for ImageSession {
             sketch: Default::default(),
             depth: None,
             pending: Vec::new(),
+            pending_links: Vec::new(),
             total: 0,
             made: 0,
             errors: Vec::new(),
@@ -1259,7 +1295,7 @@ impl Default for ImageSession {
 
 impl ImageSession {
     pub fn busy(&self) -> bool {
-        !self.pending.is_empty()
+        !self.pending.is_empty() || !self.pending_links.is_empty()
     }
 
     /// The note to show while a request waits to be sent again because
@@ -1281,6 +1317,129 @@ impl ImageSession {
 }
 
 impl App {
+    /// Download the picture link of an answer on its own thread, so the
+    /// window keeps answering while the picture comes.
+    ///
+    /// The download is made by [`crate::ai_image_result::ingest_result`]
+    /// with the real fetcher, so every hop of the link is checked before
+    /// it is asked for and a hop to a refused place stops the download.
+    pub fn ai_image_start_link(
+        &mut self,
+        body: String,
+        params: crate::ai_candidates::CandidateParams,
+        job: Job,
+    ) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            std::thread::spawn(move || {
+                let fetcher = crate::ai_image_result::NetFetcher;
+                let result = crate::ai_image_result::ingest_result(&fetcher, &body)
+                    .map(|images| {
+                        images
+                            .into_iter()
+                            .map(|image| image.bytes)
+                            .collect::<Vec<Vec<u8>>>()
+                    })
+                    .map_err(|e| crate::ai_candidates::redact_message(&crate::ai_candidates::ingest_message(&e)));
+                let _ = tx.send(result);
+            });
+        }
+        // The browser build has no synchronous fetcher: a link cannot be
+        // downloaded there.
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = body;
+            let _ = tx.send(Err(crate::i18n::tr("aigen.cand_error_fetch")));
+        }
+        self.ai_image.pending_links.push(PendingLink {
+            params,
+            job: LinkJob::of(&job),
+            rx,
+        });
+    }
+
+    /// Take in the picture links that came. True while some are still on
+    /// their way.
+    pub fn ai_image_poll_links(&mut self) -> bool {
+        let mut index = 0;
+        let mut came = false;
+        while index < self.ai_image.pending_links.len() {
+            let done = match self.ai_image.pending_links[index].rx.try_recv() {
+                Ok(result) => Some(result),
+                Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    Some(Err(crate::i18n::tr("aigen.cand_error_fetch")))
+                }
+            };
+            let Some(result) = done else {
+                index += 1;
+                continue;
+            };
+            let link = self.ai_image.pending_links.remove(index);
+            came = true;
+            match result {
+                Ok(files) => {
+                    // The pictures go into the candidate pool (E10) and
+                    // into the results, and are placed as they come.
+                    let pictures = crate::ai_candidates::pictures_into_pool(
+                        &files,
+                        &link.params,
+                        &mut self.ai_candidates,
+                        crate::ai_image_result::ImageSource::Url,
+                    );
+                    if pictures.is_empty() {
+                        self.ai_image
+                            .errors
+                            .push(crate::i18n::tr("aiimg.unreadable_image"));
+                    } else {
+                        for picture in pictures {
+                            self.ai_place_linked_picture(picture, link.job.clone());
+                        }
+                    }
+                }
+                Err(message) => self
+                    .ai_image
+                    .errors
+                    .push(crate::ai_candidates::redact_message(&message)),
+            }
+        }
+        if came {
+            // The pictures that came are in the drawing now: the status
+            // says how many were made.
+            let done = self.ai_image.total - self.ai_image.pending.len();
+            self.ai_image_finish(done);
+        }
+        !self.ai_image.pending_links.is_empty()
+    }
+
+    /// Put a picture that came from a link into the drawing, as a picture
+    /// that came in the answer itself is put in.
+    fn ai_place_linked_picture(&mut self, img: GenImage, job: LinkJob) {
+        match job {
+            LinkJob::Generate { vector } => {
+                if self.ai_image.auto_place || vector {
+                    self.ai_place_image(&img, None, vector);
+                } else {
+                    self.ai_image.made += 1;
+                }
+                self.ai_keep_result(img);
+            }
+            LinkJob::Remix { source } => {
+                if self.ai_image.auto_place {
+                    self.ai_place_image(&img, source, false);
+                } else {
+                    self.ai_image.made += 1;
+                }
+                self.ai_keep_result(img);
+            }
+            LinkJob::Other => {
+                self.ai_image.made += 1;
+                self.ai_keep_result(img);
+            }
+        }
+    }
+
     /// AI features are on (Tools > Options > AI).
     pub fn ai_features_on(&self) -> bool {
         self.settings.ai_enabled
@@ -1674,6 +1833,8 @@ impl App {
             let requests = count as usize;
             self.ai_image_begin(requests);
             self.ai_image.results.clear();
+            // Each Generate replaces the candidates as well (E10).
+            self.ai_candidates.clear();
             for _ in 0..requests {
                 self.ai_image_send(Self::mock_request(), Job::Generate { vector });
             }
@@ -1694,6 +1855,8 @@ impl App {
         };
         self.ai_image_begin(requests);
         self.ai_image.results.clear();
+        // Each Generate replaces the candidates as well (E10).
+        self.ai_candidates.clear();
         for _ in 0..requests {
             let http = match &reference {
                 Some(png) => build_reference(&prefs, &key, &prompt, png, aspect),
@@ -1800,6 +1963,8 @@ impl App {
             // Offline mock: sample pictures need no service, key or model.
             self.ai_image_begin(count);
             self.ai_image.results.clear();
+            // Each Remix replaces the candidates as well (E10).
+            self.ai_candidates.clear();
             for _ in 0..count {
                 self.ai_image_send(Self::mock_request(), Job::Remix { source: src.shape });
             }
@@ -1811,6 +1976,8 @@ impl App {
         };
         self.ai_image_begin(count);
         self.ai_image.results.clear();
+        // Each Remix replaces the candidates as well (E10).
+        self.ai_candidates.clear();
         for _ in 0..count {
             let http = build_edit(&prefs, &self.ai.key, &prompt, &src.png, false);
             self.ai_image_send(http, Job::Remix { source: src.shape });
@@ -1901,6 +2068,9 @@ impl App {
             self.ai_image.pending.clear();
             self.ai_image.status = ImageStatus::Idle;
         }
+        if !self.ai_image.pending_links.is_empty() {
+            self.ai_image.pending_links.clear();
+        }
     }
 
     /// Take in answers that arrived. True while some are still on their
@@ -1939,6 +2109,13 @@ impl App {
                 None => i += 1,
             }
         }
+        // The picture links of the answers that came (E10): the pictures
+        // come in on their own threads and are put in the candidate pool
+        // when they arrive.
+        let links_waiting = self.ai_image_poll_links();
+        if links_waiting {
+            return true;
+        }
         self.ai_image.busy()
     }
 
@@ -1972,6 +2149,23 @@ impl App {
         // A model that cannot be used says so in words of its own
         // (#2042); every other reply is read as before.
         let model = self.ai_image_prefs().map(|p| p.model()).unwrap_or_default();
+        // The answer, kept for the candidate pool: it says where the
+        // pictures came from (base64 in the answer, a `data:` address, or
+        // a link).
+        let answer_body = result
+            .as_ref()
+            .map(|r| r.body.clone())
+            .unwrap_or_default();
+        // An answer that carries its pictures as base64 or as a link
+        // comes through the candidate pool (E10): a link is downloaded
+        // there, with every hop of it checked before it is asked for, and
+        // a refused hop leaves the pool as it was.
+        if crate::ai_candidates::answer_has_link(&answer_body) {
+            let params = crate::ai_candidates::current_params(self);
+            self.ai_image_start_link(answer_body.clone(), params, job);
+            self.ai_image_finish(done);
+            return;
+        }
         let images = result
             .and_then(|r| match image_model_error(&model, &r) {
                 Some(e) => Err(e),
@@ -1995,12 +2189,18 @@ impl App {
             Err(e) => self.ai_image.errors.push(e),
             Ok(images) => match job {
                 Job::Generate { vector } => {
+                    // The pictures go into the candidate pool as well, so
+                    // they can be placed again later (E10).
+                    let params = crate::ai_candidates::current_params(self);
+                    let source = crate::ai_candidates::answer_source(&answer_body)
+                        .unwrap_or(crate::ai_image_result::ImageSource::Base64);
                     for img in images {
                         if self.ai_image.auto_place || vector {
                             self.ai_place_image(&img, None, vector);
                         } else {
                             self.ai_image.made += 1;
                         }
+                        self.ai_candidates.push_made(&img, source, params.clone());
                         self.ai_keep_result(img);
                     }
                 }
@@ -2011,6 +2211,12 @@ impl App {
                         } else {
                             self.ai_image.made += 1;
                         }
+                        // The picture goes into the candidate pool too, so
+                        // it can be placed again later (E10).
+                        let params = crate::ai_candidates::current_params(self);
+                        let source_kind = crate::ai_candidates::answer_source(&answer_body)
+                            .unwrap_or(crate::ai_image_result::ImageSource::Base64);
+                        self.ai_candidates.push_made(&img, source_kind, params);
                         self.ai_keep_result(img);
                     }
                 }

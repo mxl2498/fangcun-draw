@@ -154,6 +154,7 @@ pub fn ai_generate(app: &mut App, ui: &mut Ui) {
         banner(app, ui, need);
         ui.add_enabled_ui(ready && !app.ai_image.busy(), |ui| body(app, ui, mode, svg));
         results(app, ui);
+        candidates(app, ui);
         ui.add_space(6.0);
         if !app.settings.ai.mock {
             ui.label(
@@ -911,6 +912,91 @@ fn results(app: &mut App, ui: &mut Ui) {
                 }
             }
         }
+    }
+}
+
+/// The candidate pool (E10): the pictures the service made, waiting to
+/// go into the drawing.
+///
+/// A picture of the pool is put into the drawing with the project's own
+/// placement, so it can be taken out again with one Ctrl+Z. The pool
+/// holds the pictures of this session only.
+fn candidates(app: &mut App, ui: &mut Ui) {
+    if app.ai_candidates.is_empty() {
+        return;
+    }
+    egui::CollapsingHeader::new(RichText::new(tr("aigen.cand_pool")).strong())
+        .id_salt("aigen_candidates")
+        .default_open(false)
+        .show(ui, |ui| {
+            ui.label(
+                RichText::new(tr("aigen.cand_pool_note"))
+                    .color(Tokens::text_dim())
+                    .size(11.0),
+            );
+            let mut chosen: Option<usize> = None;
+            ui.horizontal_wrapped(|ui| {
+                let side = ((ui.available_width() - 8.0) / 2.0).min(120.0);
+                for (i, candidate) in app.ai_candidates.candidates().iter().enumerate() {
+                    if let Some(tex) = texture(ui.ctx(), &candidate.png) {
+                        let s = tex.size_vec2();
+                        let scale = side / s.x.max(s.y);
+                        let resp = ui
+                            .add(egui::Image::new((tex.id(), s * scale)).sense(Sense::click()))
+                            .rich_tip(candidate_tip(candidate));
+                        if resp.clicked() {
+                            chosen = Some(i);
+                        }
+                    }
+                }
+            });
+            if let Some(i) = chosen {
+                app.ai_candidates.selected = i;
+            }
+            let index = app.ai_candidates.selected;
+            let (insert, source) = ui.horizontal_wrapped(|ui| {
+                let insert = ui
+                    .add_enabled_ui(!app.ai_image.busy(), |ui| ui.ibutton("aigen.cand_place"))
+                    .inner
+                    .clicked();
+                let source = app
+                    .ai_candidates
+                    .get(index)
+                    .map(|c| source_label(c.source))
+                    .unwrap_or_default();
+                (insert, source)
+            })
+            .inner;
+            if !source.is_empty() {
+                ui.label(
+                    RichText::new(source).color(Tokens::text_dim()).size(11.0),
+                );
+            }
+            if insert {
+                app.ai_place_candidate(index);
+            }
+        });
+}
+
+/// The tip of a candidate: where it came from and what it was made with.
+fn candidate_tip(candidate: &crate::ai_candidates::Candidate) -> String {
+    let mut tip = source_label(candidate.source);
+    let params = candidate.params.summary();
+    if !params.is_empty() {
+        if !tip.is_empty() {
+            tip.push('\n');
+        }
+        tip.push_str(&trf("aigen.cand_params", &[("params", &params)]));
+    }
+    tip
+}
+
+/// The name of where a picture came from.
+fn source_label(source: crate::ai_image_result::ImageSource) -> String {
+    match source {
+        crate::ai_image_result::ImageSource::Base64 => tr("aigen.cand_source_base64"),
+        crate::ai_image_result::ImageSource::DataUrl => tr("aigen.cand_source_data_url"),
+        crate::ai_image_result::ImageSource::Url => tr("aigen.cand_source_url"),
     }
 }
 

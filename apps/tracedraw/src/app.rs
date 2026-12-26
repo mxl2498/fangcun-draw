@@ -2469,6 +2469,8 @@ pub struct App {
     pub ai: crate::ai::AiSession,
     /// AI Generate and Remove Background.
     pub ai_image: crate::ai_image::ImageSession,
+    /// The pictures the image service made, waiting to go into the drawing.
+    pub ai_candidates: crate::ai_candidates::CandidatePool,
     /// Vectorize with AI: the key typed and the request on its way.
     pub ai_vectorize: crate::ai_vectorize::VectorizeSession,
     #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
@@ -4459,6 +4461,7 @@ impl App {
             debug_expr: String::new(),
             ai: Default::default(),
             ai_image: Default::default(),
+            ai_candidates: Default::default(),
             ai_vectorize: Default::default(),
             #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
             bitmap_work: None,
