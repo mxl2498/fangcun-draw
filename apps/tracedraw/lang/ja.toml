@@ -14815,6 +14815,7 @@ assistant.proof_no_original = "The drawing has no file on disk yet; only the pro
 assistant.proof_err_no_drawing = "No drawing is open; nothing to save as a proof copy."
 assistant.proof_err_same_file = "Choose a new path: the drawing's own file is never overwritten."
 assistant.proof_err_exists = "A file already exists at {path}; choose a new path."
+assistant.compare_local = "512 × 512 px 以下のビットマップを1つ選択してください。ローカルでのプレビューのみで、アップロードや変更は行いません。"
 assistant.compare_hint = "左が元の画像、右が拡大後の画像です。境界線をドラッグすると比較でき、画像をドラッグすると表示位置を移動できます。スライダーを選択すると、左右の矢印キーで1ピクセルずつ調整できます。"
 assistant.compare_text = "文字の細部"
 assistant.compare_edge = "エッジの細部"

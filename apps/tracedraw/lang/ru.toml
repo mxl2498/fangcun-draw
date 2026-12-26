@@ -14815,6 +14815,7 @@ assistant.proof_no_original = "The drawing has no file on disk yet; only the pro
 assistant.proof_err_no_drawing = "No drawing is open; nothing to save as a proof copy."
 assistant.proof_err_same_file = "Choose a new path: the drawing's own file is never overwritten."
 assistant.proof_err_exists = "A file already exists at {path}; choose a new path."
+assistant.compare_local = "Выберите одно растровое изображение до 512 × 512 пикселей. Локальный просмотр без отправки и изменений."
 assistant.compare_hint = "Слева оригинал, справа увеличенное изображение. Перетаскивайте разделитель для сравнения или само изображение для перемещения по нему. Выберите ползунок и перемещайте его на один пиксель за нажатие клавишами со стрелками влево и вправо."
 assistant.compare_text = "Детали текста"
 assistant.compare_edge = "Детали краёв"

@@ -14817,6 +14817,7 @@ assistant.proof_no_original = "The drawing has no file on disk yet; only the pro
 assistant.proof_err_no_drawing = "No drawing is open; nothing to save as a proof copy."
 assistant.proof_err_same_file = "Choose a new path: the drawing's own file is never overwritten."
 assistant.proof_err_exists = "A file already exists at {path}; choose a new path."
+assistant.compare_local = "Válasszon egy legfeljebb 512 × 512 képpontos bitképet. A helyi előnézet nem tölt fel és nem módosít semmit."
 assistant.compare_hint = "Balra az eredeti, jobbra a felnagyított kép látható. Az elválasztó vonal húzásával összehasonlíthatja a képeket, a kép húzásával pedig eltolhatja a nézetet. A kijelölt csúszkát a bal és a jobb nyílbillentyűvel képpontonként mozgathatja."
 assistant.compare_text = "Szövegrészletek"
 assistant.compare_edge = "Élek részletei"

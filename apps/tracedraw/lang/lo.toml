@@ -14815,6 +14815,7 @@ assistant.proof_no_original = "The drawing has no file on disk yet; only the pro
 assistant.proof_err_no_drawing = "No drawing is open; nothing to save as a proof copy."
 assistant.proof_err_same_file = "Choose a new path: the drawing's own file is never overwritten."
 assistant.proof_err_exists = "A file already exists at {path}; choose a new path."
+assistant.compare_local = "ເລືອກຮູບບິດແມັບໜຶ່ງຮູບຂະໜາດບໍ່ເກີນ 512 × 512 ພິກເຊວ. ເບິ່ງຕົວຢ່າງໃນເຄື່ອງເທົ່ານັ້ນ ບໍ່ອັບໂຫຼດ ຫຼື ແກ້ໄຂ."
 assistant.compare_hint = "ຮູບຕົ້ນສະບັບຢູ່ທາງຊ້າຍ ແລະ ຮູບທີ່ຂະຫຍາຍແລ້ວຢູ່ທາງຂວາ. ລາກເສັ້ນແບ່ງເພື່ອປຽບທຽບ ຫຼື ລາກຮູບເພື່ອເລື່ອນມຸມມອງ. ເລືອກແຖບເລື່ອນ ແລ້ວໃຊ້ປຸ່ມລູກສອນຊ້າຍ ແລະ ຂວາເພື່ອປັບເທື່ອລະໜຶ່ງພິກເຊວ."
 assistant.compare_text = "ລາຍລະອຽດຂອງຂໍ້ຄວາມ"
 assistant.compare_edge = "ລາຍລະອຽດຂອງຂອບ"

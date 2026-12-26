@@ -14815,6 +14815,7 @@ assistant.proof_no_original = "The drawing has no file on disk yet; only the pro
 assistant.proof_err_no_drawing = "No drawing is open; nothing to save as a proof copy."
 assistant.proof_err_same_file = "Choose a new path: the drawing's own file is never overwritten."
 assistant.proof_err_exists = "A file already exists at {path}; choose a new path."
+assistant.compare_local = "Vyberte jednu bitmapu do 512 × 512 px. Místní náhled nic nenahrává ani nemění."
 assistant.compare_hint = "Vlevo je původní obrázek, vpravo zvětšený. Tažením dělicí čáry obrázky porovnáte, tažením obrázku posunete zobrazení. Vybraný posuvník můžete šipkami doleva a doprava posouvat po jednom pixelu."
 assistant.compare_text = "Detaily textu"
 assistant.compare_edge = "Detaily hran"

@@ -40,11 +40,21 @@ impl<'a> Compare<'a> {
         }
         let view = View {
             origin: [0, 0],
-            max_origin: [after.width().checked_sub(width)?, after.height().checked_sub(height)?],
+            max_origin: [
+                after.width().checked_sub(width)?,
+                after.height().checked_sub(height)?,
+            ],
             width,
             split: width / 2,
         };
-        Some(Self { before, after, scale, size, text: view, edge: view })
+        Some(Self {
+            before,
+            after,
+            scale,
+            size,
+            text: view,
+            edge: view,
+        })
     }
 
     fn view_mut(&mut self, detail: Detail) -> &mut View {

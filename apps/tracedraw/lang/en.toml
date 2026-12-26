@@ -14815,6 +14815,7 @@ assistant.proof_no_original = "The drawing has no file on disk yet; only the pro
 assistant.proof_err_no_drawing = "No drawing is open; nothing to save as a proof copy."
 assistant.proof_err_same_file = "Choose a new path: the drawing's own file is never overwritten."
 assistant.proof_err_exists = "A file already exists at {path}; choose a new path."
+assistant.compare_local = "Select one bitmap up to 512 × 512 px. Local preview only. Nothing is uploaded or edited."
 assistant.compare_hint = "The original is on the left and the upscaled image is on the right. Drag the divider to compare or drag the image to pan. Select the slider and use the left and right arrow keys to move it one pixel at a time."
 assistant.compare_text = "Text details"
 assistant.compare_edge = "Edge details"

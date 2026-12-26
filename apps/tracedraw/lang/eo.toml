@@ -14808,6 +14808,7 @@ assistant.proof_no_original = "The drawing has no file on disk yet; only the pro
 assistant.proof_err_no_drawing = "No drawing is open; nothing to save as a proof copy."
 assistant.proof_err_same_file = "Choose a new path: the drawing's own file is never overwritten."
 assistant.proof_err_exists = "A file already exists at {path}; choose a new path."
+assistant.compare_local = "Elektu unu bitbildon ĝis 512 × 512 px. La loka antaŭvido nenion alŝutas aŭ ŝanĝas."
 assistant.compare_hint = "Maldekstre estas la originala bildo, dekstre la pligrandigita bildo. Trenu la dividlinion por kompari aŭ la bildon por movi la vidon. Elektu la ŝovilon kaj uzu la maldekstran kaj dekstran sagoklavojn por movi ĝin po unu bildero."
 assistant.compare_text = "Detaloj de la teksto"
 assistant.compare_edge = "Detaloj de la randoj"
