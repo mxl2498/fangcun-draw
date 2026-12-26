@@ -77,6 +77,7 @@ pub mod planner;
 pub mod plugin_audit;
 pub mod plugin_gate;
 pub mod plugin_host_api;
+pub mod plugin_install;
 pub mod plugin_manifest;
 pub mod plugin_sandbox;
 pub mod presets;
