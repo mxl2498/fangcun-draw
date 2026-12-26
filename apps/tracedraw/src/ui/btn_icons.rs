@@ -313,7 +313,7 @@ fn exact(key: &str) -> Option<Src> {
         "pins.fit" => Src::Pic(Pic::ZoomAll),
         // The picture property bar.
         "toolbar.edit_bitmap" => Src::Pic(Pic::EditBitmap),
-        "toolbar.replace_bitmap" => Src::B(B::Picture),
+        "toolbar.replace_bitmap" | "aigen.place_again" => Src::B(B::Picture),
         "toolbar.crop_bitmap" => Src::Pic(Pic::CropBitmap),
         "toolbar.trace_bitmap" | "menu.bitmaps.quick_trace" => {
             Src::Pic(Pic::QuickTrace)

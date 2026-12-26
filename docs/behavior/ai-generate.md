@@ -21,6 +21,20 @@ the user asks. The work is in `apps/tracedraw/src/ai_image.rs`.
   greyed commands' hover tip and the docker's banner say which, and the
   banner's Set Up AI button opens the right options page.
 
+## Choosing and replacing a candidate
+
+Results can be previewed by selecting a thumbnail. Previewing does not edit
+the drawing. Insert into the drawing adds the selected candidate as a new
+bitmap. To replace a background, select one unlocked bitmap on the canvas,
+then choose Replace Image in Results. The original is hidden and remains
+available in the Objects docker. The replacement occupies the original's
+position in the object stack, leaving text and other objects unchanged.
+
+With the replacement selected, choosing another candidate and replacing
+again updates that same object. Each replacement is one undo step. Undoing
+the first replacement restores the original's visibility. Candidate results
+are session data and are replaced by the next Generate.
+
 ## Services
 
 The image calls follow from the one service (`ai::AiPrefs::image_prefs`)

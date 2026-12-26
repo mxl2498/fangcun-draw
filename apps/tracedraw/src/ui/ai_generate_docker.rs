@@ -477,12 +477,13 @@ fn source(app: &mut App, ui: &mut Ui, mode: Mode) {
     });
 }
 
-/// The pictures of the last Generate; a click inserts one.
+/// Preview the pictures of the last Generate. Only the action buttons edit
+/// the drawing, so comparing candidates does not create undo steps.
 fn results(app: &mut App, ui: &mut Ui) {
     if app.ai_image.results.is_empty() {
         return;
     }
-    let mut place = None;
+    let mut chosen = None;
     egui::CollapsingHeader::new(RichText::new(tr("aigen.results")).strong())
         .id_salt("aigen_results")
         .default_open(true)
@@ -500,21 +501,53 @@ fn results(app: &mut App, ui: &mut Ui) {
                         let scale = side / s.x.max(s.y);
                         let resp = ui
                             .add(egui::Image::new((tex.id(), s * scale)).sense(Sense::click()))
-                            .rich_tip(tr("aigen.place_again"));
+                            .rich_tip(tr("aigen.candidate_note"));
                         if resp.clicked() {
-                            place = Some(i);
+                            chosen = Some(i);
+                        }
+                        if i == app.ai_image.result_index {
+                            ui.painter().rect_stroke(
+                                resp.rect,
+                                2.0,
+                                egui::Stroke::new(2.0, ui.visuals().selection.stroke.color),
+                                egui::StrokeKind::Inside,
+                            );
                         }
                     }
                 }
             });
             ui.label(
-                RichText::new(tr("aigen.results_note"))
+                RichText::new(tr("aigen.candidate_note"))
                     .color(Tokens::text_dim())
                     .size(11.0),
             );
         });
-    if let Some(img) = place.and_then(|i| app.ai_image.results.get(i).cloned()) {
-        app.ai_place_image(&img, None, false);
+    if let Some(i) = chosen {
+        app.ai_image.result_index = i;
+    }
+    if app.ai_image.result_index < app.ai_image.results.len() {
+        let can_replace = app.ai_source_bitmap().is_some() && !app.ai_image.busy();
+        let (insert, replace) = ui.horizontal_wrapped(|ui| {
+            let insert = ui
+                .add_enabled_ui(!app.ai_image.busy(), |ui| ui.ibutton("aigen.place_again"))
+                .inner
+                .clicked();
+            let replace = ui
+                .add_enabled_ui(can_replace, |ui| ui.ibutton("toolbar.replace_bitmap"))
+                .inner
+                .rich_tip(tr("aigen.candidate_note"))
+                .clicked();
+            (insert, replace)
+        }).inner;
+        if insert || replace {
+            if let Some(img) = app.ai_image.results.get(app.ai_image.result_index).cloned() {
+                if insert {
+                    app.ai_place_image(&img, None, false);
+                } else {
+                    app.ai_replace_selected_image(&img);
+                }
+            }
+        }
     }
 }
 

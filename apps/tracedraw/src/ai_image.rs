@@ -1080,6 +1080,11 @@ pub struct ImageSession {
     pub status: ImageStatus,
     /// Newest first.
     pub results: Vec<GenImage>,
+    /// The candidate previewed in Results. Previewing never changes the drawing.
+    pub result_index: usize,
+    /// The last replacement and its persistent identity, so switching candidates
+    /// can reuse it without hiding another original or touching another drawing.
+    replacement: Option<(ShapeId, tracedraw_core::document::Uid)>,
     pub models: Vec<String>,
     /// Turn Object in 3D's last settings (`ai_photo.rs`).
     pub turn: crate::ai_photo::TurnState,
@@ -1119,6 +1124,8 @@ impl Default for ImageSession {
             info: false,
             status: ImageStatus::default(),
             results: Vec::new(),
+            result_index: 0,
+            replacement: None,
             models: Vec::new(),
             turn: Default::default(),
             sketch: Default::default(),
@@ -1253,6 +1260,7 @@ impl App {
     }
 
     pub(crate) fn ai_image_begin(&mut self, total: usize) {
+        self.ai_image.result_index = 0;
         self.ai_image.total = total;
         self.ai_image.made = 0;
         self.ai_image.errors.clear();
@@ -1734,6 +1742,98 @@ impl App {
     fn ai_keep_result(&mut self, img: GenImage) {
         self.ai_image.results.push(img);
         self.ai_image.results.truncate(MAX_RESULTS);
+    }
+
+    /// Put a candidate in place of the selected bitmap. The first replacement
+    /// hides the original in its own position in the object stack. Subsequent
+    /// candidates change only that replacement. Each action is one undo step.
+    pub fn ai_replace_selected_image(&mut self, img: &GenImage) -> bool {
+        if img.width == 0 || img.height == 0 || img.png.is_empty() {
+            return false;
+        }
+        let selected = self.selected_shapes();
+        let [src] = selected.as_slice() else {
+            return false;
+        };
+        let ShapeKind::Bitmap { rect, fx, .. } = &src.kind else {
+            return false;
+        };
+        use crate::assistant::guard::{check_app, GuardPolicy};
+        let policy = GuardPolicy::default();
+        // As with safe image replacement, never flatten effects or linked
+        // pixels, edit a protected object, or replace a clip frame's outline.
+        if self.engine.in_preview()
+            || !check_app(self, &policy).can_apply()
+            || !self.doc().ancestors(src.id).is_empty()
+            || fx.is_some()
+            || src.raster_fx.is_some()
+            || !src.effects.is_empty()
+            || !src.parked_effects.is_empty()
+            || src.shadow.is_some()
+            || src.data.iter().any(|(key, _)| key == crate::package::LINK_KEY)
+            || src.cmyk_bitmap
+            || src.picture_inks.is_some()
+            || src.opacity_mask.is_some()
+            || src.bitmap_alpha_fill
+        {
+            self.status = tr("aigen.replace_unavailable");
+            return false;
+        }
+        let kind = ShapeKind::Bitmap {
+            rect: *rect,
+            width_px: img.width,
+            height_px: img.height,
+            png: img.png.as_slice().into(),
+            fx: None,
+        };
+        let switching = self
+            .ai_image
+            .replacement
+            .is_some_and(|(id, uid)| id == src.id && src.uid == Some(uid));
+        let (id, cmds) = if switching {
+            (src.id, vec![Command::SetShapeKind { shape: src.id, kind }])
+        } else {
+            let Some(mut copy) = self.doc().shape_on_page(src.id) else {
+                return false;
+            };
+            let Some(layer) = self.active_layer() else {
+                return false;
+            };
+            let id = self.engine.new_shape_id();
+            copy.id = id;
+            copy.uid = None;
+            copy.kind = kind;
+            (
+                id,
+                vec![
+                    Command::AddShape { layer, shape: copy },
+                    Command::PlaceBeside {
+                        shapes: vec![id],
+                        reference: src.id,
+                        in_front: true,
+                    },
+                    Command::SetVisible {
+                        shapes: vec![src.id],
+                        visible: false,
+                    },
+                ],
+            )
+        };
+        match self.engine.run_batch(LABEL_GENERATE, &cmds) {
+            Ok(()) => {
+                self.ai_image.replacement = self
+                    .doc()
+                    .find_shape(id)
+                    .and_then(|s| s.uid.map(|uid| (id, uid)));
+                self.select(vec![id]);
+                self.status = tr("status.bitmap_replaced");
+                true
+            }
+            Err(e) => {
+                self.ai_image.errors.push(e.to_string());
+                false
+            }
+        }
     }
 
     /// An SVG drawing as one group of editable shapes, centred on the page
@@ -2259,6 +2359,74 @@ mod tests {
             .flat_map(|l| l.shapes.iter())
             .filter(|s| matches!(s.kind, ShapeKind::Bitmap { .. }))
             .count()
+    }
+
+    #[test]
+    fn candidates_replace_only_the_selected_bitmap_and_undo_keeps_the_original() {
+        use tracedraw_core::document::TextSpan;
+        let mut app = App::headless();
+        let original = png(8, 8, |_, _| [255, 255, 255, 255]);
+        let background = app.new_shape(ShapeKind::Bitmap {
+            rect: Rect::new(10.0, 20.0, 50.0, 60.0),
+            width_px: 8,
+            height_px: 8,
+            png: original.clone().into(),
+            fx: None,
+        }).expect("background");
+        let text = app.new_shape(ShapeKind::Text {
+            spans: vec![TextSpan::new("Hello", "Selawik", 24.0)],
+            origin: tracedraw_core::geometry::Point::new(12.0, 30.0),
+            frame: None,
+            align: tracedraw_core::TextAlign::Left,
+            para: Default::default(),
+            on_path: None,
+        }).expect("text");
+        let text_kind = app.doc().find_shape(text).expect("text").kind.clone();
+        let candidate = |color| GenImage {
+            png: png(4, 4, |_, _| color),
+            width: 4,
+            height: 4,
+        };
+        let first = candidate([220, 20, 20, 255]);
+        let second = candidate([20, 20, 220, 255]);
+        app.select(vec![text]);
+        let before = app.engine.undo_len();
+        assert!(!app.ai_replace_selected_image(&first), "text is never replaced");
+        assert_eq!(app.engine.undo_len(), before);
+
+        app.select(vec![background]);
+        assert!(app.ai_replace_selected_image(&first));
+        let replacement = app.selected_shapes().first().expect("replacement").id;
+        assert_ne!(replacement, background);
+        let source = app.doc().find_shape(background).expect("original");
+        assert!(!source.visible);
+        assert!(matches!(&source.kind, ShapeKind::Bitmap { png, .. } if png.as_ref() == original.as_slice()));
+        let layer = app.doc().all_layers().find(|l| l.shapes.iter().any(|s| s.id == background)).expect("layer");
+        let order: Vec<_> = layer.shapes.iter().map(|s| s.id).collect();
+        let source_index = order.iter().position(|id| *id == background).expect("original");
+        let replacement_index = order.iter().position(|id| *id == replacement).expect("replacement");
+        let text_index = order.iter().position(|id| *id == text).expect("text");
+        assert_eq!(replacement_index, source_index + 1);
+        assert!(replacement_index < text_index, "text stays above the background");
+        assert_eq!(app.doc().find_shape(text).expect("text").kind, text_kind);
+        assert!(app.ai_replace_selected_image(&second));
+        assert_eq!(app.selected_shapes().first().expect("replacement").id, replacement);
+        assert_eq!(count_bitmaps(&app), 2, "switching does not add another image");
+        let changed = app.doc().find_shape(replacement).expect("replacement");
+        assert!(matches!(&changed.kind, ShapeKind::Bitmap { png, rect, .. }
+            if png.as_ref() == second.png.as_slice() && *rect == Rect::new(10.0, 20.0, 50.0, 60.0)));
+        assert_eq!(app.doc().find_shape(text).expect("text").kind, text_kind);
+
+        app.engine.undo().expect("undo switch");
+        let changed = app.doc().find_shape(replacement).expect("first candidate");
+        assert!(matches!(&changed.kind, ShapeKind::Bitmap { png, .. } if png.as_ref() == first.png.as_slice()));
+        app.engine.undo().expect("undo replacement");
+        assert!(app.doc().find_shape(background).expect("original").visible);
+        assert!(app.doc().find_shape(replacement).is_none());
+        assert_eq!(app.doc().find_shape(text).expect("text").kind, text_kind);
+        app.engine.redo().expect("redo replacement");
+        assert!(!app.doc().find_shape(background).expect("original").visible);
+        assert!(app.doc().find_shape(replacement).is_some());
     }
 
     #[test]
