@@ -67,6 +67,12 @@ if (need("index.html")) {
     ["the standalone flag", '<meta name="apple-mobile-web-app-capable" content="yes">'],
     ["the home-screen icon", '<link rel="apple-touch-icon" href="icon-192.png">'],
     ["the service worker registration", 'navigator.serviceWorker.register("sw.js")'],
+    ["the update handler", ".then(watchForUpdate)"],
+    ["the update prompt", 'id="app-update"'],
+    ["the refresh button", 'id="update-refresh"'],
+    ["the later button", 'id="update-later"'],
+    ["the refresh label and icon", "</svg>刷新</button>"],
+    ["the later label and icon", "</svg>稍后</button>"],
     ["the module", "tracedraw_bg.wasm"],
   ]) {
     if (!page.includes(needle)) {
@@ -79,6 +85,19 @@ if (need("index.html")) {
   const declared = /<body\b[^>]*\bdata-wasm-size="(\d+)"/i.exec(page);
   if (!declared || !Number(declared[1]) || Number(declared[1]) !== wasmBytes) {
     problem("index.html data-wasm-size must match the uncompressed tracedraw_bg.wasm byte count");
+  }
+  const update = page.match(/<script id="worker-update">([\s\S]*?)<\/script>/);
+  if (!update) {
+    problem("index.html lacks the offline update script");
+  } else {
+    try {
+      new vm.Script(update[1], { filename: "worker-update" });
+    } catch (e) {
+      problem(`invalid offline update script: ${e.message}`);
+    }
+    for (const token of ["registration.waiting", "updatefound", "controllerchange", "tracedraw:refresh"]) {
+      if (!update[1].includes(token)) problem(`offline update script lacks ${token}`);
+    }
   }
 }
 
@@ -156,6 +175,12 @@ if (need("sw.js")) {
     if (sw.includes(placeholder)) {
       problem(`sw.js still has ${placeholder}`);
     }
+  }
+  const message = sw.indexOf('self.addEventListener("message"');
+  const refresh = sw.indexOf("tracedraw:refresh");
+  const takeover = sw.indexOf("skipWaiting");
+  if (message < 0 || refresh < message || takeover < refresh || takeover !== sw.lastIndexOf("skipWaiting")) {
+    problem("sw.js must wait for the editor's explicit refresh request before taking over");
   }
   const list = sw.match(/const SHELL = \[([^\]]*)\]/);
   if (!list) {
