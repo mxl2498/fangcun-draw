@@ -100,6 +100,7 @@ pub mod upscale_budget;
 pub mod upscale_job;
 pub mod upscale_replace;
 pub mod variables;
+pub mod workflow_cards;
 
 #[cfg(test)]
 mod tests {
