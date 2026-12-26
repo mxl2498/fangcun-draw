@@ -528,15 +528,39 @@ fn size_row(app: &mut App, ui: &mut Ui) {
             }
         });
     let resolution = app.ai_image.resolution;
+    let prefs = app.ai_image_prefs();
     crate::ui::keynav::ComboBox::from_id_salt("aigen_resolution")
         .width(width)
         .truncate()
         .selected_text(tr(resolution.key()))
         .show_ui(ui, |ui| {
             for r in ImageResolution::ALL {
-                ui.selectable_value(&mut app.ai_image.resolution, r, tr(r.key()));
+                let enabled = prefs.as_ref().is_none_or(|p|
+                    crate::ai_image::sizing::supports_tier(p.provider, &p.model(), r)
+                );
+                ui.add_enabled_ui(enabled, |ui| {
+                    ui.selectable_value(&mut app.ai_image.resolution, r, tr(r.key()));
+                });
             }
         });
+    if let Some(prefs) = prefs {
+        let effective_aspect = match (current, &app.ai_image.source) {
+            (Aspect::MatchSource, Some(source)) => Aspect::nearest(source.width, source.height),
+            (Aspect::MatchSource, None) => Aspect::Square,
+            (aspect, _) => aspect,
+        };
+        let notice = match crate::ai_image::sizing::plan(
+            prefs.provider, &prefs.model(), effective_aspect, app.ai_image.resolution,
+        ) {
+            Ok(size) => size.notice,
+            Err(message) => Some(message),
+        };
+        if let Some(message) = notice {
+            ui.add(egui::Label::new(
+                RichText::new(tr(message)).size(11.0).color(Tokens::text_dim())
+            ).wrap());
+        }
+    }
 }
 
 /// Generation mode, how many pictures and how many in each round.
