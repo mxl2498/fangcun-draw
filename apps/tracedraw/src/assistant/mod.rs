@@ -48,6 +48,7 @@
 //! resumed while stale or foreign task answers are refused.
 
 pub mod batch;
+pub mod bitmap_return_guard;
 pub mod capability_check;
 pub mod capability_panel;
 pub mod follow_up;
