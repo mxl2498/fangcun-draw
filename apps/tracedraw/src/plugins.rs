@@ -562,6 +562,29 @@ mod tests {
     }
 
     #[test]
+    fn offline_examples_install_from_their_declared_entries() {
+        use crate::assistant::plugin_manifest::PluginManifest;
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plugins");
+        let mut app = App::headless();
+        for name in ["grid-layout", "qr-place", "batch-export"] {
+            let dir = root.join(name);
+            let json = std::fs::read_to_string(dir.join("manifest.json")).unwrap();
+            let manifest = PluginManifest::parse(&json).unwrap();
+            assert_eq!(manifest.name, name);
+            let src = std::fs::read_to_string(dir.join(manifest.entry)).unwrap();
+            assert!(app.install_plugin(&src), "{}", app.status);
+            let installed = |app: &App| {
+                app.settings.plugins.iter().any(|p| p.name == name && p.enabled)
+            };
+            assert!(installed(&app));
+            app.set_plugin_enabled(name, false);
+            assert!(!installed(&app));
+            app.set_plugin_enabled(name, true);
+            assert!(installed(&app));
+        }
+    }
+
+    #[test]
     fn the_template_installs_and_its_commands_run_as_one_step() {
         let mut app = App::headless();
         assert!(app.install_plugin(TEMPLATE), "{}", app.status);

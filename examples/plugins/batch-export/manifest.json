@@ -1,0 +1,11 @@
+{
+  "entry": "main.js",
+  "name": "batch-export",
+  "permissions": [
+    "local_read",
+    "write_disk"
+  ],
+  "schema": 1,
+  "version": "1.0.0",
+  "digest": "sha256:feb711437a2266fa507f937f80e14ca2ccf12e5ba7b28917311555d0eca9817f"
+}
