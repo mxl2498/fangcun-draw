@@ -123,6 +123,25 @@ class Comparing(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("duplicate   menu.file  (lines 3, 8)", out)
 
+    def test_retired_duplicates_fail_again_even_with_the_baseline(self):
+        for lang, key in (("en", "options.open_grid_panel_tip"),
+                          ("hu", "options.open_grid_panel_tip"),
+                          ("hu", "github.repository"),
+                          ("ko", "options.open_grid_panel_tip")):
+            with self.subTest(lang=lang, key=key), tempfile.TemporaryDirectory() as tmp:
+                row = f'{key} = "sample"\n'
+                files = {"en": row, lang: row * 3}
+                src, others = ck.load(Folder(tmp, files).path)
+                out = io.StringIO()
+                self.assertEqual(ck.check(src, others, out=out), 1, out.getvalue())
+                self.assertIn(f"duplicate   {key}  (lines 1, 2, 3)", out.getvalue())
+
+    def test_a_lone_cr_does_not_start_a_second_entry_in_rust(self):
+        self.folder.write("de", GERMAN.replace('Datei"\n', 'Datei"\r'))
+        code, out = self.run_check()
+        self.assertEqual(code, 1, out)
+        self.assertIn("missing     menu.open", out)
+
     def test_a_baseline_duplicate_is_only_a_warning(self):
         self.folder.write("de", GERMAN + 'menu.file = "Datei"\n')
         ck.KNOWN_DUPLICATES.add(("de", "menu.file"))
@@ -170,6 +189,14 @@ class Comparing(unittest.TestCase):
         )
         code, out = self.run_check()
         self.assertEqual(code, 0, out)
+
+    def test_malformed_braces_fail_even_if_the_field_name_survives(self):
+        for value in ("{n} {", "{n} }", "{{n}}"):
+            with self.subTest(value=value):
+                self.folder.write("de", GERMAN.replace("{n} ausgewählt", value))
+                code, out = self.run_check()
+                self.assertEqual(code, 1, out)
+                self.assertIn("placeholder status.n_selected", out)
 
     def test_an_extra_key_warns_without_failing(self):
         self.folder.write("de", GERMAN + 'menu.old_key = "Alt"\n')

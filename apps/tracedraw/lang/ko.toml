@@ -13311,7 +13311,6 @@ grid.link_colors_tip = "세분선이 격자선의 색을 따르며 불투명도�
 grid.reset_colors = "색 재설정"
 grid.reset_colors_tip = "기본 회색 선과 흐린 세분선으로 되돌립니다."
 options.open_grid_panel = "격자 패널 열기"
-options.open_grid_panel_tip = "추가 격자 설정: 모드, 사전 설정, 세분, 거터, 기울어진 격자, 색, 캔버스의 축 컨트롤."
 docker.data_clear_all = "모든 필드 지우기"
 docker.data_clear_all_desc = "선택한 개체의 모든 필드 값을 한 번에 비웁니다. 필드 이름은 남아 있어 다시 채울 수 있습니다."
 preflight.inside = "내부:"
