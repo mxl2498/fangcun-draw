@@ -33,7 +33,24 @@ pub struct SavedProof {
 impl SavedProof {
     /// Whether the original drawing file is byte for byte what it was.
     pub fn original_unchanged(&self) -> bool {
-        self.before == self.after
+        self.original.is_some() && self.before.is_some() && self.before == self.after
+    }
+
+    /// Only a verified pair of hashes supports a claim about the original.
+    pub(crate) fn original_note(&self) -> Option<String> {
+        if self.original.is_none() {
+            return Some(tr("assistant.proof_no_original"));
+        }
+        let hash = self.before.as_deref()?;
+        self.after.as_ref()?;
+        if !self.original_unchanged() {
+            return Some(tr("assistant.stale_changed"));
+        }
+        let short: String = hash.chars().take(12).collect();
+        Some(trf(
+            "assistant.proof_original_unchanged",
+            &[("hash", &short)],
+        ))
     }
 }
 
@@ -141,6 +158,120 @@ pub fn file_hash(path: &Path) -> Option<String> {
     Some(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
+// true means the successful fallback consumed tmp. Do not unlink it again.
+fn publish_new(tmp: &Path, path: &Path) -> std::io::Result<bool> {
+    match std::fs::hard_link(tmp, path) {
+        Ok(()) => Ok(false),
+        #[cfg(any(target_os = "macos", windows))]
+        Err(e) if unsupported_links(&e) => move_exclusive(tmp, path).map(|()| true),
+        Err(e) => Err(e),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn unsupported_links(e: &std::io::Error) -> bool {
+    matches!(
+        e.raw_os_error(),
+        Some(libc::ENOTSUP | libc::EOPNOTSUPP | libc::ENOSYS)
+    )
+}
+
+#[cfg(target_os = "macos")]
+fn move_exclusive(tmp: &Path, path: &Path) -> std::io::Result<()> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let from = CString::new(tmp.as_os_str().as_bytes())?;
+    let to = CString::new(path.as_os_str().as_bytes())?;
+    // SAFETY: both strings remain valid for the call. RENAME_EXCL forbids replacement.
+    if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) } == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+#[cfg(windows)]
+fn unsupported_links(e: &std::io::Error) -> bool {
+    use windows_sys::Win32::Foundation::{
+        ERROR_CALL_NOT_IMPLEMENTED, ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED,
+    };
+    matches!(
+        e.raw_os_error().map(|n| n as u32),
+        Some(ERROR_INVALID_FUNCTION | ERROR_NOT_SUPPORTED | ERROR_CALL_NOT_IMPLEMENTED)
+    )
+}
+
+#[cfg(windows)]
+fn move_exclusive(tmp: &Path, path: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::MoveFileW;
+    let wide = |p: &Path| -> std::io::Result<Vec<u16>> {
+        let mut name: Vec<_> = p.as_os_str().encode_wide().collect();
+        if name.contains(&0) {
+            return Err(std::io::ErrorKind::InvalidInput.into());
+        }
+        name.push(0);
+        Ok(name)
+    };
+    let from = wide(tmp)?;
+    let to = wide(path)?;
+    // SAFETY: the two NUL-terminated buffers outlive the call. The temporary
+    // file is beside the destination; MoveFileW refuses an existing path.
+    if unsafe { MoveFileW(from.as_ptr(), to.as_ptr()) } != 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+/// Stage beside the chosen path. Publish only a complete file, and never
+/// clean up the final name: it may have been taken while the PDF was made.
+fn write_new(
+    path: &Path,
+    fill: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> Result<(), ProofError> {
+    let failed = |e: std::io::Error| ProofError::Failed(e.to_string());
+    // Two windows or processes may start within the same clock tick.
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let tmp = path.with_file_name(format!(
+        ".proof-{}-{}-{}.part",
+        std::process::id(),
+        crate::recovery::new_id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let mut file = std::fs::File::create_new(&tmp).map_err(failed)?;
+    let written = fill(&mut file).and_then(|()| file.sync_all());
+    drop(file);
+    let result = written.map_err(failed).and_then(|()| {
+        publish_new(&tmp, path).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                ProofError::Exists(path.to_path_buf())
+            } else {
+                failed(e)
+            }
+        })
+    });
+    if !matches!(result, Ok(true)) {
+        let _ = std::fs::remove_file(tmp);
+    }
+    result.map(|_| ())
+}
+
+fn publish_proof(work: crate::export::ExportWork, path: &Path) -> Result<u64, ProofError> {
+    use std::io::Write as _;
+
+    // Browser downloads and Android documents have their own writers.
+    if crate::files::WEB || (crate::files::ANDROID && crate::files::is_document_path(path)) {
+        work.run(&std::sync::atomic::AtomicUsize::new(0))
+            .map_err(ProofError::Failed)?;
+        return Ok(std::fs::metadata(path).map(|m| m.len()).unwrap_or(0));
+    }
+    let pdf = work.proof_bytes().map_err(ProofError::Failed)?;
+    write_new(path, |file| file.write_all(&pdf))?;
+    Ok(pdf.len() as u64)
+}
+
 /// Save the current page as a PDF proof copy at `chosen`, a new path.
 ///
 /// Refuses the drawing's own file, a path already holding a file (T09)
@@ -173,13 +304,11 @@ pub fn save_proof(app: &mut App, chosen: &Path) -> Result<SavedProof, ProofError
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         app.settings.last_export_dir = Some(dir.to_path_buf());
     }
-    work.run(&std::sync::atomic::AtomicUsize::new(0))
-        .map_err(ProofError::Failed)?;
+    let bytes = publish_proof(work, &path)?;
     let after = original
         .as_deref()
         .filter(|p| p.exists())
         .and_then(file_hash);
-    let bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
     Ok(SavedProof {
         path,
         page: app.page_index() + 1,
@@ -377,6 +506,115 @@ mod tests {
         assert_eq!(
             pdf_path(Path::new("poster.pdf")),
             PathBuf::from("poster.pdf")
+        );
+    }
+
+    #[test]
+    fn t09_a_file_appearing_after_preparation_wins_the_name() {
+        let dir = temp_dir("late-name");
+        let target = dir.join("proof.pdf");
+        let app = App::headless();
+        let st = proof_state();
+        let (doc, _) = crate::export::export_document(&app, &st);
+        let work = crate::export::prepare_export_document(&app, &target, &st, doc);
+        assert!(!target.exists());
+        std::fs::write(&target, b"other proof").unwrap();
+
+        assert_eq!(
+            publish_proof(work, &target),
+            Err(ProofError::Exists(target.clone()))
+        );
+        assert_eq!(std::fs::read(&target).unwrap(), b"other proof");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn t09_exclusive_move_refuses_a_late_collision_and_keeps_both_files() {
+        let dir = temp_dir("exclusive");
+        let tmp = dir.join("proof.part");
+        let target = dir.join("proof.pdf");
+        std::fs::write(&tmp, b"new proof").unwrap();
+        std::fs::write(&target, b"another writer").unwrap();
+        assert!(move_exclusive(&tmp, &target).is_err());
+        assert_eq!(std::fs::read(&target).unwrap(), b"another writer");
+        assert_eq!(std::fs::read(&tmp).unwrap(), b"new proof");
+
+        let free = dir.join("new proof.pdf");
+        move_exclusive(&tmp, &free).unwrap();
+        assert_eq!(std::fs::read(&free).unwrap(), b"new proof");
+        assert!(!tmp.exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn t09_two_writers_keep_the_first_complete_proof() {
+        use std::io::Write as _;
+
+        let dir = temp_dir("two-writers");
+        let target = dir.join("proof.pdf");
+        let result = write_new(&target, |outer| {
+            outer.write_all(b"unfinished")?;
+            write_new(&target, |inner| inner.write_all(b"first complete")).unwrap();
+            outer.write_all(b" second")
+        });
+        assert_eq!(result, Err(ProofError::Exists(target.clone())));
+        assert_eq!(std::fs::read(&target).unwrap(), b"first complete");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn t09_a_short_write_leaves_no_partial_proof() {
+        use std::io::Write as _;
+
+        let dir = temp_dir("short");
+        let target = dir.join("proof.pdf");
+        let result = write_new(&target, |file| {
+            file.write_all(b"%PDF-")?;
+            Err(std::io::Error::other("disk full"))
+        });
+        assert!(matches!(result, Err(ProofError::Failed(_))));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+
+        let result = write_new(&target, |file| {
+            file.write_all(b"%PDF-")?;
+            std::fs::write(&target, b"other proof")?;
+            Err(std::io::Error::other("disk full"))
+        });
+        assert!(matches!(result, Err(ProofError::Failed(_))));
+        assert_eq!(std::fs::read(&target).unwrap(), b"other proof");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn t09_only_matching_hashes_confirm_the_original_is_unchanged() {
+        let mut saved = SavedProof {
+            path: PathBuf::from("proof.pdf"),
+            page: 1,
+            pages: 1,
+            bytes: 123,
+            original: Some(PathBuf::from("poster.tdraw")),
+            before: Some("0123456789abc".into()),
+            after: Some("0123456789abd".into()),
+        };
+        assert!(!saved.original_unchanged());
+        assert_eq!(saved.original_note(), Some(tr("assistant.stale_changed")));
+        saved.after = None;
+        assert!(!saved.original_unchanged());
+        assert_eq!(saved.original_note(), None);
+        saved.before = None;
+        assert!(!saved.original_unchanged());
+        assert_eq!(saved.original_note(), None);
+        saved.after = Some("abc".into());
+        assert_eq!(saved.original_note(), None);
+        saved.after = None;
+        saved.original = None;
+        assert_eq!(
+            saved.original_note(),
+            Some(tr("assistant.proof_no_original"))
         );
     }
 
