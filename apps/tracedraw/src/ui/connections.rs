@@ -428,23 +428,12 @@ fn capability_checks(app: &mut App, ui: &mut Ui, keys: &(String, String)) {
                     .size(11.0),
             );
         }
-        // Why a capability is closed, under its row.
-        match &outcome {
-            Outcome::Failed(failure) => {
-                ui.label(
-                    egui::RichText::new(tr(failure.key()))
-                        .color(Tokens::text_dim())
-                        .size(11.0),
-                );
-            }
-            Outcome::Unsupported(unsupported) => {
-                ui.label(
-                    egui::RichText::new(tr(unsupported.key()))
-                        .color(Tokens::text_dim())
-                        .size(11.0),
-                );
-            }
-            _ => {}
+        if let Some(key) = capability_reason(&outcome, running) {
+            ui.label(
+                egui::RichText::new(tr(key))
+                    .color(Tokens::text_dim())
+                    .size(11.0),
+            );
         }
         if pressed && start.is_none() {
             start = Some(capability);
@@ -461,6 +450,16 @@ fn capability_checks(app: &mut App, ui: &mut Ui, keys: &(String, String)) {
             .request_repaint_after(std::time::Duration::from_millis(100));
     }
     app.assistant_capabilities = panel;
+}
+
+/// The stored outcome belongs to the last completed check until the next answer arrives.
+fn capability_reason(outcome: &Outcome, running: bool) -> Option<&'static str> {
+    match outcome {
+        _ if running => None,
+        Outcome::Failed(failure) => Some(failure.key()),
+        Outcome::Unsupported(reason) => Some(reason.key()),
+        _ => None,
+    }
 }
 
 /// Whether the connection a capability is checked on declares it.
@@ -605,6 +604,18 @@ mod render_tests {
         assert!(!all.contains(secret), "the key value was drawn: {all}");
 
         std::env::remove_var(name);
+    }
+
+    #[test]
+    fn rechecking_hides_the_previous_reason_only_while_running() {
+        use crate::assistant::capability_check::Unsupported;
+        for (outcome, key) in [
+            (Outcome::Failed(Failure::Unauthorized), "conn.cap_err_unauthorized"),
+            (Outcome::Unsupported(Unsupported::NotDeclared), "conn.cap_unsupported_not_declared"),
+        ] {
+            assert_eq!(capability_reason(&outcome, true), None);
+            assert_eq!(capability_reason(&outcome, false), Some(key));
+        }
     }
 
     /// R02: a failed capability is shown closed with its reason, and the
