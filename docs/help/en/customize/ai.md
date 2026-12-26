@@ -67,8 +67,12 @@ model of your service.
 
 Choose a mode with the buttons at the top:
 
-- **Create image**: a picture from a description. **Inspire me** fills in an
-  idea. Choose the aspect ratio.
+- **Create image**: a picture from a description. Six quick presets under
+  the prompt (**Landscape to portrait**, **Fix text**, **Restore old
+  photo**, **Cut out and redraw**, **Blurry to HD**, **Web image to
+  design**) fill or extend the prompt with one click (**More** shows the
+  rest; nothing is sent until **Generate**). **Inspire me** fills in an
+  idea.
 - **Remix image**: changes a picture as you describe (the selected bitmap at
   first). Ready-made requests include mockup, restore photo, colorize sketch,
   replace background, change season and recolor.
@@ -76,11 +80,14 @@ Choose a mode with the buttons at the top:
   picture traced into curves or an SVG drawing written by the text model.
 - **Draw with words** (see above).
 
-Every mode has a **Model**, an optional reference picture (**Use selection**
-or **Import file**), the **Prompt**, and **Style** and **Color palette** tiles.
-At the bottom, set the number of **Images** (1 to 4) and **Insert into
-drawing**, then click **Generate**. Results stay in the panel; click one to
-insert it.
+The **Prompt** comes first, with the number of characters typed against
+the 4000 sent at most beside it. Below it are the reference picture
+(**Reference (optional)**; **Source image** for Remix; **Use selection**
+or **Import file**), then **Generation settings**: **Model**, aspect
+ratio (not for Remix), and the number of **Images** (1 to 4) with
+**Insert into drawing**. **Style** and **Color palette** tiles follow.
+At the bottom click **Generate**. Results stay in the panel; click one
+to insert it.
 
 ## Other AI commands {#other}
 

@@ -4535,10 +4535,12 @@ impl Settings {
         let mut settings = Settings {
             theme: crate::theme::Theme::Dark.id().to_string(),
             colored_icons: true,
-            // A first start shows the Fangcun Assistant panel in front,
-            // with the dockers the default strip holds.
+            // A first start shows the AI Generate panel in front, with
+            // the Fangcun Assistant panel and the dockers the default
+            // strip holds. Closed by hand, either stays closed.
             dockers: Some(DockerSetup {
                 open: [
+                    "docker.ai_generate",
                     "docker.assistant",
                     "docker.hints",
                     "docker.properties",
@@ -4547,7 +4549,7 @@ impl Settings {
                 .iter()
                 .map(|k| k.to_string())
                 .collect(),
-                front: "docker.assistant".to_string(),
+                front: "docker.ai_generate".to_string(),
                 ..Default::default()
             }),
             ..Settings::default()
@@ -5912,6 +5914,39 @@ mod tests {
         assert_eq!(
             closed.dockers.expect("dockers").open,
             vec!["docker.properties".to_string()]
+        );
+    }
+
+    /// A new install opens the AI Generate panel in front, with the
+    /// Fangcun Assistant panel and the default strip's dockers behind
+    /// it; preferences saved before keep the panel layout they hold.
+    #[test]
+    fn a_new_install_opens_ai_generate_in_front() {
+        let d = Settings::first_run().dockers.expect("dockers");
+        assert_eq!(d.front, "docker.ai_generate");
+        assert_eq!(
+            d.open,
+            vec![
+                "docker.ai_generate".to_string(),
+                "docker.assistant".to_string(),
+                "docker.hints".to_string(),
+                "docker.properties".to_string(),
+                "docker.objects".to_string(),
+            ]
+        );
+        let saved = Settings {
+            dockers: Some(DockerSetup {
+                open: vec!["docker.properties".into()],
+                front: "docker.properties".into(),
+                ..Default::default()
+            }),
+            ..Settings::default()
+        };
+        let back: Settings =
+            serde_json::from_str(&serde_json::to_string(&saved).expect("json")).expect("read");
+        assert_eq!(
+            back.upgrade().dockers.expect("dockers").front,
+            "docker.properties"
         );
     }
 }

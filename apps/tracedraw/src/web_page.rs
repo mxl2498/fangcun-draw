@@ -23,9 +23,43 @@ pub fn typed_with_altgr(ctrl: bool, alt: bool, alt_graph: bool) -> bool {
     alt_graph && ctrl && alt
 }
 
+/// Whether a key press belongs to an input method's composition: the
+/// browser's `KeyboardEvent.isComposing`, or its `keyCode` 229, which
+/// browsers report for the keys that compose or commit text. Such a key
+/// belongs to the input method and the text being composed: the page
+/// neither prevents it nor takes it for an editor command (eframe's text
+/// agent skips it too).
+pub fn composing_key(is_composing: bool, key_code: i32) -> bool {
+    is_composing || key_code == 229
+}
+
+/// Whether `key` is a modifier, a lock or a process key, which the system
+/// and the input method own: Ctrl+Shift or Ctrl+Space switch a keyboard
+/// layout or an input method there, and a guard that kept them from the
+/// browser would break that switching. They are no editor shortcuts.
+fn modifier_or_process_key(key: &str) -> bool {
+    matches!(
+        key,
+        "Shift"
+            | "Control"
+            | "Alt"
+            | "Meta"
+            | "AltGraph"
+            | "CapsLock"
+            | "NumLock"
+            | "ScrollLock"
+            | "OS"
+            | "Compose"
+            | "Dead"
+            | "Process"
+            | "Unidentified"
+    )
+}
+
 /// Whether the page's key guard keeps a key pressed from the browser:
 /// the function keys, and Ctrl (or Cmd) with a key the editor binds,
-/// unless AltGr types a character with it ([`typed_with_altgr`]).
+/// unless AltGr types a character with it ([`typed_with_altgr`]), or the
+/// key is a modifier or a process key ([`modifier_or_process_key`]).
 pub fn guard_keeps_from_browser(
     key: &str,
     ctrl: bool,
@@ -38,6 +72,9 @@ pub fn guard_keeps_from_browser(
         key.len() >= 2 && key.starts_with('F') && key[1..].chars().all(|c| c.is_ascii_digit());
     if function_key {
         return true;
+    }
+    if modifier_or_process_key(key) {
+        return false;
     }
     if !(ctrl || meta) || (!meta && typed_with_altgr(ctrl, alt, alt_graph)) {
         return false;
@@ -263,6 +300,57 @@ mod tests {
             g.key_down("Alt", "AltLeft", false, false, true, false, false);
             assert!(g.key_down(k, c, false, false, true, false, false), "{k}");
         }
+    }
+
+    /// Composition keys belong to the input method, which needs them for
+    /// its candidate list and for committing or cancelling text; modifier
+    /// keys belong to the system and the keyboard layout (Ctrl+Shift and
+    /// Ctrl+Space switch input methods there). The guard keeps none of
+    /// them from the browser, while real shortcuts stay kept.
+    #[test]
+    fn composition_and_modifier_keys_are_left_to_the_system() {
+        for (composing, code) in [(true, 0), (false, 229), (true, 229)] {
+            assert!(composing_key(composing, code), "composing={composing} code={code}");
+        }
+        for (composing, code) in [(false, 0), (false, 13), (false, 27), (false, 65)] {
+            assert!(!composing_key(composing, code), "composing={composing} code={code}");
+        }
+        for k in [
+            "Shift",
+            "Control",
+            "Alt",
+            "Meta",
+            "AltGraph",
+            "CapsLock",
+            "NumLock",
+            "OS",
+            "Compose",
+            "Dead",
+            "Process",
+            "Unidentified",
+        ] {
+            assert!(
+                !guard_keeps_from_browser(k, true, false, true, false, false),
+                "Ctrl+Shift with {k}"
+            );
+            assert!(
+                !guard_keeps_from_browser(k, false, true, false, false, false),
+                "Cmd with {k}"
+            );
+        }
+        // Real shortcuts are still kept: Save, Search Commands, Close Window.
+        assert!(guard_keeps_from_browser(
+            "S", true, false, false, false, false
+        ));
+        assert!(guard_keeps_from_browser(
+            "P", true, false, true, false, false
+        ));
+        assert!(guard_keeps_from_browser(
+            "w", true, false, false, false, false
+        ));
+        assert!(guard_keeps_from_browser(
+            "F1", false, false, false, false, false
+        ));
     }
 
     /// AltGr on Windows comes as Ctrl and Alt with the AltGraph state: its
@@ -502,6 +590,28 @@ mod tests {
     }
 
     #[test]
+    fn loading_counts_decoded_bytes_and_defers_the_offline_copy() {
+        for hook in [
+            "id=\"loading-elapsed\"",
+            "id=\"loading-size\"",
+            "performance.now()",
+            "document.body.dataset.wasmSize",
+            "value.byteLength",
+            "controller.enqueue(value)",
+            "await editorStarted",
+        ] {
+            assert!(PAGE.contains(hook), "missing loading hook {hook}");
+        }
+        // The network length can describe gzip or Brotli bytes. The stream
+        // emits decoded bytes, which the built page must count in the same unit.
+        assert!(PAGE.contains("Number.isSafeInteger(total)") && PAGE.contains("fill(percent / 100)"));
+        assert!(CHECK.contains("wasmBytes") && CHECK.contains("data-wasm-size"));
+        let ready = PAGE.find("await editorStarted");
+        let install = PAGE.find("navigator.serviceWorker.register");
+        assert!(matches!((ready, install), (Some(r), Some(i)) if r < i));
+    }
+
+    #[test]
     fn the_web_shell_reports_startup_and_failures_in_chinese() {
         for needed in [
             "编辑器下载失败",
@@ -598,8 +708,7 @@ mod tests {
         }
 
         // The worker: the build's placeholders in the cache name, the whole
-        // shell in the list, same-deploy consistency (no skipWaiting, which
-        // would hand a running page the next deploy's files).
+        // shell in the list, and no takeover during installation.
         assert!(WORKER.contains("const VERSION = \"@VERSION@\""));
         assert!(WORKER.contains("const BUILD = \"@BUILD@\""));
         assert!(WORKER.contains("\"tracedraw-shell-\" + VERSION + \"-\" + BUILD"));
@@ -613,13 +722,53 @@ mod tests {
             assert!(WORKER.contains(kept), "sw.js does not keep {kept}");
         }
         assert!(WORKER.contains("cache.addAll("));
-        assert!(!WORKER.contains("skipWaiting"));
+        let (installation, messages) = WORKER
+            .split_once("self.addEventListener(\"message\"")
+            .unwrap();
+        assert!(!installation.contains("skipWaiting"));
+        assert_eq!(messages.matches("skipWaiting").count(), 1);
         // A Help page is a page of its own, not the editor's shell.
         assert!(WORKER.contains("path === \"\" || path === \"index.html\""));
         assert!(!WORKER.contains("request.mode === \"navigate\""));
         for text in [MANIFEST, WORKER, CHECK] {
             assert!(!text.contains('\u{2014}'));
         }
+    }
+
+    #[test]
+    fn the_only_editor_must_approve_switching_the_offline_build() {
+        for needed in [
+            "keepStartupFiles",
+            "entry.workerStart",
+            "url.startsWith(scope)",
+            ".then(watchForUpdate)",
+            "registration.waiting",
+            "updatefound",
+            "statechange",
+            "controllerchange",
+            "window.confirm(",
+            "未保存",
+            ">刷新</button>",
+            ">稍后</button>",
+            "requested && workers.controller === requested",
+        ] {
+            assert!(PAGE.contains(needed), "update prompt lacks {needed:?}");
+        }
+        let (before, _) = WORKER.split_once("self.skipWaiting()").unwrap();
+        for guard in [
+            "event.data !== \"tracedraw:refresh\"",
+            "!isEditor(page)",
+            "self.registration.waiting !== self.serviceWorker",
+            "includeUncontrolled: true",
+            "editors.length !== 1 || editors[0].id !== page.id",
+        ] {
+            assert!(before.contains(guard), "activation lacks {guard:?}");
+        }
+        assert!(WORKER.contains("entry.url.startsWith(self.registration.scope)"));
+        assert!(WORKER.contains("entries.every(ourFile)"));
+        assert!(WORKER.contains("cache.put(READY"));
+        assert!(WORKER.contains("hit || Response.error()"));
+        assert!(CHECK.contains("worker-update") && CHECK.contains("tracedraw:refresh"));
     }
 
     /// Both builds put the app files beside the page: the manifest, the

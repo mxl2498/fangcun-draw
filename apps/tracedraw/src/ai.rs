@@ -230,6 +230,9 @@ pub struct AiPrefs {
     /// The most tokens a reply of the Messages API may have (#1011); see
     /// [`AiPrefs::max_tokens`].
     pub max_tokens: u32,
+    /// Offline mock: fixed-seed sample pictures, no network or key.
+    #[serde(default)]
+    pub mock: bool,
 }
 
 impl Default for AiPrefs {
@@ -243,6 +246,7 @@ impl Default for AiPrefs {
             show_bar: true,
             image_model: String::new(),
             max_tokens: DEFAULT_MAX_TOKENS,
+            mock: false,
         }
     }
 }

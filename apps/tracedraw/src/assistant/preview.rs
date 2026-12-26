@@ -146,6 +146,7 @@ pub fn build(
 pub fn apply(app: &mut App) -> Option<usize> {
     let preview = app.assistant_preview.take()?;
     if !preview.is_valid(app) {
+        super::history::failed(app);
         return None;
     }
     crate::assistant::movement::apply(app, preview.direction, preview.distance_mm)

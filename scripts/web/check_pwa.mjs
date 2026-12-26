@@ -32,8 +32,10 @@ const need = (name) => {
 };
 
 // The module.
+let wasmBytes;
 if (need("tracedraw_bg.wasm")) {
   const bytes = read("tracedraw_bg.wasm");
+  wasmBytes = bytes.byteLength;
   if (!WebAssembly.validate(bytes)) {
     problem("tracedraw_bg.wasm is not a valid WebAssembly module");
   }
@@ -54,6 +56,8 @@ if (need("index.html")) {
     ["the Fangcun description", '<meta name="description" content="方寸 Draw'],
     ["the home-screen name", '<meta name="apple-mobile-web-app-title" content="方寸 Draw">'],
     ["the loading message", "正在加载方寸 Draw"],
+    ["the download size", 'id="loading-size"'],
+    ["the elapsed time", 'id="loading-elapsed"'],
     ["the startup error", "方寸 Draw 无法启动"],
     ["the script error", "无法加载编辑器脚本"],
     ["the upstream credit", "TraceDraw 贡献者与方寸 Draw 成员"],
@@ -63,6 +67,12 @@ if (need("index.html")) {
     ["the standalone flag", '<meta name="apple-mobile-web-app-capable" content="yes">'],
     ["the home-screen icon", '<link rel="apple-touch-icon" href="icon-192.png">'],
     ["the service worker registration", 'navigator.serviceWorker.register("sw.js")'],
+    ["the update handler", ".then(watchForUpdate)"],
+    ["the update prompt", 'id="app-update"'],
+    ["the refresh button", 'id="update-refresh"'],
+    ["the later button", 'id="update-later"'],
+    ["the refresh label and icon", "</svg>刷新</button>"],
+    ["the later label and icon", "</svg>稍后</button>"],
     ["the module", "tracedraw_bg.wasm"],
   ]) {
     if (!page.includes(needle)) {
@@ -72,8 +82,22 @@ if (need("index.html")) {
   if (page.includes("@VERSION@")) {
     problem("index.html still has @VERSION@");
   }
-  if (/data-wasm-size="0"/.test(page)) {
-    problem("index.html still has data-wasm-size=\"0\"");
+  const declared = /<body\b[^>]*\bdata-wasm-size="(\d+)"/i.exec(page);
+  if (!declared || !Number(declared[1]) || Number(declared[1]) !== wasmBytes) {
+    problem("index.html data-wasm-size must match the uncompressed tracedraw_bg.wasm byte count");
+  }
+  const update = page.match(/<script id="worker-update">([\s\S]*?)<\/script>/);
+  if (!update) {
+    problem("index.html lacks the offline update script");
+  } else {
+    try {
+      new vm.Script(update[1], { filename: "worker-update" });
+    } catch (e) {
+      problem(`invalid offline update script: ${e.message}`);
+    }
+    for (const token of ["registration.waiting", "updatefound", "controllerchange", "tracedraw:refresh"]) {
+      if (!update[1].includes(token)) problem(`offline update script lacks ${token}`);
+    }
   }
 }
 
@@ -151,6 +175,12 @@ if (need("sw.js")) {
     if (sw.includes(placeholder)) {
       problem(`sw.js still has ${placeholder}`);
     }
+  }
+  const message = sw.indexOf('self.addEventListener("message"');
+  const refresh = sw.indexOf("tracedraw:refresh");
+  const takeover = sw.indexOf("skipWaiting");
+  if (message < 0 || refresh < message || takeover < refresh || takeover !== sw.lastIndexOf("skipWaiting")) {
+    problem("sw.js must wait for the editor's explicit refresh request before taking over");
   }
   const list = sw.match(/const SHELL = \[([^\]]*)\]/);
   if (!list) {

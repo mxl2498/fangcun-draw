@@ -41,6 +41,7 @@ pub struct DocSlot {
     /// (none of them is the active one).
     pub holds: bool,
     pub engine: Engine,
+    pub(crate) assistant_history: crate::assistant::history::History,
     pub page: Option<PageId>,
     pub view: View,
     pub selection: Vec<ShapeId>,
@@ -91,6 +92,7 @@ impl Default for DocSlot {
             window: 1,
             holds: false,
             engine: Engine::default(),
+            assistant_history: Default::default(),
             page: None,
             view: View::default(),
             selection: Vec::new(),
@@ -154,6 +156,7 @@ impl App {
             return;
         };
         std::mem::swap(&mut self.engine, &mut slot.engine);
+        std::mem::swap(&mut self.assistant_history, &mut slot.assistant_history);
         std::mem::swap(&mut self.file, &mut slot.file);
         std::mem::swap(&mut self.opened_from, &mut slot.opened_from);
         std::mem::swap(&mut self.cdr_lossy_source, &mut slot.cdr_lossy_source);
@@ -343,6 +346,7 @@ impl App {
         self.page = doc.pages.first().map(|p| p.id).unwrap_or(self.page);
         self.add_carried_fonts(&doc.fonts);
         self.engine = Engine::new(doc);
+        self.assistant_history = Default::default();
         self.engine
             .set_max_history(self.settings.undo_levels.max(1));
         self.engine.set_max_history_bytes(crate::app::undo_memory());
@@ -626,6 +630,7 @@ impl App {
         }
         // The fields hold the closed window (and drawing): drop them.
         self.engine = Engine::default();
+        self.assistant_history = Default::default();
         self.page = self.engine.document().pages[0].id;
         self.selection.clear();
         self.file = None;

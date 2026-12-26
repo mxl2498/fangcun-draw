@@ -17,8 +17,8 @@
   <link rel="icon" type="image/png" href="icon-256.png">
   <!-- The script and the module start downloading together, not the module
        after the script has run. -->
-  <link rel="modulepreload" href="./tracedraw.js">
-  <link rel="preload" href="./tracedraw_bg.wasm" as="fetch" type="application/wasm" crossorigin>
+  <link rel="modulepreload" href="./tracedraw.js" fetchpriority="high">
+  <link rel="preload" href="./tracedraw_bg.wasm" as="fetch" type="application/wasm" crossorigin fetchpriority="high">
   <style>
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #d4d4d4; }
     /* A drag with the button held, or a finger held down, is the editor's
@@ -62,8 +62,9 @@
     #loading p { margin: 0; max-width: 640px; text-wrap: pretty; overflow-wrap: anywhere; }
     #loading .links { display: flex; justify-content: center; gap: 6px 20px; flex-wrap: wrap; }
     #loading .links a { font-size: 14px; text-underline-offset: 4px; }
+    #loading-status, #loading-size, #loading-elapsed { font-variant-numeric: tabular-nums; }
     @media (max-width: 480px) {
-      #loading-status { font-size: 24px; }
+      #loading-status, #loading-size, #loading-elapsed { font-size: 19px; }
       #loading .links { gap: 4px 12px; }
     }
     #loading .alpha {
@@ -73,6 +74,27 @@
     #loading a { color: #0b5cad; }
     #loading .notice { font-size: 12px; color: #5a6b80; }
     #loading-error { color: #a1260d; font-weight: 600; }
+  </style>
+  <style>
+    #app-update {
+      position: fixed; z-index: 1; right: calc(12px + env(safe-area-inset-right, 0px));
+      bottom: calc(12px + env(safe-area-inset-bottom, 0px)); box-sizing: border-box;
+      width: min(360px, 90vw); max-height: 85vh; overflow: auto; padding: 16px;
+      font: 14px/1.5 system-ui, sans-serif; background: #fff; color: #1a3158;
+      border: 1px solid #bccce2; border-radius: 12px; box-shadow: 0 6px 24px #0e192d30;
+    }
+    #app-update p { margin: 0 0 12px; }
+    #app-update button {
+      min-height: 44px; padding: 0 16px; border: 1px solid #bccce2; border-radius: 6px;
+      font: inherit; background: #fff; color: #1a3158; cursor: pointer;
+    }
+    #app-update button svg {
+      width: 18px; height: 18px; margin-right: 6px; vertical-align: -4px;
+      fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+    }
+    #app-update #update-refresh { border-color: #261ce5; background: #261ce5; color: #fff; }
+    #app-update button:focus-visible { outline: 2px solid #261ce5; outline-offset: 2px; }
+    #app-update button:disabled { opacity: .6; cursor: wait; }
   </style>
 </head>
 <!-- data-wasm-size: the module's size in bytes and @VERSION@ the version,
@@ -120,7 +142,9 @@
         <text x="166" y="149" font-size="17" fill="#c9d7ec">矢量绘图编辑器</text>
         <rect y="286" width="640" height="94" fill="#0a1222" fill-opacity="0.88"/>
         <line x1="0" y1="286" x2="640" y2="286" stroke="#fff" stroke-opacity="0.086"/>
-        <text id="loading-status" x="44" y="315" font-size="13" fill="#c9d7ec">正在加载方寸 Draw…</text>
+        <text id="loading-status" x="44" y="315" font-size="15" fill="#c9d7ec">正在加载方寸 Draw…</text>
+        <text id="loading-size" x="358" y="315" text-anchor="middle" font-size="14" fill="#c9d7ec"></text>
+        <text id="loading-elapsed" x="596" y="315" text-anchor="end" font-size="14" fill="#c9d7ec"></text>
         <rect x="44" y="326" width="552" height="3" rx="1.5" fill="#fff" fill-opacity="0.12"/>
         <rect id="loading-bar" x="44" y="326" width="0" height="3" rx="1.5" fill="#5caeff"/>
         <text x="44" y="357" font-size="11.5" fill="#8fa3c0">&#169; 2026 TraceDraw 贡献者与方寸 Draw 成员</text>
@@ -166,7 +190,28 @@
     const status = document.getElementById("loading-status");
     const bar = document.getElementById("loading-bar");
     const error = document.getElementById("loading-error");
-    const total = Number(document.body.dataset.wasmSize) || 0;
+    const size = document.getElementById("loading-size");
+    const elapsed = document.getElementById("loading-elapsed");
+    const total = Number(document.body.dataset.wasmSize);
+    // init() can finish before web.rs has created the editor. The splash
+    // is removed only on success. A failed start leaves the error visible.
+    const editorStarted = new Promise((resolve) => {
+      const splash = document.getElementById("loading");
+      const tick = () => {
+        elapsed.textContent = "已用 " + (performance.now() / 1000).toFixed(1) + " 秒";
+      };
+      tick();
+      const timer = setInterval(tick, 200);
+      const observer = new MutationObserver(() => {
+        if (splash.isConnected && error.hidden) return;
+        observer.disconnect();
+        clearInterval(timer);
+        tick();
+        resolve(!splash.isConnected);
+      });
+      observer.observe(document.body, { childList: true });
+      observer.observe(error, { attributes: true, attributeFilter: ["hidden"] });
+    });
     // The bar's length at 100 %, in the splash's units.
     const FULL = 552;
     const mb = (n) => (n / 1048576).toFixed(1);
@@ -175,11 +220,8 @@
       bar.setAttribute("width", (FULL * Math.max(0, Math.min(1, fraction))).toFixed(1));
     };
 
-    // The module, fetched here rather than by init() so the splash can
-    // show how far along it is. The download fills the bar to 90 %; the
-    // start fills the rest. The bytes go on to the browser as they come, in
-    // a response of their own, so that it compiles the module while it
-    // downloads instead of after (init() takes a response and streams it).
+    // Count decoded bytes against the built module. Compression changes
+    // the transfer size, but not the bytes the compiler consumes.
     async function download() {
       const res = await fetch(new URL("tracedraw_bg.wasm", import.meta.url));
       if (!res.ok) {
@@ -190,27 +232,35 @@
       }
       const reader = res.body.getReader();
       let got = 0;
+      let nextUpdate = 0;
       const counted = new ReadableStream({
         async pull(controller) {
           const { done, value } = await reader.read();
           if (done) {
             say("正在准备工作区…");
-            fill(0.95);
+            size.textContent = mb(got) + " MiB";
+            fill(1);
             controller.close();
             return;
           }
-          got += value.length;
-          if (total) {
-            const pct = Math.min(100, Math.floor((got * 100) / total));
-            fill(0.9 * got / total);
-            say("正在加载方寸 Draw：" + mb(got) + " / " + mb(total) + " MB（" + pct + "%）");
-          } else {
-            // Without the size, the bar creeps towards 90 % as the
-            // megabytes come in.
-            fill(0.9 * (1 - Math.exp(-got / 20971520)));
-            say("正在加载方寸 Draw：" + mb(got) + " MB");
-          }
+          got += value.byteLength;
+          // Stream every chunk straight through. Repaint the numbers at
+          // most ten times a second, including when reading from cache.
           controller.enqueue(value);
+          const now = performance.now();
+          if (now >= nextUpdate) {
+            nextUpdate = now + 100;
+            if (Number.isSafeInteger(total) && got <= total && total > 0) {
+              const percent = Math.min(99, Math.floor((got * 100) / total));
+              fill(percent / 100);
+              say("正在加载方寸 Draw：" + percent + "%");
+              size.textContent = mb(got) + " / " + mb(total) + " MiB";
+            } else {
+              fill(0);
+              say("正在加载方寸 Draw…");
+              size.textContent = mb(got) + " MiB";
+            }
+          }
         },
         cancel(reason) {
           return reader.cancel(reason);
@@ -233,15 +283,12 @@
 
     start();
 
-    // The service worker (sw.js) keeps this deploy's page, script and
-    // module, so the editor starts without a network once it has been
-    // opened once and the page can be installed as an app. Registered once
-    // the page has loaded, so it does not compete with the module's
-    // download; a page served from disk, or over plain http away from
-    // localhost, gets none and works as before.
+    // On a first visit the worker fetches its own offline copy. The load
+    // event can precede the end of streaming, so wait for the editor too.
     if ("serviceWorker" in navigator) {
-      window.addEventListener("load", () => {
-        navigator.serviceWorker.register("sw.js").catch((e) => {
+      window.addEventListener("load", async () => {
+        if (!(await editorStarted)) return;
+        navigator.serviceWorker.register("sw.js").then(watchForUpdate).catch((e) => {
           console.warn("方寸 Draw：没有 service worker：" + e);
         });
       });
@@ -255,6 +302,118 @@
       error.textContent = "无法加载编辑器脚本。请检查网络并刷新页面，或下载桌面版。";
       error.hidden = false;
     });
+  </script>
+  <aside id="app-update" aria-label="方寸 Draw 更新" hidden>
+    <p id="update-status" role="status"></p>
+    <button type="button" id="update-refresh">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0 0 5M20 4v6h-6"/></svg>刷新</button>
+    <button type="button" id="update-later">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/></svg>稍后</button>
+  </aside>
+  <script id="worker-update">
+    // On first load the editor can request its language and fonts before
+    // the worker takes control. Replay just those requests through the
+    // worker, including downloads still in flight when it claimed the page.
+    function keepStartupFiles() {
+      const scope = new URL("./", location.href).href;
+      const claimed = performance.now();
+      const seen = new Set();
+      function keep(entries) {
+        for (const entry of entries) {
+          const url = entry.name;
+          if (entry.initiatorType !== "fetch" || entry.workerStart || entry.startTime > claimed ||
+              !url.startsWith(scope) || seen.has(url)) continue;
+          const path = url.slice(scope.length);
+          if (!/^(lang\/[\w-]+\.toml|fonts\/(fonts\.json|catalog\.json|[\w.-]+\.(ttf|otf|woff2?)))$/.test(path)) continue;
+          if (entry.responseStatus >= 400) continue;
+          seen.add(url);
+          fetch(url, { mode: "same-origin", cache: "force-cache", redirect: "error" }).catch(() => {});
+        }
+      }
+      keep(performance.getEntriesByType("resource"));
+      if (typeof PerformanceObserver !== "undefined") {
+        const observer = new PerformanceObserver((list) => keep(list.getEntries()));
+        observer.observe({ entryTypes: ["resource"] });
+        setTimeout(() => observer.disconnect(), 15000);
+      }
+    }
+    if (navigator.serviceWorker && !navigator.serviceWorker.controller) {
+      navigator.serviceWorker.addEventListener("controllerchange", keepStartupFiles, { once: true });
+    }
+
+    function watchForUpdate(registration) {
+      const workers = navigator.serviceWorker;
+      const panel = document.getElementById("app-update");
+      const status = document.getElementById("update-status");
+      const refresh = document.getElementById("update-refresh");
+      const later = document.getElementById("update-later");
+      let offered, requested, timeout;
+
+      function reset(text) {
+        clearTimeout(timeout);
+        requested = null;
+        refresh.disabled = false;
+        status.textContent = text;
+      }
+
+      function offer() {
+        const waiting = registration.waiting;
+        if (!workers.controller || !waiting || waiting === offered) return;
+        offered = waiting;
+        panel.hidden = false;
+        reset("方寸 Draw 新版本已就绪。请先保存图稿，再刷新使用新版。");
+      }
+
+      function observe() {
+        offer();
+        registration.installing?.addEventListener("statechange", offer);
+      }
+      registration.addEventListener("updatefound", observe);
+      observe();
+
+      later.addEventListener("click", () => {
+        reset("");
+        panel.hidden = true;
+      });
+      refresh.addEventListener("click", () => {
+        if (!offered || requested || !window.confirm("刷新会丢失未保存的修改。确认已保存图稿并刷新吗？")) return;
+        if (workers.controller === offered) {
+          // The browser's unsaved-drawing prompt may have cancelled a reload.
+          window.location.reload();
+          return;
+        }
+        if (registration.waiting !== offered) {
+          reset("更新状态已变化。请保存图稿，关闭所有方寸 Draw 窗口后再打开。");
+          offer();
+          return;
+        }
+        requested = offered;
+        refresh.disabled = true;
+        status.textContent = "正在切换版本…";
+        timeout = setTimeout(() => reset("未能切换版本，请稍后重试。"), 10000);
+        try {
+          requested.postMessage("tracedraw:refresh");
+        } catch {
+          reset("更新已失效，请保存图稿后重新打开。");
+          offer();
+        }
+      });
+      workers.addEventListener("message", (event) => {
+        if (!requested || event.source !== requested) return;
+        if (event.data === "tracedraw:other-editors") {
+          reset("请先保存并关闭其他方寸 Draw 标签页或窗口，再在此处刷新。");
+        } else if (event.data === "tracedraw:incomplete") {
+          reset("新版离线文件不完整。请联网并保存图稿，关闭所有方寸 Draw 窗口后再打开。");
+        }
+      });
+      workers.addEventListener("controllerchange", () => {
+        // First install, another tab or a late reply cannot reload this page.
+        if (requested && workers.controller === requested) {
+          reset("新版本已就绪。若刚才取消了刷新，保存图稿后可再次刷新。");
+          window.location.reload();
+        }
+      });
+    }
   </script>
 </body>
 </html>

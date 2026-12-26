@@ -621,6 +621,12 @@ fn guard_shortcuts() {
     let guard =
         Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |e: web_sys::KeyboardEvent| {
             let key = e.key();
+            // While an input method composes text, every key belongs to it
+            // (candidates, commit, cancel, layout switching): the page keeps
+            // none from the browser and the editor takes none as a command.
+            if crate::web_page::composing_key(e.is_composing(), e.key_code() as i32) {
+                return;
+            }
             let alt_graph = e.get_modifier_state("AltGraph");
             let mut a = alt_down.get();
             let alt_kept = a.key_down(

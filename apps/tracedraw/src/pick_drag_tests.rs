@@ -15374,6 +15374,8 @@ fn the_welcome_tab_closes_to_its_house() {
     let mut app = App::headless();
     app.close_active_document();
     assert!(!app.has_document());
+    // The Hints docker in front, as the empty workspace shows it.
+    app.open_docker(crate::app::DockerTab::Hints);
     app.hints.go(crate::ui::hints::HintPage::Topic(
         crate::ui::hints::Topic::Fill,
     ));

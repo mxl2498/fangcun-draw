@@ -280,6 +280,10 @@ pub fn build(app: &App, intents: &[Intent]) -> Result<SequencePreview, SequenceE
                 }
                 (0.0, 0.0, *factor)
             }
+            PlanStep::Align { .. } | PlanStep::Distribute { .. } | PlanStep::Rename { .. } => {
+                // Local instructions do not build these steps yet (E18).
+                return Err(SequenceError::StepFailed(index));
+            }
         };
         let step_after =
             bounds_of(isolated.document(), step_ids).ok_or(SequenceError::StepFailed(index))?;
@@ -314,7 +318,8 @@ pub fn build(app: &App, intents: &[Intent]) -> Result<SequencePreview, SequenceE
 /// [`BatchError::AlreadyApplied`], and nothing is changed in either case.
 /// A successful sequence is one undo step and one redo step.
 pub fn apply(app: &mut App, preview: SequencePreview, plan_id: u64) -> Result<usize, BatchError> {
-    let plan = Plan::new(plan_id, preview.snapshot, preview.plan_steps)?;
+    let plan = Plan::new(plan_id, preview.snapshot, preview.plan_steps)
+        .inspect_err(|_| super::history::failed(app))?;
     batch::execute(app, &plan)
 }
 

@@ -91,20 +91,43 @@ While the module downloads, the page shows the desktop app's splash
 screen on the grey of the drawing window: the same artwork (`splash.rs`,
 `ui/brand.rs`), name, tagline, copyright and version, in this fork's
 branding (方寸 Draw; the copyright line names the upstream TraceDraw
-contributors too), with the status "正在加载方寸 Draw：3.5 / 5.7 MB（61%）"
-and the progress bar under it
-(the build writes the module's size into the page as `data-wasm-size`
-and the version for `@VERSION@`; without the size the page counts the
-megabytes and the bar creeps towards 90 %). The download fills the bar
-to 90 %, "正在准备工作区…" the rest while the browser
-finishes compiling the module; the splash goes when the editor is up.
-The page starts the download of the module together with its script
+contributors too). The status, decoded MiB and elapsed time appear in
+separate columns. The percentage and bar both count decoded bytes
+against the build's `data-wasm-size`. The release check compares it
+with the actual file size. A compressed transfer can be much smaller.
+Without a reliable total the page shows the bytes received and time
+without guessing a percentage. On a streaming download the bar reaches
+100% only at end of stream. "正在准备工作区…" then stays visible until
+the editor removes the splash. Elapsed time starts at navigation and
+stops on success or error. The build replaces `@VERSION@` with the version.
+The page requests the module and its script together at high priority
 (`modulepreload` and `preload`) and hands the bytes to the browser as they
 arrive, in a response of the type `application/wasm`, so the browser
 compiles the module while it downloads, not after: the wait after the
 last byte is what is left of the compiling, and a server that sends the
-module with another type makes no difference. Under the
-splash, small: "方寸 Draw 预览版：开源于 TraceDraw 的矢量绘图编辑器，用
+module with another type makes no difference. Progress updates are
+limited to ten per second while all chunks still reach the compiler.
+The first offline copy waits for both page load and editor startup.
+
+A local comparison used the same published `0.64.0-dev.0b124b8`
+module (50,382,606 bytes) and script (95,324 bytes) for both pages.
+The HTML grew from 13,917 to 15,143 bytes. The module measured 20,329,296
+bytes with gzip level 6 and 16,681,815 with Brotli level 5. These are
+transfer estimates. Keep the normal Wasm URL so streaming, cache keys
+and servers without compression continue to work. No new build split
+is needed to defer the offline copy. Fonts stay on demand so a visitor
+does not have to download fonts for other languages before starting.
+
+In Ego on loopback, use fresh paths, Brotli, a 3 ms delay per 64 KiB
+and an enabled service worker. Over five runs per page the medians
+before and after were 128 and 120 ms for first paint, 1,340 and 1,047 ms
+to the end of the Wasm request, and 2,302 and 1,644 ms to removal of
+the splash (observe `#loading` with a MutationObserver). Median progress
+bar writes fell from 558 to 11. This measures startup with shared test
+assets, excluding later font loads. Compilation caches and network
+conditions can change the outcome on a live site.
+
+Under the splash, small: "方寸 Draw 预览版：开源于 TraceDraw 的矢量绘图编辑器，用
 Rust 编写，可在浏览器中打开 .cdr 等文件，以 MIT 或 Apache-2.0 许可免费
 提供。", a notice that it is a Chinese branch of TraceDraw (`https://github.com/tracedraw/tracedraw`,
 whose contributors keep its attribution and licence), that it is
@@ -213,15 +236,48 @@ of the page, script and module that the build fills in; it stores all of
 them or none, serves them from that cache only, keeps font folder files
 in a cache of their own once fetched, and leaves every other address
 (the Help pages, `FONTS.md`) to the network. A new deploy changes
-`sw.js`, so the browser installs a new worker with a new cache and drops
-the old one when it takes over; the new worker waits until the old one's
-pages are closed, so a page that is up never gets the new deploy's
-script with the old module or the other way round. The page registers
-the worker after it has loaded, so the module's download comes first;
-served from disk or over plain http away from localhost the page has no
-worker and works as before.
+`sw.js`, so the browser installs a new worker with a new cache. The
+worker drops old shell caches in its scope only when it takes over.
+The cache name includes the exact editor scope. Activation leaves
+ambiguous caches and nested editors alone. Installation and repair
+compare the server's worker version and build before and after the
+download. A local readiness marker makes the shell available only after
+both checks pass. This protects against a release during the download.
+It cannot detect a mirror serving mismatched files with an unchanged
+build stamp.
+The page registers the worker after the page loads and the editor
+removes the splash. Served from disk or over plain HTTP away from
+localhost the page has no worker and works as before.
+
+The first installation is silent. Once the worker controls the first
+page, it can cache the language and fonts already requested during
+startup. The page repeats only those local asset requests, preferring the
+HTTP cache. It also watches for 15 seconds for the same early requests
+to finish. Let those downloads finish before going offline. Files never
+requested, or missing from the server, are not installed.
+
+A waiting update offers **刷新**
+(Refresh) and **稍后** (Later), including on a visit that starts with a
+worker already waiting. Later leaves the current editor running. The
+browser can switch builds when all old pages close. To switch sooner,
+save the drawing and confirm Refresh. The waiting worker checks that its
+files are present and the requesting editor is the only one open in its
+scope. If others are open, save and close them first, then retry. Only
+the requesting page reloads on the matching controller change. The
+editor's existing warning about unsaved drawings still applies. If that
+warning cancels the reload, save and press Refresh again.
+
+If shell files have gone missing, a visit can refill the whole cache
+from the same build. It never fetches a single missing script or module
+from a different deploy. If offline or the server has moved on, the
+recovery page offers **重试** (Retry). Reconnect, save any open drawings
+and close all editor windows before reopening to pick up a newer build.
+
 Checks: `web_page::tests::the_page_is_installable_as_an_app`,
-`web_page::tests::the_builds_install_the_app_files`, and on the built
+`web_page::tests::the_builds_install_the_app_files`,
+`web_page::tests::the_only_editor_must_approve_switching_the_offline_build`,
+`node --test scripts/web/test_offline_update.mjs` (the page and worker
+with simulated clients, caches and network), and on the built
 site `scripts/web/check_pwa.mjs` (Node, no packages: the module
 validates, the page links the manifest and registers the worker, the
 manifest is JSON with icons of the sizes it gives, the worker is valid
@@ -344,7 +400,21 @@ Options > Customization > Commands:
 | Alt+F4 | Exit | close the tab |
 
 The table is `shortcuts::BROWSER_KEYS`; see `shortcuts.md`, "In the
-browser". The desktop apps keep their own keys only.
+browser". The desktop apps keep their own keys only. Help > Find
+Functions lists those alternatives in its rows and finds a row by
+them (`command-search.md`).
+
+An input method keeps its keys. While text is being composed
+(`KeyboardEvent.isComposing`, or `keyCode` 229, which browsers report
+for the keys that compose or commit text), the page keeps nothing from
+the browser, so candidates, commit, cancel and layout switching reach
+the input method, and the editor takes none of those keys as a command:
+eframe's text agent skips them too. Modifier, lock and process keys
+(Shift, Control, Alt, Meta, AltGraph, CapsLock, NumLock, Dead,
+Process) are left to the browser and the system as well: Ctrl+Shift
+and Ctrl+Space switch a keyboard layout or an input method there, and
+keeping them from the browser would break that switching
+(`web_page::tests::composition_and_modifier_keys_are_left_to_the_system`).
 
 AltGr types its characters (`€ @ [ ] { } \`, the Polish, Czech and
 other letters of many keyboard layouts) in text and in every field.

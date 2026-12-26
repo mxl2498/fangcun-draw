@@ -43,6 +43,25 @@ the right.
   Layer's Objects, Cut, Copy and Move to Master Page or Move to Page
   then act on all selected layers together in one undo step
   (`ui::objects_docker::tests::selected_layers_batch_visibility_lock_print_select_and_delete`).
+- The batch bar below Search acts only on selected layers or objects
+  on the current page. It counts the selected rows and the rows changed
+  by the last batch. A change is one Undo step. A no-op adds no step.
+- Lock, unlock, hide or show the selected items. Locked objects leave
+  the canvas selection. The panel marks them for Unlock. Ctrl+click
+  (Cmd+click on Mac) locked object rows to add or remove marks, including
+  on a reopened drawing. A new selection replaces those marks. Select
+  hidden objects in the tree to show them again. Restore the layer first
+  if it is hidden or locked. Undo or Redo that hides or locks a layer
+  removes only the unavailable objects from the canvas selection,
+  including any picked members inside its groups.
+- Move Up or Down moves each selected run by one place without reversing
+  its order. Objects stay on their own layers. Group takes objects on one
+  layer, including both endpoints of any blend. Ungroup splits selected
+  groups one level in a single step.
+- Finish active edits first. A read-only document, shared layer,
+  off-page target or nested member blocks the whole batch. Row switches
+  and context menus keep their existing scope. See
+  `ui::objects_docker::batch::tests` (#191).
 - With several objects selected, the eye of one of them hides them all
   when it is visible and shows them all when it is hidden, whatever each
   was; they stay selected, and one undo step brings each back as it

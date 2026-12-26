@@ -54,12 +54,15 @@
 //! JSON import and export; choosing one only fills the instruction box.
 
 pub mod batch;
+pub mod batch_edit;
 pub mod egress;
 pub mod bitmap_return_guard;
 pub mod capability_check;
 pub mod capability_panel;
+pub mod command_search;
 pub mod follow_up;
 pub mod guard;
+pub(crate) mod history;
 pub mod idempotency;
 pub mod input;
 pub mod intent;
@@ -71,7 +74,9 @@ pub mod upscale_cache;
 pub mod panel;
 pub mod panel_input;
 pub mod planner;
+pub mod plugin_audit;
 pub mod plugin_manifest;
+pub mod plugin_sandbox;
 pub mod presets;
 pub mod preview;
 pub mod upscale_compare;
@@ -83,6 +88,7 @@ pub mod protocol;
 pub mod content_hint;
 pub mod provider;
 pub mod request;
+pub mod request_budget;
 pub(crate) mod scale_recommendation;
 pub mod sequence;
 pub mod smart_select;

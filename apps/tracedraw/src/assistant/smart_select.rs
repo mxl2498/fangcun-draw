@@ -47,6 +47,8 @@ use crate::assistant::snapshot::ObjectKind;
 use tracedraw_core::document::{Shape, ShapeKind};
 use tracedraw_core::{LayerId, ShapeId};
 
+pub(crate) mod preview;
+
 /// How far a text's font size may be from the reference's and still
 /// count as the same size, in points (inclusive).
 pub const FONT_SIZE_TOLERANCE_PT: f64 = 0.01;
@@ -394,6 +396,114 @@ mod tests {
     }
 
     #[test]
+    fn preview_extends_the_first_reference_without_selecting_parents_twice() {
+        use preview::Preview;
+        use SmartSelectCondition::*;
+        let mut app = App::headless();
+        let a = rect(&mut app, 10.0, solid(red()));
+        let b = rect(&mut app, 30.0, solid(blue()));
+        let c = ellipse(&mut app, 50.0, solid(red()));
+        let group = group(&mut app, b, c);
+        let d = rect(&mut app, 70.0, solid(red()));
+        app.select(vec![a, b]);
+        let plan = Preview::new(&app, FillColor);
+        assert_eq!(plan.additions, vec![c, d]);
+        assert!(plan.all);
+        assert_eq!(Preview::new(&app, Layer).additions, vec![c, d]);
+        assert_eq!(Preview::new(&app, Kind).additions, vec![d]);
+        assert!(!Preview::new(&app, FontSize).available);
+        assert_eq!(app.selection, vec![a, b]);
+        assert!(plan.apply(&mut app));
+        assert_eq!(app.selection, vec![a, b, c, d]);
+        assert!(!plan.apply(&mut app));
+        app.select(vec![a, group]);
+        assert_eq!(Preview::new(&app, FillColor).additions, vec![d]);
+    }
+
+    #[test]
+    fn preview_keeps_matching_sibling_groups_beside_a_selected_child() {
+        let mut app = App::headless();
+        let a = rect(&mut app, 10.0, Fill::None);
+        let b = rect(&mut app, 30.0, Fill::None);
+        let reference = group(&mut app, a, b);
+        let c = rect(&mut app, 50.0, Fill::None);
+        let d = rect(&mut app, 70.0, Fill::None);
+        let sibling = group(&mut app, c, d);
+        let selected = rect(&mut app, 90.0, Fill::None);
+        group(&mut app, selected, sibling);
+        app.select(vec![reference, selected]);
+        let plan = preview::Preview::new(&app, SmartSelectCondition::Kind);
+        assert_eq!(plan.additions, vec![sibling]);
+        assert!(plan.apply(&mut app));
+        assert_eq!(app.selection, vec![reference, selected, sibling]);
+    }
+
+    #[test]
+    fn preview_rechecks_focus_clip_scope_and_document_before_applying() {
+        use preview::Preview;
+        use SmartSelectCondition::Kind;
+        let mut app = App::headless();
+        let a = rect(&mut app, 10.0, solid(red()));
+        let b = rect(&mut app, 30.0, solid(red()));
+        let g = group(&mut app, a, b);
+        let c = rect(&mut app, 50.0, solid(red()));
+        app.select(vec![a]);
+        let plan = Preview::new(&app, Kind);
+        assert_eq!(plan.additions, vec![b, c]);
+        app.focus.push(g);
+        assert!(!plan.apply(&mut app));
+        assert_eq!(Preview::new(&app, Kind).additions, vec![b]);
+        app.focus.clear();
+        app.clip_frame_edit = Some((c, Default::default()));
+        assert!(!plan.apply(&mut app));
+        app.clip_frame_edit = None;
+        app.select(vec![b]);
+        assert!(!plan.apply(&mut app));
+        app.select(vec![a]);
+        app.run(Command::SetLocked {
+            shapes: vec![c],
+            locked: true,
+        });
+        assert!(!plan.apply(&mut app));
+        assert_eq!(app.selection, vec![a]);
+    }
+
+    #[test]
+    fn preview_respects_active_layer_and_preserves_dirty_document_history() {
+        use preview::Preview;
+        use SmartSelectCondition::FontSize;
+        let mut app = App::headless();
+        let label = || vec![TextSpan::new("Hello", "Arial", 12.0)];
+        let a = text(&mut app, 10.0, label());
+        let first = app.active_layer();
+        app.run(Command::AddLayer {
+            page: app.page,
+            name: "Second".into(),
+        });
+        app.picked_layer = app.page_layers().last().map(|layer| layer.id);
+        let b = text(&mut app, 30.0, label());
+        app.picked_layer = first;
+        app.settings.edit_across_layers = true;
+        app.select(vec![a]);
+        let plan = Preview::new(&app, FontSize);
+        assert_eq!(plan.additions, vec![b]);
+        app.settings.edit_across_layers = false;
+        assert!(!plan.apply(&mut app));
+        assert!(Preview::new(&app, FontSize).additions.is_empty());
+        app.settings.edit_across_layers = true;
+        let before = app.doc().clone();
+        let history = app.engine.history_labels();
+        let revision = app.engine.revision();
+        assert!(app.engine.is_dirty());
+        assert!(plan.apply(&mut app));
+        assert_eq!(app.selection, vec![a, b]);
+        assert!(app.engine.is_dirty());
+        assert_eq!(app.doc(), &before);
+        assert_eq!(app.engine.history_labels(), history);
+        assert_eq!(app.engine.revision(), revision);
+    }
+
+    #[test]
     fn same_fill_color_matches_equal_solid_fills_only() {
         let mut app = App::headless();
         let a = rect(&mut app, 10.0, solid(red()));
@@ -682,6 +792,28 @@ mod tests {
         for condition in SmartSelectCondition::ALL {
             assert!(condition.matching(&app, second).is_empty());
         }
+    }
+
+    #[test]
+    fn same_font_size_expands_only_to_text_on_the_current_page() {
+        let mut app = App::headless();
+        let label = || vec![TextSpan::new("Label", "Arial", 12.0)];
+        let first = text(&mut app, 10.0, label());
+        let peer = text(&mut app, 30.0, label());
+        app.add_page();
+        let other_page = text(&mut app, 30.0, label());
+        app.goto_page(0);
+        assert_eq!(same_font_size(&app, first), vec![first, peer]);
+        assert!(same_font_size(&app, other_page).is_empty());
+
+        app.select(vec![first]);
+        let plan = preview::Preview::new(&app, SmartSelectCondition::FontSize);
+        assert_eq!(plan.additions, vec![peer]);
+        assert!(plan.apply(&mut app));
+        assert_eq!(app.selection, vec![first, peer]);
+        app.goto_page(1);
+        assert!(same_font_size(&app, first).is_empty());
+        assert_eq!(same_font_size(&app, other_page), vec![other_page]);
     }
 
     #[test]

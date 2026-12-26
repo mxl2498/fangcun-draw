@@ -2480,6 +2480,8 @@ pub struct App {
     pub assistant_preview: Option<crate::assistant::preview::PreviewState>,
     /// Plan ids that already succeeded, so a plan commits only once (A10).
     pub assistant_plans: crate::assistant::batch::PlanLedger,
+    /// Recent assistant edits, local to this session and keyed by engine.
+    pub(crate) assistant_history: crate::assistant::history::History,
     pub assistant_panel_state: crate::assistant::panel::Panel,
     /// The last proof copy saved or refused (B09).
     pub assistant_proof: Option<crate::assistant::proof::ProofOutcome>,
@@ -3468,8 +3470,15 @@ impl DockerTab {
     }
 
     /// Dockers shown in the tab strip by default (the rest open from menus).
+    /// AI Generate stands first and in front: the panel a new drawing
+    /// starts with. Closed by hand, it stays closed with the other dockers.
     pub fn default_strip() -> Vec<DockerTab> {
-        vec![DockerTab::Hints, DockerTab::Properties, DockerTab::Objects]
+        vec![
+            DockerTab::AiGenerate,
+            DockerTab::Hints,
+            DockerTab::Properties,
+            DockerTab::Objects,
+        ]
     }
 }
 
@@ -3979,7 +3988,7 @@ impl App {
             touch_tap: Default::default(),
             copy_fingers: Default::default(),
             touch_bar_shown: Vec::new(),
-            docker_tab: DockerTab::Hints,
+            docker_tab: DockerTab::AiGenerate,
             flyout_open: None,
             toolbox_last: crate::tools::GROUPS.iter().map(|g| g.tools[0]).collect(),
             toolbox_caption_w: 0.0,
@@ -4457,6 +4466,7 @@ impl App {
             assistant_move: Default::default(),
             assistant_preview: None,
             assistant_plans: Default::default(),
+            assistant_history: Default::default(),
             assistant_panel_state: Default::default(),
             assistant_proof: None,
             assistant_requests: Default::default(),
@@ -4549,7 +4559,7 @@ impl App {
             docker_stacks: Default::default(),
             locked_dockers: Vec::new(),
             docker_drag: None,
-            docker_last: (DockerTab::Hints, true),
+            docker_last: (DockerTab::AiGenerate, true),
             free_transform_last: Point::ZERO,
             free_transform_mode: FreeTransformMode::Rotation,
             free_transform_duplicate: false,
@@ -9837,7 +9847,7 @@ impl App {
     /// start and end objects of its blends. A click selects a blend's
     /// start or end object alone, and the blend is grouped with both
     /// (#1842).
-    fn group_members(&self) -> Vec<ShapeId> {
+    pub(crate) fn group_members(&self) -> Vec<ShapeId> {
         let mut out = self.selection.clone();
         for (start, e) in self.selected_blends() {
             let end = match e {
@@ -9898,6 +9908,11 @@ impl App {
     /// frame is a group, which come apart into one clip frame per object
     /// of the frame (#1605). The members come out selected.
     pub fn ungroup_selection(&mut self) {
+        self.ungroup_selected(false);
+    }
+
+    /// The Objects panel requests a single atomic step, even without shadows.
+    pub(crate) fn ungroup_selected(&mut self, together: bool) {
         let groups: Vec<ShapeId> = self
             .selected_shapes()
             .iter()
@@ -9950,7 +9965,7 @@ impl App {
                 });
             }
         }
-        if shadows.is_empty() {
+        if shadows.is_empty() && !together {
             for g in groups {
                 self.run(Command::Ungroup { group: g });
             }
@@ -10157,7 +10172,7 @@ impl App {
     /// Moved one by one in the order they were picked, objects already at
     /// the bottom stayed while the others went beneath them one after the
     /// other, turning their order round (#6585).
-    fn order_commands(&self, op: u8) -> Vec<Command> {
+    pub(crate) fn order_commands(&self, op: u8) -> Vec<Command> {
         let doc = self.doc();
         // The selected objects of each layer, by their place in it.
         let mut by_layer: Vec<(tracedraw_core::LayerId, Vec<(usize, ShapeId)>)> = Vec::new();
@@ -10960,6 +10975,7 @@ impl App {
         let undone = match self.engine.undo() {
             Ok(l) => {
                 self.status = crate::i18n::trf("status.undo_n", &[("l", l)]);
+                self.filter_restored_selection(l, true);
                 true
             }
             Err(e) => {
@@ -11007,6 +11023,7 @@ impl App {
         let redone = match self.engine.redo() {
             Ok(l) => {
                 self.status = crate::i18n::trf("status.redo_n", &[("l", l)]);
+                self.filter_restored_selection(l, false);
                 true
             }
             Err(e) => {
@@ -11026,6 +11043,38 @@ impl App {
             }
             self.sync_layer_ranges(None);
             self.select_changed_by_history(&before);
+        }
+    }
+
+    /// A layer step can make a whole selection, including group members,
+    /// unavailable without changing any shape. A hidden object on a visible
+    /// layer stays selectable in the Objects panel so it can be shown again.
+    fn filter_restored_selection(&mut self, label: &str, undo: bool) {
+        if self.selection.is_empty() {
+            return;
+        }
+        match (label, undo) {
+            ("Unlock Object", true) | ("Lock Object", false) => {
+                self.select(self.selection.clone());
+            }
+            // Layer commands and the multi-row switches use different labels.
+            ("Lock Layer" | "Layer Lock" | "Layer Visibility" | "Layer Visible", _) => {
+                let doc = self.doc();
+                let free: Vec<_> = self
+                    .selection
+                    .iter()
+                    .copied()
+                    .filter(|id| {
+                        doc.top_level_of(*id)
+                            .and_then(|top| doc.shape(top).ok())
+                            .is_some_and(|(layer, _)| layer.visible && !layer.locked)
+                    })
+                    .collect();
+                if free.len() != self.selection.len() {
+                    self.select(free);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -16559,6 +16608,14 @@ mod tests {
     fn dockers_move_between_the_columns_and_float() {
         let mut app = App::headless();
         assert_eq!(app.open_dockers, DockerTab::default_strip());
+        assert_eq!(app.docker_tab, DockerTab::AiGenerate);
+        // The three panels the strip held before AI Generate came; the
+        // moves below are the same with them.
+        app.close_docker(DockerTab::AiGenerate);
+        assert_eq!(
+            app.open_dockers,
+            [DockerTab::Hints, DockerTab::Properties, DockerTab::Objects]
+        );
         app.move_docker(DockerTab::Hints, DockerPlace::Left, None);
         assert_eq!(app.left_dockers, [DockerTab::Hints]);
         assert!(app.show_left_dockers && app.left_tab == DockerTab::Hints);
@@ -16638,6 +16695,11 @@ mod tests {
     fn insert_docker_puts_a_tab_among_a_columns_tabs() {
         use DockerTab::*;
         let mut app = App::headless();
+        assert_eq!(app.open_dockers, [AiGenerate, Hints, Properties, Objects]);
+        assert_eq!(app.docker_tab, AiGenerate);
+        // The three panels the strip held before AI Generate came; the
+        // drops below are the same with them.
+        app.close_docker(AiGenerate);
         assert_eq!(app.open_dockers, [Hints, Properties, Objects]);
         app.set_docker_column(DockerPlace::Right, false, Some(Objects));
         app.insert_docker(Properties, DockerPlace::Right, 0);
@@ -16686,6 +16748,14 @@ mod tests {
     fn a_side_holds_a_second_docker_column() {
         let mut app = App::headless();
         assert_eq!(app.open_dockers, DockerTab::default_strip());
+        assert_eq!(app.docker_tab, DockerTab::AiGenerate);
+        // The three panels the strip held before AI Generate came; the
+        // moves below are the same with them.
+        app.close_docker(DockerTab::AiGenerate);
+        assert_eq!(
+            app.open_dockers,
+            [DockerTab::Hints, DockerTab::Properties, DockerTab::Objects]
+        );
         app.move_docker(DockerTab::Properties, DockerPlace::RightInner, None);
         assert_eq!(
             app.docker_place(DockerTab::Properties),
@@ -17067,7 +17137,7 @@ mod tests {
         app.close_docker(DockerTab::Hints);
         assert_eq!(
             app.open_dockers,
-            [DockerTab::Properties, DockerTab::Objects]
+            [DockerTab::AiGenerate, DockerTab::Properties, DockerTab::Objects]
         );
         assert_eq!(app.docker_tab, DockerTab::Properties);
         assert!(app.show_dockers);
@@ -17082,13 +17152,14 @@ mod tests {
         next.apply_settings(saved);
         assert_eq!(
             next.open_dockers,
-            [DockerTab::Properties, DockerTab::Objects]
+            [DockerTab::AiGenerate, DockerTab::Properties, DockerTab::Objects]
         );
         assert_eq!(next.docker_tab, DockerTab::Properties);
         assert!(next.show_dockers);
         // Closing every docker closes the area, and it stays closed.
         next.close_docker(DockerTab::Objects);
         next.close_docker(DockerTab::Properties);
+        next.close_docker(DockerTab::AiGenerate);
         assert!(next.open_dockers.is_empty() && !next.show_dockers);
         next.sync_settings();
         let mut third = App::headless();
@@ -17123,6 +17194,48 @@ mod tests {
         let mut fifth = App::headless();
         fifth.apply_settings(old);
         assert_eq!(fifth.open_dockers, DockerTab::default_strip());
+    }
+
+    /// A first start opens the AI Generate panel in front, expanded and
+    /// in sight, the Assistant and the dockers of the default strip as
+    /// tabs behind it; closed by hand it stays closed next time, and the
+    /// other panels stay open.
+    #[test]
+    fn a_first_start_opens_ai_generate_in_front_and_it_closes_like_a_docker() {
+        let mut app = App::headless();
+        app.apply_settings(crate::settings::Settings::first_run());
+        assert!(app.show_dockers);
+        assert_eq!(app.docker_tab, DockerTab::AiGenerate);
+        assert_eq!(app.open_dockers.first(), Some(&DockerTab::AiGenerate));
+        assert!(app.docker_shown(DockerTab::AiGenerate));
+        for tab in [
+            DockerTab::Assistant,
+            DockerTab::Hints,
+            DockerTab::Properties,
+            DockerTab::Objects,
+        ] {
+            assert!(app.open_dockers.contains(&tab), "{tab:?}");
+        }
+        // Closed by hand: the next tab comes forward and the strip stays.
+        app.close_docker(DockerTab::AiGenerate);
+        assert!(!app.open_dockers.contains(&DockerTab::AiGenerate));
+        assert!(app.show_dockers);
+        assert_eq!(app.docker_tab, DockerTab::Assistant);
+        app.sync_settings();
+        let saved = app.settings.clone();
+        assert_eq!(
+            saved.dockers.as_ref().map(|d| d.front.as_str()),
+            Some("docker.assistant")
+        );
+        assert!(!saved
+            .dockers
+            .as_ref()
+            .is_some_and(|d| d.open.iter().any(|k| k == "docker.ai_generate")));
+        let mut next = App::headless();
+        next.apply_settings(saved);
+        assert!(!next.open_dockers.contains(&DockerTab::AiGenerate));
+        assert!(next.show_dockers);
+        assert_eq!(next.docker_tab, DockerTab::Assistant);
     }
 
     /// Tool settings, what the window shows, snapping and the dockers'

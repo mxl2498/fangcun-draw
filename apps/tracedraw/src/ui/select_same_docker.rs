@@ -8,6 +8,8 @@ use crate::ui::tips::RichTip;
 use egui::{Response, RichText, Stroke, Ui};
 use tracedraw_core::select_same::SizeComparison;
 
+mod smart;
+
 fn heading(ui: &mut Ui, key: &str) {
     ui.add_space(12.0);
     ui.label(
@@ -109,7 +111,9 @@ pub fn select_same(app: &mut App, ui: &mut Ui) {
     ui.spacing_mut().item_spacing = egui::vec2(8.0, 4.0);
     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
     let references = app.selection.len();
-    egui::Frame::new()
+    let smart_id = ui.id().with("select.smart");
+    let mut over_toggle = false;
+    let header = egui::Frame::new()
         .fill(Tokens::field())
         .corner_radius(4.0)
         .inner_margin(8.0)
@@ -126,7 +130,12 @@ pub fn select_same(app: &mut App, ui: &mut Ui) {
                 );
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.label(RichText::new(tr("same.reference")).font(crate::theme::bold(13.0)));
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(tr("same.reference")).font(crate::theme::bold(13.0)),
+                        );
+                        over_toggle = smart::toggle(ui, smart_id).hovered();
+                    });
                     let summary = if references == 0 {
                         tr("same.empty")
                     } else {
@@ -136,9 +145,14 @@ pub fn select_same(app: &mut App, ui: &mut Ui) {
                 });
             });
         })
-        .response
-        .rich_tip(tr("same.match_hint"));
+        .response;
+    if !over_toggle {
+        header.rich_tip(tr("same.match_hint"));
+    }
 
+    if smart::show(app, ui, smart_id) {
+        return;
+    }
     let options = &mut app.select_same.options;
     heading(ui, "same.attributes");
     let width = ui.available_width();
@@ -541,6 +555,93 @@ mod tests {
                 assert!(!app.engine.is_dirty());
             }
         });
+    }
+
+    #[test]
+    fn smart_preview_cancel_and_apply_leave_both_histories_alone() {
+        crate::i18n::with_thread_language("zh-CN", || {
+            let ctx = crate::theme::ui_context();
+            let mut app = App::headless();
+            let color = Color::rgb8(200, 40, 60);
+            draw(&ctx, &mut app, 300.0, Vec::new());
+            click(&ctx, &mut app, "select.smart_select");
+            assert!(!control(&ctx, "select.color_preview").1);
+            let a = rectangle(&mut app, 0.0, color);
+            let b = rectangle(&mut app, 20.0, color);
+            let locked = rectangle(&mut app, 40.0, color);
+            app.run(tracedraw_core::Command::SetLocked {
+                shapes: vec![locked],
+                locked: true,
+            });
+            rectangle(&mut app, 60.0, color);
+            app.engine.undo().expect("keep a redo step");
+            app.select(vec![b]);
+            app.selection_command("docker.select_same", vec![a]);
+            app.selection_command("docker.select_same", vec![a, b]);
+            assert!(app.undo_selection_step());
+            app.engine.mark_saved();
+            let before = app.doc().clone();
+            let history = app.engine.history_labels();
+            assert!(!history.0.is_empty() && !history.1.is_empty());
+            let steps = app.selection_steps.clone();
+            assert!(!steps.undo.is_empty() && !steps.redo.is_empty());
+            let revision = app.engine.revision();
+            draw(&ctx, &mut app, 300.0, Vec::new());
+            click(&ctx, &mut app, "select.size_preview");
+            assert!(!control(&ctx, "select.expand_apply").1);
+            click(&ctx, &mut app, "select.color_preview");
+            assert!(control(&ctx, "select.expand_apply").1);
+            assert_eq!(app.selection, vec![a]);
+            click(&ctx, &mut app, "select.expand_cancel");
+            assert_eq!(app.selection, vec![a]);
+            click(&ctx, &mut app, "select.color_preview");
+            click(&ctx, &mut app, "select.expand_apply");
+            assert_eq!(app.selection, vec![a, b]);
+            click(&ctx, &mut app, "select.layer_preview");
+            assert!(!control(&ctx, "select.expand_apply").1);
+            click(&ctx, &mut app, "select.smart_select");
+            assert!(control(&ctx, "same.apply").1);
+            assert_eq!(app.doc(), &before);
+            assert_eq!(app.engine.revision(), revision);
+            assert!(!app.engine.is_dirty());
+            assert_eq!(app.engine.history_labels(), history);
+            assert_eq!(app.selection_steps.undo, steps.undo);
+            assert_eq!(app.selection_steps.redo, steps.redo);
+        });
+    }
+
+    #[test]
+    fn smart_confirmation_cannot_follow_matching_ids_to_another_drawing() {
+        let drawing = || {
+            let mut app = App::headless();
+            let color = Color::rgb8(50, 80, 120);
+            let reference = rectangle(&mut app, 0.0, color);
+            rectangle(&mut app, 20.0, color);
+            app.select(vec![reference]);
+            app
+        };
+        let ctx = crate::theme::ui_context();
+        let mut app = drawing();
+        let mut other = drawing();
+        let previous = other.selection.clone();
+        draw(&ctx, &mut app, 300.0, Vec::new());
+        click(&ctx, &mut app, "select.smart_select");
+        click(&ctx, &mut app, "select.kind_preview");
+        let pos = control(&ctx, "select.expand_apply").0.center();
+        let button = |pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        draw(
+            &ctx,
+            &mut app,
+            300.0,
+            vec![Event::PointerMoved(pos), button(true)],
+        );
+        draw(&ctx, &mut other, 300.0, vec![button(false)]);
+        assert_eq!(other.selection, previous);
     }
 
     #[test]

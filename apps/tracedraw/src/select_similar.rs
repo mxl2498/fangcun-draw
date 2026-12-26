@@ -497,7 +497,7 @@ impl App {
     }
 
     /// The selection step Undo would take back now, if any.
-    fn undoable_selection_step(&self) -> Option<&SelectionStep> {
+    pub(crate) fn undoable_selection_step(&self) -> Option<&SelectionStep> {
         let s = self.selection_steps.undo.last()?;
         (s.revision == self.engine.revision() && s.page == self.page && s.after == self.selection)
             .then_some(s)

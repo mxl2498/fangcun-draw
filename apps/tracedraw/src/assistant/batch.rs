@@ -22,6 +22,7 @@ use crate::assistant::snapshot::SelectionSnapshot;
 use crate::assistant::style::MAX_FONT_FACTOR;
 use std::collections::BTreeSet;
 use tracedraw_core::document::ShapeKind;
+use tracedraw_core::geometry::Rect;
 use tracedraw_core::{Affine, Command, ShapeId};
 
 /// Most steps one plan may carry (spec: 首版一次最多 20 步).
@@ -30,11 +31,59 @@ pub const MAX_STEPS: usize = 20;
 pub const MAX_TARGETS: usize = 200;
 /// How many applied plan ids the ledger remembers for duplicate refusal.
 pub const REMEMBERED_PLANS: usize = 64;
+/// Longest prefix, source or replacement text a rename rule accepts, in
+/// characters (E18).
+pub const MAX_RENAME_CHARS: usize = 120;
+
+/// Which edge or centre a batch align lines the targets up on (E18).
+/// The target is the box around every target of the step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlignHow {
+    /// Left edges on the left edge of the selection's box.
+    Left,
+    /// Horizontal centres on the centre of the selection's box.
+    CenterH,
+    /// Right edges on the right edge of the selection's box.
+    Right,
+    /// Top edges on the top edge of the selection's box.
+    Top,
+    /// Vertical centres on the centre of the selection's box.
+    CenterV,
+    /// Bottom edges on the bottom edge of the selection's box.
+    Bottom,
+}
+
+/// Along which axis an equal-gap distribution spreads the targets (E18).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DistributeAxis {
+    /// Left to right: the gaps between horizontal extents become equal.
+    Horizontal,
+    /// Top to bottom: the gaps between vertical extents become equal.
+    Vertical,
+}
+
+/// How a batch rename names the targets (E18).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RenameRule {
+    /// Put `prefix` before the current name; an unnamed target becomes
+    /// `prefix` alone.
+    Prefix(String),
+    /// Name the targets in order `{prefix}{number}`: the first is
+    /// numbered `start`, every following one `step` more.
+    Sequence { prefix: String, start: u32, step: u32 },
+    /// Replace every occurrence of `from` with `to` in the current name;
+    /// unnamed targets stay unnamed.
+    Replace { from: String, to: String },
+}
 
 /// One step of a plan. Moves are in page millimetres (right and down
 /// positive), acting on the explicit target ids bound by the host.
 /// Font scales multiply the size of each target text's spans by `factor`
 /// (+20% is 1.2), the same rule as `style::scale_fonts` (B02).
+/// Align, Distribute and Rename act on the targets' boxes and names
+/// (E18): the step is computed once and runs as part of the same atomic
+/// batch, so it is one undo step and the A06 guard still refuses the
+/// whole selection.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PlanStep {
     Move {
@@ -46,6 +95,33 @@ pub enum PlanStep {
         ids: Vec<ShapeId>,
         factor: f64,
     },
+    /// Line the targets up on the box around all of them (E18).
+    Align { ids: Vec<ShapeId>, how: AlignHow },
+    /// Spread the targets with equal gaps along the axis, the outermost
+    /// two staying where they are (E18).
+    Distribute {
+        ids: Vec<ShapeId>,
+        axis: DistributeAxis,
+    },
+    /// Rename the targets with the rule (E18).
+    Rename { ids: Vec<ShapeId>, rule: RenameRule },
+}
+
+/// Whether `rule` is a rename rule a plan may carry for `count` targets.
+pub fn rename_rule_valid(rule: &RenameRule, count: usize) -> bool {
+    let fits = |text: &str| text.chars().count() <= MAX_RENAME_CHARS;
+    match rule {
+        RenameRule::Prefix(prefix) => !prefix.trim().is_empty() && fits(prefix),
+        RenameRule::Sequence { prefix, start, step } => {
+            fits(prefix)
+                && *step >= 1
+                && count <= MAX_TARGETS
+                && start
+                    .checked_add(step.saturating_mul(count.saturating_sub(1) as u32))
+                    .is_some()
+        }
+        RenameRule::Replace { from, to } => !from.is_empty() && fits(from) && fits(to),
+    }
 }
 
 /// Why a plan was refused or failed.
@@ -116,12 +192,45 @@ pub fn validate_steps(steps: &[PlanStep]) -> Result<(), BatchError> {
                     return Err(BatchError::BadStep);
                 }
             }
+            PlanStep::Align { ids, .. } => {
+                if ids.is_empty() {
+                    return Err(BatchError::EmptyTargets);
+                }
+                if ids.len() < 2 || !all_distinct(ids) {
+                    return Err(BatchError::BadStep);
+                }
+                targets.extend(ids.iter().copied());
+            }
+            PlanStep::Distribute { ids, .. } => {
+                if ids.is_empty() {
+                    return Err(BatchError::EmptyTargets);
+                }
+                if ids.len() < 3 || !all_distinct(ids) {
+                    return Err(BatchError::BadStep);
+                }
+                targets.extend(ids.iter().copied());
+            }
+            PlanStep::Rename { ids, rule } => {
+                if ids.is_empty() {
+                    return Err(BatchError::EmptyTargets);
+                }
+                if !all_distinct(ids) || !rename_rule_valid(rule, ids.len()) {
+                    return Err(BatchError::BadStep);
+                }
+                targets.extend(ids.iter().copied());
+            }
         }
     }
     if targets.len() > MAX_TARGETS {
         return Err(BatchError::TooManyTargets);
     }
     Ok(())
+}
+
+/// Whether every id appears at most once.
+fn all_distinct(ids: &[ShapeId]) -> bool {
+    let mut seen = BTreeSet::new();
+    ids.iter().all(|id| seen.insert(*id))
 }
 
 /// The distinct targets of `steps`, in sorted order.
@@ -131,6 +240,9 @@ pub fn targets_of(steps: &[PlanStep]) -> BTreeSet<ShapeId> {
         match step {
             PlanStep::Move { ids, .. } => targets.extend(ids.iter().copied()),
             PlanStep::ScaleFont { ids, .. } => targets.extend(ids.iter().copied()),
+            PlanStep::Align { ids, .. }
+            | PlanStep::Distribute { ids, .. }
+            | PlanStep::Rename { ids, .. } => targets.extend(ids.iter().copied()),
         }
     }
     targets
@@ -201,6 +313,15 @@ impl PlanLedger {
 /// state and every object as they were. A successful batch is one undo
 /// step and one redo step, and its id is remembered in the ledger.
 pub fn execute(app: &mut App, plan: &Plan) -> Result<usize, BatchError> {
+    let name = match plan.steps.as_slice() {
+        [PlanStep::Move { .. }] => "assistant.move_section",
+        [PlanStep::ScaleFont { .. }] => "assistant.font_choice",
+        _ => "assistant.history_plan",
+    };
+    super::history::track(app, name, |app| execute_plan(app, plan))
+}
+
+fn execute_plan(app: &mut App, plan: &Plan) -> Result<usize, BatchError> {
     validate_steps(&plan.steps)?;
     if app.assistant_plans.was_applied(plan.id) {
         return Err(BatchError::AlreadyApplied);
@@ -300,12 +421,187 @@ fn run_steps(app: &mut App, plan: &Plan) -> Result<(), BatchError> {
                     break;
                 }
             }
+            PlanStep::Align { ids, how } => {
+                if run_align(app, ids, *how).is_err() {
+                    failed = Some(index);
+                    break;
+                }
+            }
+            PlanStep::Distribute { ids, axis } => {
+                if run_distribute(app, ids, *axis).is_err() {
+                    failed = Some(index);
+                    break;
+                }
+            }
+            PlanStep::Rename { ids, rule } => {
+                if run_rename(app, ids, rule).is_err() {
+                    failed = Some(index);
+                    break;
+                }
+            }
         }
     }
     match failed {
         Some(index) => Err(BatchError::StepFailed(index)),
         None => Ok(()),
     }
+}
+
+/// The page-space box of every target, or `None` when one is missing or
+/// its box has a non-finite edge.
+fn page_boxes(app: &App, ids: &[ShapeId]) -> Option<Vec<Rect>> {
+    let doc = app.doc();
+    let mut boxes = Vec::with_capacity(ids.len());
+    for id in ids {
+        let bounds = doc.shape_on_page(*id)?.bounds();
+        let finite = bounds.x0.is_finite()
+            && bounds.y0.is_finite()
+            && bounds.x1.is_finite()
+            && bounds.y1.is_finite();
+        if !finite {
+            return None;
+        }
+        boxes.push(bounds);
+    }
+    Some(boxes)
+}
+
+/// Move every target by its offset in page millimetres, skipping offsets
+/// that are zero within `1e-9` mm.
+fn move_by(app: &mut App, ids: &[ShapeId], offsets: &[(f64, f64)]) -> Result<(), ()> {
+    for (id, &(dx, dy)) in ids.iter().zip(offsets.iter()) {
+        if !dx.is_finite() || !dy.is_finite() {
+            return Err(());
+        }
+        if dx.abs() <= 1e-9 && dy.abs() <= 1e-9 {
+            continue;
+        }
+        let command = Command::TransformShapes {
+            shapes: vec![*id],
+            transform: Affine::translate((dx, dy)),
+        };
+        if app.engine.run(&command).is_err() {
+            return Err(());
+        }
+    }
+    Ok(())
+}
+
+/// Line the targets up on the box around all of them.
+fn run_align(app: &mut App, ids: &[ShapeId], how: AlignHow) -> Result<(), ()> {
+    let boxes = page_boxes(app, ids).ok_or(())?;
+    let union = boxes
+        .iter()
+        .copied()
+        .reduce(|a, b| a.union(b))
+        .ok_or(())?;
+    let offsets: Vec<(f64, f64)> = boxes
+        .iter()
+        .map(|b| match how {
+            AlignHow::Left => (union.x0 - b.x0, 0.0),
+            AlignHow::CenterH => (union.center().x - b.center().x, 0.0),
+            AlignHow::Right => (union.x1 - b.x1, 0.0),
+            AlignHow::Top => (0.0, union.y0 - b.y0),
+            AlignHow::CenterV => (0.0, union.center().y - b.center().y),
+            AlignHow::Bottom => (0.0, union.y1 - b.y1),
+        })
+        .collect();
+    move_by(app, ids, &offsets)
+}
+
+/// Spread the targets with equal gaps along the axis; the outermost two
+/// stay where they are.
+fn run_distribute(app: &mut App, ids: &[ShapeId], axis: DistributeAxis) -> Result<(), ()> {
+    let boxes = page_boxes(app, ids).ok_or(())?;
+    let offsets = distribute_offsets(&boxes, axis).ok_or(())?;
+    move_by(app, ids, &offsets)
+}
+
+/// Offsets that leave the outermost two targets where they are and make
+/// every gap between neighbours along `axis` the same. `None` for fewer
+/// than three targets or a non-finite gap.
+fn distribute_offsets(boxes: &[Rect], axis: DistributeAxis) -> Option<Vec<(f64, f64)>> {
+    let n = boxes.len();
+    if n < 3 {
+        return None;
+    }
+    let horizontal = axis == DistributeAxis::Horizontal;
+    let lo = |b: &Rect| if horizontal { b.x0 } else { b.y0 };
+    let hi = |b: &Rect| if horizontal { b.x1 } else { b.y1 };
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|&a, &b| {
+        let by_lo = lo(&boxes[a])
+            .partial_cmp(&lo(&boxes[b]))
+            .unwrap_or(std::cmp::Ordering::Equal);
+        by_lo
+            .then_with(|| {
+                hi(&boxes[a])
+                    .partial_cmp(&hi(&boxes[b]))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .then_with(|| a.cmp(&b))
+    });
+    let total: f64 = boxes.iter().map(|b| hi(b) - lo(b)).sum();
+    let span = hi(&boxes[order[n - 1]]) - lo(&boxes[order[0]]);
+    let gap = (span - total) / (n - 1) as f64;
+    if !gap.is_finite() {
+        return None;
+    }
+    let mut offsets = vec![(0.0, 0.0); n];
+    let mut cursor = lo(&boxes[order[0]]);
+    for &index in &order {
+        let extent = hi(&boxes[index]) - lo(&boxes[index]);
+        let delta = cursor - lo(&boxes[index]);
+        if !delta.is_finite() {
+            return None;
+        }
+        offsets[index] = if horizontal {
+            (delta, 0.0)
+        } else {
+            (0.0, delta)
+        };
+        cursor += extent + gap;
+    }
+    Some(offsets)
+}
+
+/// Rename every target with the rule, in target order.
+fn run_rename(app: &mut App, ids: &[ShapeId], rule: &RenameRule) -> Result<(), ()> {
+    let mut commands: Vec<Command> = Vec::new();
+    for (index, id) in ids.iter().copied().enumerate() {
+        let Some(shape) = app.doc().find_shape(id) else {
+            return Err(());
+        };
+        let current = shape.name.clone();
+        let next = renamed(current.as_deref(), rule, index);
+        if next == current {
+            continue;
+        }
+        commands.push(Command::SetShapeName { shape: id, name: next });
+    }
+    for command in commands {
+        if app.engine.run(&command).is_err() {
+            return Err(());
+        }
+    }
+    Ok(())
+}
+
+/// The new name of the target at `index` under `rule`; `None` leaves it
+/// unnamed. Names are trimmed, and an empty result leaves it unnamed.
+fn renamed(current: Option<&str>, rule: &RenameRule, index: usize) -> Option<String> {
+    let next = match rule {
+        RenameRule::Prefix(prefix) => Some(format!("{prefix}{}", current.unwrap_or(""))),
+        RenameRule::Sequence { prefix, start, step } => {
+            let number = u64::from(*start) + u64::from(*step) * index as u64;
+            Some(format!("{prefix}{number}"))
+        }
+        RenameRule::Replace { from, to } => {
+            current.map(|name| name.replace(from.as_str(), to.as_str()))
+        }
+    };
+    next.map(|name| name.trim().to_string())
+        .filter(|name| !name.is_empty())
 }
 
 #[cfg(test)]
