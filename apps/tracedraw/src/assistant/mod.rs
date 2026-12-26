@@ -70,6 +70,7 @@ pub mod proof;
 mod protected_qr;
 pub mod protected_regions;
 pub mod protocol;
+pub mod content_hint;
 pub mod provider;
 pub mod request;
 pub(crate) mod scale_recommendation;
