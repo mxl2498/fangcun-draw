@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>方寸设计套件 · 第 10 轮进度报告</title>
+<style>
+:root{--ink:#1b1e3c;--muted:#626987;--accent:#261ce5;--line:#dfe3f2;--bg:#f4f5fb;--ok:#087c57;--orange:#bd6000}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "Microsoft YaHei","PingFang SC",system-ui,sans-serif}
+header{background:linear-gradient(125deg,#261ce5,#100b8e 65%,#09094b);color:white;padding:36px max(20px,calc((100vw - 1080px)/2))}
+header img{width:54px;height:54px;background:white;border-radius:12px;padding:5px}
+header .brand{display:flex;gap:14px;align-items:center}
+h1{font-size:clamp(24px,4vw,34px);line-height:1.3;margin:0}
+header p{margin:12px 0 0;color:#e2e4ff}
+main{max-width:1120px;margin:auto;padding:22px 20px 48px}
+section{background:white;border:1px solid var(--line);border-radius:14px;margin-bottom:18px;padding:22px}
+h2{font-size:21px;margin:0 0 14px;border-left:5px solid #fd8601;padding-left:10px}
+h3{font-size:17px;margin:14px 0 6px}
+p{margin:8px 0}
+a{color:#2921bd;text-underline-offset:3px}
+code{font-family:Consolas,monospace;background:#eff0fa;border-radius:4px;padding:2px 5px;overflow-wrap:anywhere}
+.cards,.shots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.card{background:#f8f9ff;border:1px solid var(--line);border-radius:10px;padding:14px}
+.number{display:block;font-size:30px;font-weight:700;line-height:1.3;color:var(--accent)}
+.muted,figcaption,footer{color:var(--muted);font-size:14px}
+.bar{display:flex;height:15px;overflow:hidden;border-radius:20px;margin:14px 0 8px;background:#e8eafa}
+.done{width:36.1538%;background:#087c57}.review{width:2.3077%;background:#d97706}.todo{flex:1;background:#c6cbe4}
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:14px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:10px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+th{background:#f6f7ff;color:var(--muted)}
+figure{margin:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#f8f9ff}
+figure img{width:100%;height:auto;display:block}
+figcaption{padding:10px}
+.note{border-left:4px solid #fd8601;background:#fff7eb;padding:10px 14px;border-radius:6px;margin-top:14px}
+ul,ol{padding-left:22px;margin:8px 0}
+footer{text-align:center}
+@media(max-width:720px){.cards,.shots{grid-template-columns:1fr}section{padding:15px}th,td{padding:7px}}
+@media print{body{background:white}header{background:white;color:#111}header p{color:#333}section,figure{break-inside:avoid}a{color:inherit}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><img src="img/app-icon-256.png" alt="方寸图标"><h1>方寸设计套件<br>第 10 轮进度报告</h1></div>
+  <p>任务 E49 · 任务表统计与网页版实测 · 主分支快照 <code>b0d449f</code></p>
+</header>
+<main>
+<section>
+  <h2>总体进度</h2>
+  <div class="cards">
+    <div class="card"><span class="number">47 / 130</span>已完成</div>
+    <div class="card"><span class="number">36.2%</span>完成率</div>
+    <div class="card"><span class="number">3</span>待验收</div>
+  </div>
+  <div class="bar" role="img" aria-label="130 项中 47 项完成，3 项待验收，80 项待办"><span class="done"></span><span class="review"></span><span class="todo"></span></div>
+  <div class="legend">
+    <span><i class="dot" style="background:#087c57"></i>DONE 47</span>
+    <span><i class="dot" style="background:#d97706"></i>REVIEW 3</span>
+    <span><i class="dot" style="background:#c6cbe4"></i>TODO 80</span>
+  </div>
+  <p class="muted">从该快照的 <a href="../DesignTasks-v1.1.csv">任务表</a> 按状态计数。完成率只计算 DONE。待验收任务为 Q10、U10、P08。本报告没有改动这些状态。</p>
+</section>
+<section>
+  <h2>近期合入的工作</h2>
+  <p>以下选取快照中近期合入的几个 PR，便于追踪功能变化。</p>
+  <table>
+    <thead><tr><th>合并申请</th><th>内容</th></tr></thead>
+    <tbody>
+      <tr><td><a href="https://github.com/mxl2498/fangcun-draw/pull/265">#265</a></td><td>增加网格布局、二维码放置和批量导出插件示例。</td></tr>
+      <tr><td><a href="https://github.com/mxl2498/fangcun-draw/pull/264">#264</a></td><td>E34 复用渲染画面，补充大视图基准示例。</td></tr>
+      <tr><td><a href="https://github.com/mxl2498/fangcun-draw/pull/262">#262</a></td><td>E25 插件安装管理。</td></tr>
+      <tr><td><a href="https://github.com/mxl2498/fangcun-draw/pull/258">#258</a></td><td>连接管理界面改为卡片布局。</td></tr>
+      <tr><td><a href="https://github.com/mxl2498/fangcun-draw/pull/261">#261</a></td><td>E14 内置工作流卡片，支持预览和应用。</td></tr>
+      <tr><td><a href="https://github.com/mxl2498/fangcun-draw/pull/260">#260</a></td><td>E24 插件能力授权检查。</td></tr>
+      <tr><td><a href="https://github.com/mxl2498/fangcun-draw/pull/259">#259</a></td><td>E37 多服务商配置与切换。</td></tr>
+      <tr><td><a href="https://github.com/mxl2498/fangcun-draw/pull/256">#256</a></td><td>调整 AI 生成面板布局，适配较窄的面板。</td></tr>
+    </tbody>
+  </table>
+  <p class="muted">PR 链接需要联网查看。合入记录来自主分支提交历史，未在本次重新运行各 PR 的云端检查。</p>
+</section>
+<section>
+  <h2>网页版实测</h2>
+  <p>在项目公开网页版打开编辑器，创建 A4 文档，绘制矩形并填充青蓝色，再依次撤销填充和绘制。测试使用虚构图形，没有导入私人文件。</p>
+  <div class="shots">
+    <figure><img src="img/e49-web-editor.png" alt="网页版新建后的空白 A4 页面"><figcaption>1. 新建 A4 页面，画布显示正常。</figcaption></figure>
+    <figure><img src="img/e49-web-shape.png" alt="画布上绘制的蓝色矩形"><figcaption>2. 绘制蓝色矩形，图形出现在画布上。</figcaption></figure>
+    <figure><img src="img/e49-web-undo.png" alt="撤销后恢复空白的画布"><figcaption>3. 撤销后矩形消失，画布恢复空白。</figcaption></figure>
+  </div>
+  <p class="muted">另附<a href="img/e49-web-welcome.png">欢迎页截图</a>。截图裁去浏览器和系统区域，保留应用画布。网页版地址为 <a href="https://mxl2498.github.io/fangcun-draw/">项目演示站</a>。</p>
+  <figure style="max-width:760px;margin:16px auto">
+    <img src="img/e49-web-credits.png" alt="网页版关于窗口显示方寸版本及贡献者头像">
+    <figcaption>帮助中的关于窗口显示版本、贡献者头像和致谢名单。截图来自网页版实测。</figcaption>
+  </figure>
+  <table>
+    <thead><tr><th>检查</th><th>预期</th><th>实际</th></tr></thead>
+    <tbody>
+      <tr><td>新建文档</td><td>显示空白页面</td><td>显示 A4 画布</td></tr>
+      <tr><td>矩形工具</td><td>拖动后出现矩形</td><td>蓝色矩形可见</td></tr>
+      <tr><td>撤销</td><td>撤销填充和绘制后移除矩形</td><td>两次撤销后画布恢复空白</td></tr>
+    </tbody>
+  </table>
+  <div class="note">这是网页版交互实测。测试时网页版显示版本 <code>0.64.0-dev.9053600</code>，关于窗口显示 <code>0.64.0</code>，早于本报告的仓库快照。桌面预览安装包、离线运行、导出和自动化测试未在本次验证。桌面预览版仍需单独验收。</div>
+</section>
+<section>
+  <h2>证据与后续</h2>
+  <ul>
+    <li>统计基线为 <a href="https://github.com/mxl2498/fangcun-draw/commit/b0d449f2b0dafbc248375739d9c06942e763b65a">b0d449f</a>，数据来源为同一提交中的任务表。</li>
+    <li>报告和图片均可随仓库离线打开。复查时先查看任务表，再按截图顺序重做操作。</li>
+    <li>后续验收应核对对应任务的证据，并查看相关 PR 的云端检查结果。</li>
+    <li>讨论和验收记录见 <a href="https://github.com/mxl2498/fangcun-draw/issues/215">#215</a>。</li>
+  </ul>
+</section>
+<footer>方寸设计套件 · E49 第 10 轮</footer>
+</main>
+</body>
+</html>

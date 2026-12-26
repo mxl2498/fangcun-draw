@@ -1,5 +1,9 @@
 # HANDOFF - 方寸设计套件（TraceDraw fork）
 
+## E49 第 10 轮进度报告
+
+已整理[离线报告](docs/fangcun/reports/progress-10.html)，按主分支 `b0d449f` 的任务表统计，并记录网页版建稿、绘制和撤销的实测截图。报告待提交和验收。桌面版及离线运行尚未实测。任务讨论见 [#215](https://github.com/mxl2498/fangcun-draw/issues/215)。
+
 ## 接手入口
 
 先读[任务表](docs/fangcun/DesignTasks-v1.1.csv)中的状态、完成标准和证据，再查[组件合入记录](docs/fangcun/ROADMAP.md#组件合入记录)、[开放 PR](https://github.com/mxl2498/fangcun-draw/pulls)和 [Issue 负责人](https://github.com/mxl2498/fangcun-draw/issues)。认领与合并遵循[贡献指南](CONTRIBUTING.md)。
