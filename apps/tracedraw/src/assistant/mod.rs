@@ -87,6 +87,7 @@ pub mod protected_regions;
 pub mod protocol;
 pub mod content_hint;
 pub mod provider;
+pub mod provider_profiles;
 pub mod request;
 pub mod request_budget;
 pub(crate) mod scale_recommendation;
