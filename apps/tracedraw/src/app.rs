@@ -9837,7 +9837,7 @@ impl App {
     /// start and end objects of its blends. A click selects a blend's
     /// start or end object alone, and the blend is grouped with both
     /// (#1842).
-    fn group_members(&self) -> Vec<ShapeId> {
+    pub(crate) fn group_members(&self) -> Vec<ShapeId> {
         let mut out = self.selection.clone();
         for (start, e) in self.selected_blends() {
             let end = match e {
@@ -9898,6 +9898,11 @@ impl App {
     /// frame is a group, which come apart into one clip frame per object
     /// of the frame (#1605). The members come out selected.
     pub fn ungroup_selection(&mut self) {
+        self.ungroup_selected(false);
+    }
+
+    /// The Objects panel requests a single atomic step, even without shadows.
+    pub(crate) fn ungroup_selected(&mut self, together: bool) {
         let groups: Vec<ShapeId> = self
             .selected_shapes()
             .iter()
@@ -9950,7 +9955,7 @@ impl App {
                 });
             }
         }
-        if shadows.is_empty() {
+        if shadows.is_empty() && !together {
             for g in groups {
                 self.run(Command::Ungroup { group: g });
             }
@@ -10157,7 +10162,7 @@ impl App {
     /// Moved one by one in the order they were picked, objects already at
     /// the bottom stayed while the others went beneath them one after the
     /// other, turning their order round (#6585).
-    fn order_commands(&self, op: u8) -> Vec<Command> {
+    pub(crate) fn order_commands(&self, op: u8) -> Vec<Command> {
         let doc = self.doc();
         // The selected objects of each layer, by their place in it.
         let mut by_layer: Vec<(tracedraw_core::LayerId, Vec<(usize, ShapeId)>)> = Vec::new();
@@ -10960,6 +10965,7 @@ impl App {
         let undone = match self.engine.undo() {
             Ok(l) => {
                 self.status = crate::i18n::trf("status.undo_n", &[("l", l)]);
+                self.filter_restored_selection(l, true);
                 true
             }
             Err(e) => {
@@ -11007,6 +11013,7 @@ impl App {
         let redone = match self.engine.redo() {
             Ok(l) => {
                 self.status = crate::i18n::trf("status.redo_n", &[("l", l)]);
+                self.filter_restored_selection(l, false);
                 true
             }
             Err(e) => {
@@ -11026,6 +11033,38 @@ impl App {
             }
             self.sync_layer_ranges(None);
             self.select_changed_by_history(&before);
+        }
+    }
+
+    /// A layer step can make a whole selection, including group members,
+    /// unavailable without changing any shape. A hidden object on a visible
+    /// layer stays selectable in the Objects panel so it can be shown again.
+    fn filter_restored_selection(&mut self, label: &str, undo: bool) {
+        if self.selection.is_empty() {
+            return;
+        }
+        match (label, undo) {
+            ("Unlock Object", true) | ("Lock Object", false) => {
+                self.select(self.selection.clone());
+            }
+            // Layer commands and the multi-row switches use different labels.
+            ("Lock Layer" | "Layer Lock" | "Layer Visibility" | "Layer Visible", _) => {
+                let doc = self.doc();
+                let free: Vec<_> = self
+                    .selection
+                    .iter()
+                    .copied()
+                    .filter(|id| {
+                        doc.top_level_of(*id)
+                            .and_then(|top| doc.shape(top).ok())
+                            .is_some_and(|(layer, _)| layer.visible && !layer.locked)
+                    })
+                    .collect();
+                if free.len() != self.selection.len() {
+                    self.select(free);
+                }
+            }
+            _ => {}
         }
     }
 

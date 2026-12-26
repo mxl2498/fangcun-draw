@@ -30,6 +30,8 @@ use tracedraw_core::{
     Command, Layer, LayerId, MasterScope, PageId, PageRanges, Shape, ShapeId, ShapeKind,
 };
 
+mod batch;
+
 /// Height of a row.
 const ROW_H: f32 = 22.0;
 /// Indent per nesting level.
@@ -796,6 +798,7 @@ fn shape_hit(s: &Shape, needle: &str) -> bool {
 pub fn objects_docker(app: &mut App, ui: &mut Ui) {
     // The search field at the top of the panel (#4258).
     layer_search(ui);
+    batch::show(app, ui);
     let content_h = (ui.available_height() - BAR_H - 4.0).max(40.0);
     let mut scroll = egui::ScrollArea::vertical()
         .max_height(content_h)
@@ -2792,6 +2795,7 @@ fn object_rows(app: &App, ui: &mut Ui, s: &Shape, depth: usize, act: &mut Action
     // Rows scrolled out of sight are only laid out: nothing is drawn or
     // asked of them, so a long list costs little.
     if let (Some(resp), true) = (resp, visible) {
+        let selected = selected || (s.locked && batch::marked(app, ui, s.id));
         paint_row(ui, Look::Object { selected }, rect, &resp);
         object_row(app, ui, s, (rect, resp), depth, expanded, act);
     }
@@ -2851,7 +2855,12 @@ fn object_row(
     );
     x += size + 7.0;
     let label = object_label(s);
-    let resp = resp.rich_tip_with(|| format!("{label}\n{}", tr("docker.object_row_desc")));
+    let desc = if s.locked && depth == LAYER_OBJECT_DEPTH {
+        "docker.batch_unlock_desc"
+    } else {
+        "docker.object_row_desc"
+    };
+    let resp = resp.rich_tip_with(|| format!("{label}\n{}", tr(desc)));
     let color = if s.visible {
         Tokens::text()
     } else {
@@ -5547,6 +5556,9 @@ fn apply(app: &mut App, ui: &Ui, mut act: Actions) {
         select = None;
     }
     if let Some(id) = select {
+        if batch::pick_locked(app, ui, id) {
+            return;
+        }
         app.selected_layers.clear();
         let (shift, ctrl) = ui.input(|i| (i.modifiers.shift, i.modifiers.command));
         let anchor: Option<ShapeId> = ui.data(|d| d.get_temp(key));
