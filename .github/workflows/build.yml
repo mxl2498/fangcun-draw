@@ -37,6 +37,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - name: Check interface translations
+        run: |
+          python3 scripts/ci/test_check_i18n.py
+          python3 scripts/ci/check_i18n.py
       # Pinned so the clippy gate matches what contributors run locally;
       # bump it together with the version noted in AGENTS.md.
       - uses: dtolnay/rust-toolchain@1.97.0
