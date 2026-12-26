@@ -89,12 +89,14 @@ storage, which the browser may refuse (#1414):
 
 While the module downloads, the page shows the desktop app's splash
 screen on the grey of the drawing window: the same artwork (`splash.rs`,
-`ui/brand.rs`), name, tagline, copyright and version, with the status
-"Loading TraceDraw: 3.5 of 5.7 MB (61%)" and the progress bar under it
+`ui/brand.rs`), name, tagline, copyright and version, in this fork's
+branding (方寸 Draw; the copyright line names the upstream TraceDraw
+contributors too), with the status "正在加载方寸 Draw：3.5 / 5.7 MB（61%）"
+and the progress bar under it
 (the build writes the module's size into the page as `data-wasm-size`
 and the version for `@VERSION@`; without the size the page counts the
 megabytes and the bar creeps towards 90 %). The download fills the bar
-to 90 %, "Preparing the workspace..." the rest while the browser
+to 90 %, "正在准备工作区…" the rest while the browser
 finishes compiling the module; the splash goes when the editor is up.
 The page starts the download of the module together with its script
 (`modulepreload` and `preload`) and hands the bytes to the browser as they
@@ -102,14 +104,17 @@ arrive, in a response of the type `application/wasm`, so the browser
 compiles the module while it downloads, not after: the wait after the
 last byte is what is left of the compiling, and a server that sends the
 module with another type makes no difference. Under the
-splash, small: "TraceDraw (alpha): open-source vector editor that opens
-.cdr files. Written in Rust, free under the MIT or Apache-2.0 license.",
-which screens it suits (a desktop browser with a mouse and keyboard; on
-a tablet the Touch workspace; a phone screen is too small for editing)
-and links to the desktop downloads
-(`https://github.com/tracedraw/tracedraw/releases/latest`), the source
-code and the issues. When the editor cannot start, the splash says so,
-its bar turns red and the reason shows under it, with the links.
+splash, small: "方寸 Draw 预览版：开源于 TraceDraw 的矢量绘图编辑器，用
+Rust 编写，可在浏览器中打开 .cdr 等文件，以 MIT 或 Apache-2.0 许可免费
+提供。", a notice that it is a Chinese branch of TraceDraw (`https://github.com/tracedraw/tracedraw`,
+whose contributors keep its attribution and licence), that it is
+independent of Corel Corporation and Alludo, and which screens it suits
+(a desktop browser with a mouse and keyboard; on a tablet the Touch
+workspace; a phone screen is too small for editing), and links to the
+desktop downloads (`https://github.com/mxl2498/fangcun-draw/releases`), the
+source code and the issues of this fork. When the editor cannot start,
+the splash says so ("方寸 Draw 无法启动"), its bar turns red and the
+reason shows under it, with the links.
 
 Once the editor is up, each time the page opens, a message says that
 this is the same Rust program as the desktop app compiled to
@@ -145,12 +150,12 @@ they finish) and a page has less memory than a program.
 The page is an installable web app (#893): a browser that supports web
 apps offers to put it on the home screen or in the app list, and from
 there it opens full screen, without the browser's address bar and tabs,
-with the TraceDraw icon and name, in any orientation. There is no native
+with the 方寸 Draw icon and name, in any orientation. There is no native
 Android or iPadOS program and no app store listing: the installed app is
 the same WebAssembly build, run by the system's browser engine.
 
 - Android tablet (Chrome, Edge, Samsung Internet): open
-  `https://tracedraw.github.io/tracedraw/`, then the browser's menu and
+  `https://mxl2498.github.io/fangcun-draw/`, then the browser's menu and
   "Install app" or "Add to Home screen". Chrome may also show an install
   bar under the address bar.
 - iPad (Safari): open the page, tap Share, then "Add to Home Screen".
@@ -171,7 +176,7 @@ extensions themselves and keep the filters; the Android app's own picker
 already asks for every file (`*/*`). A file of a type TraceDraw does not
 open gets the usual message.
 - Desktop (Chrome, Edge): the install icon at the right end of the
-  address bar, or the menu's "Install TraceDraw".
+  address bar, or the menu's "Install 方寸 Draw".
 
 The installed app is offered by the system for `.tdraw`, `.cdr`, `.svg`
 and `.pdf` files (the manifest's `file_handlers`, where the browser
@@ -190,7 +195,8 @@ families still need one the first time text uses them); a new deploy is
 taken the next time the app starts after every TraceDraw page or window
 has been closed.
 
-How it works: `web/manifest.webmanifest` (name, icons of 192, 256 and
+How it works: `web/manifest.webmanifest` (the fork's name 方寸 Draw,
+`lang` `zh-CN`, icons of 192, 256 and
 512 px from `assets/icon/`, standalone display, any orientation, the
 page's grey as the background colour and the splash's dark blue as the
 theme colour, `start_url` and `scope` relative because the site is served

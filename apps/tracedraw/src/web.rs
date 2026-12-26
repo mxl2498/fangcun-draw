@@ -758,11 +758,9 @@ pub fn start() {
                 Err(e) => {
                     // The splash says so and the reason shows under it,
                     // keeping the page's links to the downloads.
-                    let text = format!(
-                        "TraceDraw could not start: {e:?}. A browser with WebGL 2 is needed."
-                    );
+                    let text = format!("方寸 Draw 无法启动：{e:?}。需要支持 WebGL 2 的浏览器。");
                     if let Some(status) = document.get_element_by_id("loading-status") {
-                        status.set_inner_html("TraceDraw could not start");
+                        status.set_inner_html("方寸 Draw 无法启动");
                     }
                     if let Some(bar) = document.get_element_by_id("loading-bar") {
                         bar.set_attribute("fill", "#e0533d").ok();
