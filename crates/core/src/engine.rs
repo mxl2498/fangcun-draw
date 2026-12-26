@@ -24,6 +24,9 @@ struct HistoryEntry {
     /// The step's identity, unique in this engine (see
     /// [`Engine::last_step_id`]).
     id: u64,
+    /// Changes only when more work is folded into this step. Unlike
+    /// `other_revision`, this travels unchanged with the step on Undo/Redo.
+    version: u64,
     /// The drawing on the other side of the step: before it on the undo
     /// stack, after it on the redo stack.
     other: Arc<Document>,
@@ -431,6 +434,7 @@ impl Engine {
         self.undo.push(HistoryEntry {
             label,
             id,
+            version: 0,
             other: before,
             other_revision: self.revision,
             bytes,
@@ -489,6 +493,7 @@ impl Engine {
         self.undo.push(HistoryEntry {
             label,
             id,
+            version: 0,
             other: before,
             other_revision: self.revision,
             bytes,
@@ -496,6 +501,14 @@ impl Engine {
         self.finish_step();
         self.single_shape_run = None;
         Ok(())
+    }
+
+    fn finish_amend(&mut self) {
+        self.revision += 1;
+        self.step_revision = self.revision;
+        if let Some(step) = self.undo.last_mut() {
+            step.version = step.version.wrapping_add(1);
+        }
     }
 
     /// Apply a command as part of the step just recorded (a side effect of
@@ -523,16 +536,14 @@ impl Engine {
         // through Arc::make_mut so unshared drawings never clone (#3902).
         if let Some(id) = isolated_text_shape(&self.doc, cmd) {
             cmd.apply(self.doc_mut())?;
-            self.revision += 1;
-            self.step_revision = self.revision;
+            self.finish_amend();
             self.note_single_shape_edit(id, before_rev);
             return Ok(());
         }
         // The same for a curve's outline replaced (a node dragged, #4904).
         if let Some(id) = isolated_path_shape(&self.doc, cmd) {
             cmd.apply(self.doc_mut())?;
-            self.revision += 1;
-            self.step_revision = self.revision;
+            self.finish_amend();
             self.note_single_shape_edit(id, before_rev);
             return Ok(());
         }
@@ -550,8 +561,7 @@ impl Engine {
                 | Command::SetInks { .. }
         ) {
             cmd.apply(self.doc_mut())?;
-            self.revision += 1;
-            self.step_revision = self.revision;
+            self.finish_amend();
             self.record_run_for(single, palette_only, before_rev);
             return Ok(());
         }
@@ -570,8 +580,7 @@ impl Engine {
             doc.refresh_text_flow();
         }
         self.doc = Arc::new(doc);
-        self.revision += 1;
-        self.step_revision = self.revision;
+        self.finish_amend();
         self.record_run_for(single, palette_only, before_rev);
         Ok(())
     }
@@ -624,8 +633,7 @@ impl Engine {
                 let before_rev = self.revision;
                 cmd.apply(self.doc_mut())?;
                 self.clear_redo();
-                self.revision += 1;
-                self.step_revision = self.revision;
+                self.finish_amend();
                 self.note_single_shape_edit(id, before_rev);
                 return Ok(());
             }
@@ -644,8 +652,7 @@ impl Engine {
         doc.assign_uids(&mut self.uid_state);
         self.doc = Arc::new(doc);
         self.clear_redo();
-        self.revision += 1;
-        self.step_revision = self.revision;
+        self.finish_amend();
         self.single_shape_run = None;
         Ok(())
     }
@@ -679,11 +686,15 @@ impl Engine {
             Some(id) => self.undo.iter().position(|e| e.id == id).map(|i| i + 1),
         };
         if let Some(first) = first.filter(|&i| i < self.undo.len()) {
-            let last = self.undo.last().map(|e| e.id).unwrap_or(0);
+            let (last, version) = self.last_step_version().unwrap_or_default();
             self.undo.truncate(first + 1);
             if let Some(e) = self.undo.last_mut() {
                 e.label = label;
-                e.id = last;
+                // A single step merely relabelled has the same contents.
+                if e.id != last {
+                    e.id = last;
+                    e.version = version.wrapping_add(1);
+                }
             }
         }
     }
@@ -884,6 +895,13 @@ impl Engine {
     /// and redo, and no other step ever gets it.
     pub fn last_step_id(&self) -> Option<u64> {
         self.undo.last().map(|e| e.id)
+    }
+
+    /// The top step's id and content version. The pair survives Undo/Redo
+    /// but changes on an amendment or a merge with another step, even
+    /// when [`Self::last_step_id`] stays the same.
+    pub fn last_step_version(&self) -> Option<(u64, u64)> {
+        self.undo.last().map(|e| (e.id, e.version))
     }
 
     /// The step `id` is in effect: it is on the undo stack (not undone,
@@ -1589,6 +1607,41 @@ mod tests {
     }
 
     #[test]
+    fn step_version_tracks_content_changes_but_not_failed_commands_or_stack_swaps() {
+        let mut e = Engine::default();
+        assert_eq!(e.last_step_version(), None);
+        let title = |name: &str| Command::SetTitle { title: name.into() };
+        let mark = e.begin_group();
+        e.run(&title("first")).unwrap();
+        e.run_batch("Second", &[title("second")]).unwrap();
+        let second = e.last_step_version().unwrap();
+        let invalid = Command::DeleteShapes {
+            shapes: vec![ShapeId(42)],
+        };
+        assert!(e.amend(&invalid).is_err());
+        assert!(e.amend_batch("Failed", &[title("lost"), invalid]).is_err());
+        e.amend_batch("Empty", &[]).unwrap();
+        assert_eq!(e.last_step_version(), Some(second));
+        e.amend(&Command::SetDocumentPalette {
+            colors: vec![crate::Color::rgb8(255, 0, 0)],
+        })
+        .unwrap();
+        let amended = e.last_step_version().unwrap();
+        assert_eq!(amended.0, second.0);
+        assert_ne!(amended, second);
+        e.join_group(mark, "Joined");
+        let joined = e.last_step_version().unwrap();
+        assert_eq!(joined.0, amended.0);
+        assert_ne!(joined, amended);
+        e.end_group(mark, "Relabelled");
+        assert_eq!(e.last_step_version(), Some(joined));
+        e.undo().unwrap();
+        assert_eq!(e.last_step_version(), None);
+        e.redo().unwrap();
+        assert_eq!(e.last_step_version(), Some(joined));
+    }
+
+    #[test]
     fn amending_joins_the_last_step_only_right_after_it() {
         let mut eng = Engine::default();
         let layer = eng.document().pages[0].layers[0].id;
@@ -2177,7 +2230,12 @@ mod tests {
         let rev = e.revision();
         // A picture holds the drawing as the step left it.
         let held = e.shared_document();
+        let version = e.last_step_version();
+        e.amend_batch("Path", &[moved(1.5)]).unwrap();
+        assert_ne!(e.last_step_version(), version);
+        let version = e.last_step_version();
         e.amend(&moved(2.0)).unwrap();
+        assert_ne!(e.last_step_version(), version);
         let bystander = ptr(e.document(), ids[1]);
         for y in [3.0, 4.0, 5.0] {
             e.amend(&moved(y)).unwrap();
@@ -2401,11 +2459,13 @@ mod tests {
         };
         let ptr_before = curve_ptr(&e);
         for s in ["ab", "abc", "abcd"] {
+            let version = e.last_step_version();
             e.amend(&Command::SetShapeKind {
                 shape: text_id,
                 kind: make_kind(s),
             })
             .unwrap();
+            assert_ne!(e.last_step_version(), version);
             assert_eq!(
                 curve_ptr(&e),
                 ptr_before,

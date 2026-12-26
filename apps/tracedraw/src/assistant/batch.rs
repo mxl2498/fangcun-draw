@@ -201,6 +201,15 @@ impl PlanLedger {
 /// state and every object as they were. A successful batch is one undo
 /// step and one redo step, and its id is remembered in the ledger.
 pub fn execute(app: &mut App, plan: &Plan) -> Result<usize, BatchError> {
+    let name = match plan.steps.as_slice() {
+        [PlanStep::Move { .. }] => "assistant.move_section",
+        [PlanStep::ScaleFont { .. }] => "assistant.font_choice",
+        _ => "assistant.history_plan",
+    };
+    super::history::track(app, name, |app| execute_plan(app, plan))
+}
+
+fn execute_plan(app: &mut App, plan: &Plan) -> Result<usize, BatchError> {
     validate_steps(&plan.steps)?;
     if app.assistant_plans.was_applied(plan.id) {
         return Err(BatchError::AlreadyApplied);

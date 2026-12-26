@@ -14,6 +14,8 @@ use crate::theme::Tokens;
 use crate::ui::tips::RichTip;
 use egui::Ui;
 
+mod history;
+
 /// Whether the panel may be opened: the setting is on.
 pub fn enabled(app: &App) -> bool {
     app.settings.assistant_panel
@@ -70,6 +72,10 @@ pub fn assistant(app: &mut App, ui: &mut Ui) {
     ui.add_space(6.0);
     sequence_section(app, ui);
     preview_section(app, ui);
+    ui.add_space(8.0);
+    ui.separator();
+    ui.add_space(6.0);
+    history::show(app, ui);
     ui.add_space(8.0);
     ui.separator();
     ui.add_space(6.0);

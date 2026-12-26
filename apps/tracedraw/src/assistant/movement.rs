@@ -151,6 +151,13 @@ pub fn plan(direction: MoveDirection, distance_mm: f64) -> Result<(f64, f64), Mo
 /// locked, hidden, read-only, group or clip member). One call is one
 /// undo step through `App::nudge`.
 pub fn apply(app: &mut App, direction: MoveDirection, distance_mm: f64) -> Option<usize> {
+    super::history::track(app, "assistant.move_section", |app| {
+        move_selection(app, direction, distance_mm).ok_or(())
+    })
+    .ok()
+}
+
+fn move_selection(app: &mut App, direction: MoveDirection, distance_mm: f64) -> Option<usize> {
     let (dx, dy) = plan(direction, distance_mm).ok()?;
     let report = check_app(app, &GuardPolicy::default());
     if !report.can_apply() {

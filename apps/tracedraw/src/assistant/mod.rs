@@ -57,6 +57,7 @@ pub mod capability_check;
 pub mod capability_panel;
 pub mod follow_up;
 pub mod guard;
+pub(crate) mod history;
 pub mod idempotency;
 pub mod input;
 pub mod intent;

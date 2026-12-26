@@ -2480,6 +2480,8 @@ pub struct App {
     pub assistant_preview: Option<crate::assistant::preview::PreviewState>,
     /// Plan ids that already succeeded, so a plan commits only once (A10).
     pub assistant_plans: crate::assistant::batch::PlanLedger,
+    /// Recent assistant edits, local to this session and keyed by engine.
+    pub(crate) assistant_history: crate::assistant::history::History,
     pub assistant_panel_state: crate::assistant::panel::Panel,
     /// The last proof copy saved or refused (B09).
     pub assistant_proof: Option<crate::assistant::proof::ProofOutcome>,
@@ -4457,6 +4459,7 @@ impl App {
             assistant_move: Default::default(),
             assistant_preview: None,
             assistant_plans: Default::default(),
+            assistant_history: Default::default(),
             assistant_panel_state: Default::default(),
             assistant_proof: None,
             assistant_requests: Default::default(),
