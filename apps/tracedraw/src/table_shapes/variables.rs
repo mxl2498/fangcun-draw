@@ -172,4 +172,105 @@ mod tests {
         b.reload(&h, &["ID".into(), "ID".into()], &[]);
         assert!(b.columns().is_none());
     }
+
+    #[test]
+    fn s01_badges_keep_every_record_once_on_three_a4_sheets() {
+        use crate::imposition::{impose, Layout, Options};
+        use crate::imposition_fit::Job;
+        use tracedraw_core::geometry::{Point, Rect, Size};
+        use tracedraw_core::{Document, Shape, ShapeKind, TextSpan};
+
+        let bytes = include_bytes!("../../../../docs/fangcun/S01.csv");
+        let (headers, rows) = parse_csv(&crate::export::decode_text(bytes));
+        let mut binding = Binding::default();
+        binding.reload(&[], &headers, &rows);
+        let records = binding.bound(&rows).unwrap();
+        assert_eq!(records.len(), 30);
+
+        let paper = Size::new(210., 297.);
+        let margin = 5.;
+        let job = Job {
+            item: (90., 54.),
+            sheet: (paper.width - 2. * margin, paper.height - 2. * margin),
+            gap: 2.,
+            bleed: 0.,
+            copies: records.len() as u32,
+            allow_turn: true,
+        };
+        let turned = Job {
+            item: (job.item.1, job.item.0),
+            allow_turn: false,
+            ..job
+        }
+        .plan()
+        .unwrap();
+        assert_eq!((turned.columns, turned.rows), (3, 3));
+        let fit = job.plan().unwrap();
+        assert!(!fit.rotated);
+        assert_eq!((fit.unused_width_mm, fit.unused_height_mm), (18., 9.));
+        assert_eq!((fit.columns, fit.rows), (2, 5));
+        assert_eq!(
+            (fit.copies_per_sheet, fit.sheets, fit.unplaced_copies),
+            (10, 3, 0)
+        );
+
+        // Use one text marker per bound row to check the sheet geometry without rendering.
+        let mut source = Document::new("S01", Size::new(job.item.0, job.item.1));
+        let template = source.pages.pop().unwrap();
+        for row in &records {
+            let mut page = template.clone();
+            page.id = source.ids_mut().page();
+            page.layers[0].id = source.ids_mut().layer();
+            let label = ShapeKind::Text {
+                spans: vec![TextSpan::new(row.join(" "), "Arial", 12.)],
+                origin: Point::new(5., 15.),
+                frame: None,
+                align: Default::default(),
+                para: Default::default(),
+                on_path: None,
+            };
+            page.layers[0]
+                .shapes
+                .push(Shape::new(source.ids_mut().shape(), label));
+            source.pages.push(page);
+        }
+        let options = Options {
+            layout: Layout::NUp {
+                cols: fit.columns,
+                rows: fit.rows,
+            },
+            sheet: Some(paper),
+            paper_margins: [margin; 4],
+            gutter: job.gap,
+            bleed: job.bleed,
+            keep_size: true,
+            ..Default::default()
+        };
+        let out = impose(&source, &options);
+        assert_eq!(out.pages.len(), 3);
+        for (i, sheet) in out.pages.iter().enumerate() {
+            assert_eq!(sheet.size, paper);
+            assert_eq!(sheet.layers.len(), 1);
+            let cells = &sheet.layers[0].shapes;
+            assert_eq!(cells.len(), 10);
+            for (j, cell) in cells.iter().enumerate() {
+                let n = 10 * i + j + 1;
+                let ShapeKind::ClipFrame { contents, .. } = &cell.kind else {
+                    panic!("Missing frame for badge {n}")
+                };
+                assert_eq!(contents.len(), 1);
+                // The 182 x 278 mm grid is centred on A4, starting at the top left.
+                let x = 14. + (j % 2) as f64 * 92.;
+                let y = 233.5 - (j / 2) as f64 * 56.;
+                assert_eq!(cell.bounds(), Rect::new(x, y, x + 90., y + 54.));
+                let ShapeKind::Text { spans, .. } = &contents[0].kind else {
+                    panic!("Missing text for badge {n}")
+                };
+                assert_eq!(
+                    tracedraw_core::document::spans_text(spans),
+                    format!("{n:03} 样例员工{n:02}")
+                );
+            }
+        }
+    }
 }
