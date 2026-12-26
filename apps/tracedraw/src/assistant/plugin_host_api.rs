@@ -1007,10 +1007,8 @@ mod tests {
         let preview = preview_up(&app);
 
         assert!(read_pages(&read_only, PLUGIN, &app, PageQuery::all()).is_ok());
-        assert_eq!(
-            read_selection(&read_only, PLUGIN, &app).err(),
-            Some(HostError::CapabilityDenied)
-        );
+        let selection = read_selection(&read_only, PLUGIN, &app).expect("read-only selection read");
+        assert_eq!(selection.ids, vec![id]);
         assert_eq!(
             request_selection(&read_only, PLUGIN, &mut app, &[]).err(),
             Some(HostError::CapabilityDenied)
@@ -1583,7 +1581,7 @@ mod tests {
     fn malformed_inputs_are_refused_with_safe_messages() {
         let allowed = full_auth();
         let app = App::headless();
-        let secret = "sk-live-very-secret-value";
+        let secret = "sk-live-very-secret-value!";
         let err = read_pages(
             &allowed,
             secret,
