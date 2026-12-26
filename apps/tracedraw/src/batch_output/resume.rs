@@ -6,12 +6,19 @@ use std::{
     path::Path,
 };
 
+// The first recipe is used for new jobs. PNG v2 records its print density.
+// Keep v1 byte-for-byte on resume, even before the first file was published.
+fn recipes(input: &str, records: usize, kind: &str) -> [Vec<u8>; 2] {
+    let recipe = |v| format!("v{v}\n{input}\n{records}\n{kind}\n").into_bytes();
+    [recipe(if kind == "png" { 2 } else { 1 }), recipe(1)]
+}
+
 pub(super) fn save(
     dir: &Path,
     input: &str,
     records: usize,
     kind: &str,
-    mut encode: impl FnMut(usize) -> io::Result<Vec<u8>>,
+    mut encode: impl FnMut(usize, bool) -> io::Result<Vec<u8>>,
 ) -> io::Result<()> {
     let merged = kind == "sheets";
     let count = if merged { 1 } else { records };
@@ -28,17 +35,20 @@ pub(super) fn save(
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
         Err(e) => return Err(e),
     }
-    let recipe = format!("v1\n{input}\n{records}\n{kind}\n");
+    let recipes = recipes(input, records, kind);
+    let mut legacy_png = false;
     let recipe_path = state.join("recipe");
     if recipe_path.try_exists()? {
-        if fs::read(&recipe_path)? != recipe.as_bytes() {
+        let stored = fs::read(&recipe_path)?;
+        if !recipes.contains(&stored) {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "recipe changed"));
         }
+        legacy_png = stored != recipes[0];
     } else {
         if dir.join("batch.csv").try_exists()? || (0..count).any(|i| dir.join(name(i)).exists()) {
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, "untracked output"));
         }
-        publish(&state, "recipe", recipe.as_bytes())?;
+        publish(&state, "recipe", &recipes[0])?;
     }
     let task = input;
     let mut report = "task,record,file,input_sha256,output_sha256,status\n".to_owned();
@@ -62,7 +72,7 @@ pub(super) fn save(
                 }
                 return Err(io::Error::new(io::ErrorKind::AlreadyExists, file.clone()));
             }
-            let bytes = encode(i)?;
+            let bytes = encode(i, legacy_png)?;
             let digest = format!("{:x}", Sha256::digest(&bytes));
             if let Some(old) = expected {
                 if old != digest {
@@ -107,7 +117,7 @@ pub(super) fn changed(dir: &Path, input: &str, records: usize, kind: &str) -> io
     if !path.try_exists()? {
         return Ok(false);
     }
-    Ok(fs::read(path)? != format!("v1\n{input}\n{records}\n{kind}\n").as_bytes())
+    Ok(!recipes(input, records, kind).contains(&fs::read(path)?))
 }
 
 pub(super) fn separate_folder(dir: &Path, input: &str, records: usize, kind: &str) -> io::Result<std::path::PathBuf> {
@@ -123,13 +133,34 @@ pub(super) fn separate_folder(dir: &Path, input: &str, records: usize, kind: &st
 mod tests {
     use super::*;
     #[test]
+    fn unknown_or_incomplete_recipes_never_resume() {
+        let dir = std::env::temp_dir().join(format!("png-recipe-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let state = dir.join(".batch-resume-v1");
+        fs::create_dir(&state).unwrap();
+        for (kind, recipe) in [
+            ("png", "v3\nsample\n1\npng\n"),
+            ("png", "v1\nsample\n1\npng"),
+            ("pdf", "v2\nsample\n1\npdf\n"),
+            ("sheets", "v2\nsample\n1\nsheets\n"),
+        ] {
+            fs::write(state.join("recipe"), recipe).unwrap();
+            assert!(changed(&dir, "sample", 1, kind).unwrap());
+            let err = save(&dir, "sample", 1, kind, |_, _| unreachable!()).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+            assert_eq!(fs::read_to_string(state.join("recipe")).unwrap(), recipe);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn outputs_are_verified_and_never_overwritten() {
         let dir = std::env::temp_dir().join(format!("p08-store-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         for mode in ["png", "pdf", "sheets"] {
             let d = dir.join(mode);
             fs::create_dir(&d).unwrap();
-            save(&d, "sample", 3, mode, |i| Ok(vec![i as u8])).unwrap();
+            save(&d, "sample", 3, mode, |i, _| Ok(vec![i as u8])).unwrap();
             let report = fs::read_to_string(d.join("batch.csv")).unwrap();
             assert_eq!(report.lines().count(), 4);
             assert!(report.contains(&format!("{:x}", Sha256::digest([0]))));
@@ -137,8 +168,8 @@ mod tests {
                 fs::read_dir(&d).unwrap().count(),
                 if mode == "sheets" { 3 } else { 5 }
             );
-            save(&d, "sample", 3, mode, |_| unreachable!()).unwrap();
-            assert_eq!(save(&d, "changed", 3, mode, |_| unreachable!()).unwrap_err().kind(),
+            save(&d, "sample", 3, mode, |_, _| unreachable!()).unwrap();
+            assert_eq!(save(&d, "changed", 3, mode, |_, _| unreachable!()).unwrap_err().kind(),
                 io::ErrorKind::InvalidInput);
         }
         fs::remove_dir_all(dir).unwrap();
@@ -147,7 +178,7 @@ mod tests {
     fn failed_record_is_reported_without_writing_partial_bytes() {
         let dir = std::env::temp_dir().join(format!("p08-fail-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
-        assert!(save(&dir, "sample", 3, "png", |i| if i == 1 {
+        assert!(save(&dir, "sample", 3, "png", |i, _| if i == 1 {
             Err(io::Error::other("fixture"))
         } else {
             Ok(vec![1])
@@ -159,7 +190,7 @@ mod tests {
         assert!(fs::read_to_string(dir.join("batch-failed-0002.csv"))
             .unwrap()
             .contains(",2,record-0002.png,sample,,failed"));
-        save(&dir, "sample", 3, "png", |i| {
+        save(&dir, "sample", 3, "png", |i, _| {
             assert_ne!(i, 0);
             Ok(vec![1])
         }).unwrap();
@@ -171,9 +202,9 @@ mod tests {
     fn damaged_or_untracked_files_are_never_skipped_or_replaced() {
         let dir = std::env::temp_dir().join(format!("p08-damage-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
-        save(&dir, "sample", 1, "png", |_| Ok(vec![1])).unwrap();
+        save(&dir, "sample", 1, "png", |_, _| Ok(vec![1])).unwrap();
         fs::write(dir.join("record-0001.png"), [2]).unwrap();
-        assert_eq!(save(&dir, "sample", 1, "png", |_| unreachable!()).unwrap_err().kind(),
+        assert_eq!(save(&dir, "sample", 1, "png", |_, _| unreachable!()).unwrap_err().kind(),
             io::ErrorKind::AlreadyExists);
         assert_eq!(fs::read(dir.join("record-0001.png")).unwrap(), [2]);
         assert!(changed(&dir, "other", 1, "png").unwrap());
