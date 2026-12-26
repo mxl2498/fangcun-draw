@@ -955,4 +955,603 @@ mod tests {
         let back = app.doc().shape_on_page(rect).expect("rect").bounds();
         assert!((back.y0 - 10.0).abs() < 0.01, "one undo restores the move");
     }
+
+    /// Several refused plans in a row, each for a different reason, are
+    /// kept in order with their round numbers; each round carries only the
+    /// latest refusal back to the model and a later correction passes.
+    #[test]
+    fn multiple_refusals_then_a_corrected_plan_are_reported_in_order() {
+        let (app, title, _rect) = app_with_title_and_rect();
+        let ctx = PlanContext::take(&app, "d2");
+        let out_of_scope = plan_json(
+            "d2",
+            &ctx.page,
+            ctx.revision,
+            &["t1"],
+            "selection",
+            move_steps(&["r1"], -3.0),
+        );
+        let stale = plan_json(
+            "d2",
+            &ctx.page,
+            ctx.revision + 1,
+            &["t1"],
+            "selection",
+            move_steps(&["t1"], -3.0),
+        );
+        let unknown = plan_json(
+            "d2",
+            &ctx.page,
+            ctx.revision,
+            &["t1"],
+            "selection",
+            move_steps(&["t9"], -3.0),
+        );
+        let corrected = plan_json(
+            "d2",
+            &ctx.page,
+            ctx.revision,
+            &["t1"],
+            "selection",
+            move_steps(&["t1"], -3.0),
+        );
+        let client = ProviderClient::new(ReplayTransport::new(vec![
+            call_frame(ChatCompletions, &out_of_scope),
+            text_frame(ChatCompletions, "done"),
+            call_frame(ChatCompletions, &stale),
+            text_frame(ChatCompletions, "done"),
+            call_frame(ChatCompletions, &unknown),
+            text_frame(ChatCompletions, "done"),
+            call_frame(ChatCompletions, &corrected),
+            text_frame(ChatCompletions, "done"),
+        ]));
+        let result = run(
+            &app,
+            &client,
+            &config(ChatCompletions, true),
+            &Secret::new(KEY),
+            "d2",
+            "把标题上移 3 毫米",
+            &online(),
+            false,
+        )
+        .expect("a run");
+        assert_eq!(result.rounds, 4);
+        assert_eq!(result.refusals.len(), 3);
+        assert_eq!(result.refusals[0].round, 1);
+        assert_eq!(
+            result.refusals[0].reason,
+            RefusalReason::InvalidPlan(PlanError::TargetOutOfScope("r1".to_string()))
+        );
+        assert_eq!(result.refusals[1].round, 2);
+        assert_eq!(
+            result.refusals[1].reason,
+            RefusalReason::InvalidPlan(PlanError::StaleRevision)
+        );
+        assert_eq!(result.refusals[2].round, 3);
+        assert_eq!(
+            result.refusals[2].reason,
+            RefusalReason::InvalidPlan(PlanError::UnknownTarget("t9".to_string()))
+        );
+        let PlanOutcome::Ready(bound) = result.outcome else {
+            panic!("the fourth plan should pass");
+        };
+        assert_eq!(
+            bound.target_ids().into_iter().collect::<Vec<_>>(),
+            vec![title]
+        );
+        let sent = client.transport().sent();
+        assert_eq!(sent.len(), 8);
+        assert!(sent[2].body.contains("目标 r1 不在允许范围内"));
+        assert!(sent[4].body.contains("修订号已变化"));
+        assert!(sent[6].body.contains("目标 t9 不存在"));
+        assert!(
+            !sent[6].body.contains("目标 r1 不在允许范围内"),
+            "only the latest refusal is sent back to the model"
+        );
+    }
+
+    /// Only the same refused answer twice in a row stops the loop: two
+    /// refused plans alternating use every round and stop at the limit.
+    #[test]
+    fn alternating_refusals_do_not_count_as_repeated_no_progress() {
+        let (app, _title, _rect) = app_with_title_and_rect();
+        let ctx = PlanContext::take(&app, "d2");
+        let plan_a = plan_json(
+            "d2",
+            &ctx.page,
+            ctx.revision,
+            &["t1"],
+            "selection",
+            move_steps(&["r1"], -1.0),
+        );
+        let plan_b = plan_json(
+            "d2",
+            &ctx.page,
+            ctx.revision,
+            &["t1"],
+            "selection",
+            move_steps(&["r1"], -2.0),
+        );
+        let frames: Vec<RecordedResponse> = (0..MAX_ROUNDS)
+            .map(|index| {
+                let plan = if index % 2 == 0 { &plan_a } else { &plan_b };
+                text_frame(ChatCompletions, plan)
+            })
+            .collect();
+        let client = ProviderClient::new(ReplayTransport::new(frames));
+        let result = run(
+            &app,
+            &client,
+            &config(ChatCompletions, false),
+            &Secret::new(KEY),
+            "d2",
+            "把右边对象上移",
+            &online(),
+            false,
+        )
+        .expect("a run");
+        assert_eq!(result.outcome, PlanOutcome::Stopped(StopReason::MaxRounds));
+        assert_eq!(result.rounds, MAX_ROUNDS);
+        assert_eq!(result.refusals.len(), MAX_ROUNDS);
+        for (index, refusal) in result.refusals.iter().enumerate() {
+            assert_eq!(refusal.round, index + 1);
+            assert_eq!(
+                refusal.reason,
+                RefusalReason::InvalidPlan(PlanError::TargetOutOfScope("r1".to_string()))
+            );
+        }
+        assert_eq!(client.transport().sent().len(), MAX_ROUNDS);
+    }
+
+    /// Advice after a refused plan keeps the earlier refusal, plain prose
+    /// keeps its leading whitespace, and text shaped like a plan is a
+    /// refused answer rather than advice.
+    #[test]
+    fn advice_boundaries_and_advice_after_a_refusal() {
+        let (app, _title, _rect) = app_with_title_and_rect();
+        let ctx = PlanContext::take(&app, "d2");
+        let bad = plan_json(
+            "d2",
+            &ctx.page,
+            ctx.revision,
+            &["t1"],
+            "selection",
+            move_steps(&["r1"], -3.0),
+        );
+        let advice = "请先选中要从右边移动的对象。";
+        let client = ProviderClient::new(ReplayTransport::new(vec![
+            call_frame(ChatCompletions, &bad),
+            text_frame(ChatCompletions, "done"),
+            text_frame(ChatCompletions, advice),
+        ]));
+        let result = run(
+            &app,
+            &client,
+            &config(ChatCompletions, true),
+            &Secret::new(KEY),
+            "d2",
+            "把右边对象上移 3 毫米",
+            &online(),
+            false,
+        )
+        .expect("a run");
+        assert_eq!(result.outcome, PlanOutcome::Advice(advice.to_string()));
+        assert_eq!(result.rounds, 2);
+        assert_eq!(result.refusals.len(), 1);
+        assert_eq!(result.refusals[0].round, 1);
+        assert_eq!(client.transport().sent().len(), 3);
+
+        let client = ProviderClient::new(ReplayTransport::new(vec![text_frame(
+            ChatCompletions,
+            "  \n 请先告诉我移动多少毫米。",
+        )]));
+        let result = run(
+            &app,
+            &client,
+            &config(ChatCompletions, false),
+            &Secret::new(KEY),
+            "d2",
+            "移动一下",
+            &online(),
+            false,
+        )
+        .expect("a run");
+        assert_eq!(
+            result.outcome,
+            PlanOutcome::Advice("  \n 请先告诉我移动多少毫米。".to_string())
+        );
+        assert_eq!(result.rounds, 1);
+        assert_eq!(client.transport().sent().len(), 1);
+
+        let client = ProviderClient::new(ReplayTransport::new(vec![
+            text_frame(ChatCompletions, "```json\n{\"schema\":1}\n```"),
+            text_frame(ChatCompletions, "  \n{\"not_a_plan\":true}"),
+        ]));
+        let result = run(
+            &app,
+            &client,
+            &config(ChatCompletions, true),
+            &Secret::new(KEY),
+            "d2",
+            "移动一下",
+            &online(),
+            false,
+        )
+        .expect("a run");
+        assert_eq!(
+            result.outcome,
+            PlanOutcome::Stopped(StopReason::RepeatedNoProgress)
+        );
+        assert_eq!(result.rounds, 2);
+        assert_eq!(result.refusals.len(), 2);
+        assert_eq!(result.refusals[0].reason, RefusalReason::UnusableAnswer);
+        assert_eq!(result.refusals[1].reason, RefusalReason::UnusableAnswer);
+        assert_eq!(client.transport().sent().len(), 2);
+    }
+
+    /// A page-scoped plan is refused when only the selection is allowed,
+    /// even when it touches only the selected object; with page scope
+    /// permitted a page plan may move an object that is not selected.
+    #[test]
+    fn page_scope_permission_is_checked_before_binding() {
+        let (app, _title, rect) = app_with_title_and_rect();
+        let ctx = PlanContext::take(&app, "d2");
+        let page_on_selection = plan_json(
+            "d2",
+            &ctx.page,
+            ctx.revision,
+            &["t1"],
+            "page",
+            move_steps(&["t1"], -3.0),
+        );
+        let selection_plan = plan_json(
+            "d2",
+            &ctx.page,
+            ctx.revision,
+            &["t1"],
+            "selection",
+            move_steps(&["t1"], -3.0),
+        );
+        let client = ProviderClient::new(ReplayTransport::new(vec![
+            call_frame(ChatCompletions, &page_on_selection),
+            text_frame(ChatCompletions, "done"),
+            call_frame(ChatCompletions, &selection_plan),
+            text_frame(ChatCompletions, "done"),
+        ]));
+        let result = run(
+            &app,
+            &client,
+            &config(ChatCompletions, true),
+            &Secret::new(KEY),
+            "d2",
+            "把标题上移 3 毫米",
+            &online(),
+            false,
+        )
+        .expect("a run");
+        assert_eq!(result.rounds, 2);
+        assert_eq!(result.refusals.len(), 1);
+        assert_eq!(
+            result.refusals[0].reason,
+            RefusalReason::ScopeNotAllowed(PlanScope::Page)
+        );
+        assert!(matches!(result.outcome, PlanOutcome::Ready(_)));
+        assert_eq!(client.transport().sent().len(), 4);
+
+        let page_move_rect = plan_json(
+            "d2",
+            &ctx.page,
+            ctx.revision,
+            &["t1"],
+            "page",
+            move_steps(&["r1"], 1.0),
+        );
+        let page_policy = SendPolicy {
+            online: true,
+            include_text: false,
+            include_page: true,
+        };
+        let client = ProviderClient::new(ReplayTransport::new(vec![
+            call_frame(ChatCompletions, &page_move_rect),
+            text_frame(ChatCompletions, "done"),
+        ]));
+        let result = run(
+            &app,
+            &client,
+            &config(ChatCompletions, true),
+            &Secret::new(KEY),
+            "d2",
+            "把矩形下移 1 毫米",
+            &page_policy,
+            true,
+        )
+        .expect("a run");
+        assert_eq!(result.rounds, 1);
+        assert!(result.refusals.is_empty());
+        let PlanOutcome::Ready(bound) = result.outcome else {
+            panic!("the page plan should pass");
+        };
+        assert_eq!(
+            bound.target_ids().into_iter().collect::<Vec<_>>(),
+            vec![rect]
+        );
+        assert_eq!(client.transport().sent().len(), 2);
+    }
+
+    /// Provider failures map to their own errors without a retry; a
+    /// missing secret fails before any request is sent.
+    #[test]
+    fn provider_failures_are_reported_without_retrying() {
+        let (app, _title, _rect) = app_with_title_and_rect();
+        let cases: Vec<(RecordedResponse, ProviderError)> = vec![
+            (
+                RecordedResponse {
+                    status: 401,
+                    body: "{}".to_string(),
+                    retry_after: None,
+                },
+                ProviderError::Unauthorized,
+            ),
+            (
+                RecordedResponse {
+                    status: 404,
+                    body: "{}".to_string(),
+                    retry_after: None,
+                },
+                ProviderError::NotFound,
+            ),
+            (
+                RecordedResponse {
+                    status: 429,
+                    body: "{}".to_string(),
+                    retry_after: Some("7".to_string()),
+                },
+                ProviderError::RateLimited {
+                    retry_after_secs: Some(7),
+                },
+            ),
+            (
+                RecordedResponse {
+                    status: 500,
+                    body: "{}".to_string(),
+                    retry_after: None,
+                },
+                ProviderError::Http { status: 500 },
+            ),
+        ];
+        for (response, expected) in cases {
+            let client = ProviderClient::new(ReplayTransport::new(vec![response]));
+            let error = run(
+                &app,
+                &client,
+                &config(ChatCompletions, true),
+                &Secret::new(KEY),
+                "d2",
+                "上移 3 毫米",
+                &online(),
+                false,
+            )
+            .expect_err("the provider refused the request");
+            match error {
+                PlanRunError::Provider(provider) => assert_eq!(provider, expected),
+                other => panic!("unexpected error {other:?}"),
+            }
+            assert_eq!(client.transport().sent().len(), 1, "no automatic retry");
+        }
+
+        let client = ProviderClient::new(ReplayTransport::new(vec![]));
+        let error = run(
+            &app,
+            &client,
+            &config(ChatCompletions, true),
+            &Secret::new(""),
+            "d2",
+            "上移 3 毫米",
+            &online(),
+            false,
+        )
+        .expect_err("the empty secret is refused");
+        match error {
+            PlanRunError::Provider(ProviderError::Config(
+                crate::assistant::provider::ConfigError::EmptySecret,
+            )) => {}
+            other => panic!("unexpected error {other:?}"),
+        }
+        assert_eq!(client.transport().sent().len(), 0);
+    }
+
+    /// An empty instruction or an empty selection is refused before the
+    /// send gate, the guard or any request.
+    #[test]
+    fn an_empty_instruction_or_empty_selection_never_sends_a_request() {
+        use crate::assistant::outbound::OutboundError;
+        let (app, _title, _rect) = app_with_title_and_rect();
+        let client = ProviderClient::new(ReplayTransport::new(vec![]));
+        let error = run(
+            &app,
+            &client,
+            &config(ChatCompletions, true),
+            &Secret::new(KEY),
+            "d2",
+            "   \n\t ",
+            &online(),
+            false,
+        )
+        .expect_err("an empty instruction");
+        match error {
+            PlanRunError::Outbound(OutboundError::EmptyInstruction) => {}
+            other => panic!("unexpected error {other:?}"),
+        }
+        assert_eq!(client.transport().sent().len(), 0);
+
+        let empty = App::headless();
+        let client = ProviderClient::new(ReplayTransport::new(vec![]));
+        let error = run(
+            &empty,
+            &client,
+            &config(ChatCompletions, true),
+            &Secret::new(KEY),
+            "d2",
+            "把标题上移 3 毫米",
+            &online(),
+            false,
+        )
+        .expect_err("nothing is selected");
+        match error {
+            PlanRunError::Outbound(OutboundError::NoTargets) => {}
+            other => panic!("unexpected error {other:?}"),
+        }
+        assert_eq!(client.transport().sent().len(), 0);
+    }
+
+    /// A plan with exactly the maximum number of steps is accepted, not
+    /// truncated or refused.
+    #[test]
+    fn exactly_the_maximum_number_of_steps_is_accepted() {
+        let (app, title, _rect) = app_with_title_and_rect();
+        let ctx = PlanContext::take(&app, "d2");
+        let steps = Value::Array(
+            (0..MAX_STEPS_PER_ROUND)
+                .map(|n| {
+                    json!({"op": "move", "ids": ["t1"], "dx_mm": 0.0, "dy_mm": -(n as f64 + 1.0)})
+                })
+                .collect(),
+        );
+        let plan = plan_json(
+            "d2",
+            &ctx.page,
+            ctx.revision,
+            &["t1"],
+            "selection",
+            steps,
+        );
+        let client = ProviderClient::new(ReplayTransport::new(vec![text_frame(
+            ChatCompletions,
+            &plan,
+        )]));
+        let result = run(
+            &app,
+            &client,
+            &config(ChatCompletions, false),
+            &Secret::new(KEY),
+            "d2",
+            "把标题连续上移",
+            &online(),
+            false,
+        )
+        .expect("a run");
+        assert_eq!(result.rounds, 1);
+        assert!(result.refusals.is_empty());
+        let PlanOutcome::Ready(bound) = result.outcome else {
+            panic!("a plan at the step limit should pass");
+        };
+        assert_eq!(bound.steps().len(), MAX_STEPS_PER_ROUND);
+        assert_eq!(
+            bound.target_ids().into_iter().collect::<Vec<_>>(),
+            vec![title]
+        );
+        assert_eq!(client.transport().sent().len(), 1);
+    }
+
+    /// Refusal hints are stable and carry no key, and the round prompt
+    /// appends only the latest refusal to a copy of the base prompt.
+    #[test]
+    fn refusal_hints_and_round_prompts_are_stable() {
+        let expected = [
+            (
+                PlanError::TargetOutOfScope("r1".to_string()),
+                "目标 r1 不在允许范围内",
+            ),
+            (PlanError::UnknownTarget("t9".to_string()), "目标 t9 不存在"),
+            (
+                PlanError::UnsupportedTarget("r1".to_string()),
+                "目标 r1 不支持该操作（只有文字可以改字号）",
+            ),
+            (
+                PlanError::UnsupportedOp("rotate".to_string()),
+                "不支持的操作：rotate",
+            ),
+            (PlanError::TooManySteps, "步骤超过 20 步上限"),
+            (PlanError::TooManyTargets, "目标超过 200 个上限"),
+            (PlanError::NoSteps, "计划没有步骤"),
+            (PlanError::WrongSession, "会话号不匹配"),
+            (PlanError::WrongPage, "页码不匹配"),
+            (PlanError::StaleRevision, "修订号已变化"),
+            (PlanError::SelectionMismatch, "选区与当前选区不一致"),
+            (PlanError::UnsupportedSchema, "schema 版本不支持"),
+            (PlanError::EmptyTargets, "某一步没有目标"),
+            (
+                PlanError::DuplicateTarget("t1".to_string()),
+                "目标重复：t1",
+            ),
+            (PlanError::ZeroMove, "移动距离不能为 0"),
+            (PlanError::InvalidFactor, "字号倍率无效"),
+            (PlanError::Json, "计划不符合协议"),
+            (PlanError::MissingField("schema"), "计划不符合协议"),
+            (PlanError::UnknownField("extra".to_string()), "计划不符合协议"),
+            (PlanError::WrongType("steps"), "计划不符合协议"),
+            (PlanError::InvalidValue("scope"), "计划不符合协议"),
+            (PlanError::NonFinite("dy_mm"), "计划不符合协议"),
+        ];
+        for (error, hint) in expected {
+            assert_eq!(RefusalReason::InvalidPlan(error).hint(), hint);
+        }
+        assert!(!RefusalReason::UnusableAnswer.hint().is_empty());
+        let scope_hint = RefusalReason::ScopeNotAllowed(PlanScope::Page).hint();
+        assert_eq!(
+            scope_hint,
+            RefusalReason::ScopeNotAllowed(PlanScope::Selection).hint()
+        );
+        assert!(scope_hint.contains("selection"));
+        assert!(!RefusalReason::Blocked.hint().is_empty());
+        for reason in [
+            RefusalReason::UnusableAnswer,
+            RefusalReason::ScopeNotAllowed(PlanScope::Page),
+            RefusalReason::Blocked,
+        ] {
+            assert!(!reason.hint().contains(KEY));
+        }
+
+        let base = Prompt {
+            system: Some("base system".to_string()),
+            user: "instruction".to_string(),
+            max_tokens: 128,
+        };
+        assert_eq!(prompt_for_round(&base, None), base);
+        let refusal = Refusal {
+            round: 2,
+            reason: RefusalReason::InvalidPlan(PlanError::StaleRevision),
+        };
+        let next = prompt_for_round(&base, Some(&refusal));
+        assert_eq!(
+            base.system.as_deref(),
+            Some("base system"),
+            "the base prompt is not changed"
+        );
+        assert_eq!(next.user, base.user);
+        assert_eq!(next.max_tokens, base.max_tokens);
+        let system = next.system.expect("a system text");
+        assert!(system.starts_with("base system"));
+        assert!(system.contains("上一次提交的计划被拒绝：修订号已变化。"));
+        assert!(system.ends_with("请修正后重新提交一个完整计划。"));
+        let bare = Prompt::simple("instruction");
+        let next = prompt_for_round(&bare, Some(&refusal));
+        let system = next.system.expect("a new system text");
+        assert!(system.starts_with("\n\n上一次提交的计划被拒绝："));
+
+        for text in [
+            "{}",
+            "  \n{\"schema\":1}",
+            "[]",
+            "\t[1, 2]",
+            "```json\n{}",
+            "```",
+        ] {
+            assert!(looks_like_plan_json(text), "{text:?}");
+        }
+        for text in ["", "   ", "hello", "请先选择对象。", "json {}", "> {}", "x```"] {
+            assert!(!looks_like_plan_json(text), "{text:?}");
+        }
+    }
 }
