@@ -49,6 +49,14 @@ let page = "";
 if (need("index.html")) {
   page = text("index.html");
   for (const [what, needle] of [
+    ["the page language", '<html lang="zh-CN">'],
+    ["the Fangcun title", "<title>方寸 Draw"],
+    ["the Fangcun description", '<meta name="description" content="方寸 Draw'],
+    ["the home-screen name", '<meta name="apple-mobile-web-app-title" content="方寸 Draw">'],
+    ["the loading message", "正在加载方寸 Draw"],
+    ["the startup error", "方寸 Draw 无法启动"],
+    ["the script error", "无法加载编辑器脚本"],
+    ["the upstream credit", "TraceDraw 贡献者与方寸 Draw 成员"],
     ["the manifest link", '<link rel="manifest" href="manifest.webmanifest">'],
     ["the theme colour", '<meta name="theme-color"'],
     ["viewport-fit=cover", "viewport-fit=cover"],
@@ -87,6 +95,14 @@ if (need("manifest.webmanifest")) {
     problem(`manifest.webmanifest is not JSON: ${e.message}`);
   }
   if (manifest) {
+    for (const [key, expected] of [["name", "方寸 Draw"], ["short_name", "方寸 Draw"], ["lang", "zh-CN"]]) {
+      if (manifest[key] !== expected) {
+        problem(`manifest.webmanifest ${key} must be ${expected}`);
+      }
+    }
+    if (typeof manifest.description !== "string" || !manifest.description.includes("矢量")) {
+      problem("manifest.webmanifest lacks the Chinese editor description");
+    }
     for (const key of ["name", "short_name", "start_url", "scope", "display", "icons", "theme_color", "background_color"]) {
       if (!(key in manifest)) {
         problem(`manifest.webmanifest lacks ${key}`);

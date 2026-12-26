@@ -501,6 +501,27 @@ mod tests {
         assert!(!PAGE.contains('\u{2014}'));
     }
 
+    #[test]
+    fn the_web_shell_reports_startup_and_failures_in_chinese() {
+        for needed in [
+            "编辑器下载失败",
+            "无法加载编辑器脚本",
+            "请检查网络并刷新页面",
+            "role=\"alert\"",
+            "error.textContent",
+            "getElementById(\"editor-loader\").addEventListener(\"error\"",
+            "窗口 &gt; 工作区 &gt; 触控",
+        ] {
+            assert!(PAGE.contains(needed), "missing shell message {needed:?}");
+        }
+        let web = include_str!("web.rs");
+        assert!(web.contains("方寸 Draw 无法启动") && web.contains("WebGL 2"));
+        assert!(web.contains("escape_html(&text)"));
+        for required in ["方寸 Draw", "zh-CN", "short_name", "apple-mobile-web-app-title"] {
+            assert!(CHECK.contains(required), "check_pwa.mjs lacks {required}");
+        }
+    }
+
     /// The page can be installed as an app on a tablet or a desktop
     /// (#893): it links the manifest, carries the mobile tags and
     /// registers the service worker; the manifest is valid JSON, opens the

@@ -114,7 +114,10 @@ workspace; a phone screen is too small for editing), and links to the
 desktop downloads (`https://github.com/mxl2498/fangcun-draw/releases`), the
 source code and the issues of this fork. When the editor cannot start,
 the splash says so ("方寸 Draw 无法启动"), its bar turns red and the
-reason shows under it, with the links.
+reason shows under it, with the links. If the loader script itself fails
+to download, a separate error handler shows the Chinese retry message
+and keeps the desktop download available. In a short window the entire
+panel scrolls, including the name and progress at the top.
 
 Once the editor is up, each time the page opens, a message says that
 this is the same Rust program as the desktop app compiled to

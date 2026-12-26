@@ -45,23 +45,32 @@
     }
     #loading {
       position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
-      justify-content: center; gap: 14px; box-sizing: border-box; overflow: auto;
+      gap: 14px; box-sizing: border-box; overflow: auto;
       padding: calc(16px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px))
         calc(16px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
       font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: #3a3a3a; text-align: center;
     }
+    /* Centre a short panel without clipping the top in a small window. */
+    #loading > :first-child { margin-top: auto; }
+    #loading > :last-child { margin-bottom: auto; }
     #splash {
       display: block; width: 100%; max-width: 640px; height: auto; flex: none;
-      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+      border-radius: 14px; overflow: hidden;
+      box-shadow: 0 10px 30px rgba(14, 25, 45, 0.18);
       font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
     }
-    #loading p { margin: 0; max-width: 640px; }
+    #loading p { margin: 0; max-width: 640px; text-wrap: pretty; overflow-wrap: anywhere; }
+    #loading .links { display: flex; justify-content: center; gap: 6px 20px; flex-wrap: wrap; }
+    #loading .links a { font-size: 14px; text-underline-offset: 4px; }
+    @media (max-width: 480px) {
+      #loading-status { font-size: 24px; }
+      #loading .links { gap: 4px 12px; }
+    }
     #loading .alpha {
       display: inline-block; padding: 0 5px; border-radius: 3px; background: #fbe3b4; color: #6b4500;
       font-size: 11px; font-weight: 600; vertical-align: 1px;
     }
     #loading a { color: #0b5cad; }
-    #loading .links a { white-space: nowrap; }
     #loading .notice { font-size: 12px; color: #5a6b80; }
     #loading-error { color: #a1260d; font-weight: 600; }
   </style>
@@ -122,15 +131,15 @@
     <p id="loading-error" role="alert" hidden></p>
     <p><b>方寸 Draw</b> <span class="alpha">预览版</span>：开源于 TraceDraw 的矢量绘图编辑器，用 Rust 编写，可在浏览器中打开 .cdr 等文件，以 MIT 或 Apache-2.0 许可免费提供。</p>
     <p class="notice">方寸 Draw 是 <a href="https://github.com/tracedraw/tracedraw">TraceDraw</a> 的中文分支，上游项目的署名与许可归其贡献者所有。方寸 Draw 与 Corel Corporation、Alludo 没有关联，也未获其认可或赞助。CorelDRAW 是 Corel Corporation 的注册商标。.cdr 支持为独立实现，仅用于互操作性。</p>
-    <p>建议在配备鼠标和键盘的桌面浏览器中使用。在平板上请选择 Window &gt; Workspace &gt; Touch；手机屏幕过小，不适合编辑。</p>
+    <p>建议在配备鼠标和键盘的桌面浏览器中使用。在平板上请选择<span title="Window &gt; Workspace &gt; Touch">“窗口 &gt; 工作区 &gt; 触控”</span>；手机屏幕过小，不适合编辑。</p>
     <p class="links">
-      <a href="https://github.com/mxl2498/fangcun-draw/releases">下载桌面版</a> &middot;
-      <a href="https://github.com/mxl2498/fangcun-draw">源代码</a> &middot;
+      <a href="https://github.com/mxl2498/fangcun-draw/releases">下载桌面版</a>
+      <a href="https://github.com/mxl2498/fangcun-draw">源代码</a>
       <a href="https://github.com/mxl2498/fangcun-draw/issues">反馈问题</a>
     </p>
     <noscript><p>方寸 Draw 需要支持 JavaScript、WebAssembly 和 WebGL 2 的浏览器才能运行。</p></noscript>
   </div>
-  <script type="module">
+  <script type="module" id="editor-loader">
     import init from "./tracedraw.js";
 
     // Files the system opens with the installed app (its file manager's
@@ -217,7 +226,7 @@
       } catch (e) {
         say("方寸 Draw 无法启动");
         bar.setAttribute("fill", "#e0533d");
-        error.textContent = "方寸 Draw 无法启动：" + e + "。浏览器需要支持 WebAssembly 和 WebGL 2；桌面版没有浏览器也能使用。";
+        error.textContent = (e?.message || String(e)) + "。请检查网络并刷新页面，或下载桌面版。网页版需要支持 WebAssembly 和 WebGL 2 的浏览器。";
         error.hidden = false;
       }
     }
@@ -237,6 +246,15 @@
         });
       });
     }
+  </script>
+  <script>
+    // A failed import prevents the module above from running start().
+    document.getElementById("editor-loader").addEventListener("error", () => {
+      document.getElementById("loading-status").textContent = "方寸 Draw 无法启动";
+      const error = document.getElementById("loading-error");
+      error.textContent = "无法加载编辑器脚本。请检查网络并刷新页面，或下载桌面版。";
+      error.hidden = false;
+    });
   </script>
 </body>
 </html>
