@@ -28,7 +28,7 @@ Q06,0.1,画布工具集,B10,新建页面、形状、文本和图片均可单独�
 Q07,0.1,模型规划执行,Q02 Q04 Q05 Q06,模型读摘要后生成多步计划，循环上限与越权拒绝生效,DONE,PR #131 合并 512edda；新增 assistant/planner.rs 与 guard::check_ids：读 B05 摘要、每单最多 6 轮、每轮 20 步/200 目标、重复无进展两次即停、越权/锁定/未授权整页拒绝且不截断，通过后交 batch 一步撤销；CI 全绿,apps/tracedraw/src/assistant/planner.rs; apps/tracedraw/src/assistant/guard.rs,已 DONE；下一步 Q08/Q09 已由 Q09 合并 344f51a,git revert 512edda
 Q08,0.1,AI 生图面板,Q03,支持预览提示、比例、张数、费用，取消时不发请求,TODO,,,,
 Q09,0.1,图片结果入库,Q08,Base64 与 URL 两类响应均能解码，恶意重定向被拒,DONE,PR #132 合并 344f51a；新增 ai_image_result：Base64（含 data URL/URL-safe）与 URL 两类结果解码，PNG/JPEG/GIF/WebP/BMP 签名校验、32MB/8 张上限、URL 仅 https 且逐跳校验拒绝 http/scheme 变更/回环与私网重定向（最多 3 跳），离线 FakeFetcher 测试；CI 全绿,apps/tracedraw/src/ai_image_result.rs; PR #132 (344f51a),已 DONE；下一步 Q10 候选图置入,git revert 344f51a
-Q10,0.1,候选图置入,Q07 Q09,切换候选、替换背景与撤销均保留文字和原图,TODO,,,,
+Q10,0.1,候选图置入,Q07 Q09,切换候选、替换背景与撤销均保留文字和原图,REVIEW,已写离线测试并完成静态审查；Rust 测试待云端验证,docs/fangcun/reports/q10-candidate-placement.md,待云端 CI 与画布交互验证,回退 Q10 任务提交
 U01,0.1,首次进入,B10,允许跳过引导、无账号离线打开旧稿，记住上次入口,DONE,PR #78 合并 30a2b75；首次进入可跳过引导，恢复上次欢迎页标签；CI 全绿,apps/tracedraw/src/ui/welcome.rs,已 DONE；下一步 U02 三档界面（见 U02 证据）,git revert 30a2b75
 U02,0.1,三档界面,U01,新手、标准、专业即时切换，选区与历史保持不变,DONE,PR #80 合并 f81a1c0；视图菜单切换新手/标准/专业三档界面，切换时保留选区与撤销历史；CI 全绿,apps/tracedraw/src/ui/menus.rs,已 DONE；下一步 U03 工作区（见 U03 证据）,git revert f81a1c0
 U03,0.1,工作区切换,U02 Q01,设计、AI、图片、排版、印前、制作只按需加载,DONE,PR #82 合并 96e3d42；视图菜单按需进入六个工作区；CI 全绿,apps/tracedraw/src/ui/menus.rs,已 DONE；下一步 U04 渐进参数（见 U04 证据）,git revert 96e3d42
