@@ -1,5 +1,5 @@
 //! Offline bitmap entry. Read the active layer and its capability declaration
-//! from the same immutable snapshot. No host calls or document writes.
+//! from a single snapshot. Only in-memory exchange, no document writes.
 
 use crate::assistant::nondestruct_edit::{ACTION_COLOR_ADJUST, ACTION_CROP, ACTION_MASK};
 use crate::assistant::nondestruct_manifest::ReasonCode;
@@ -40,6 +40,7 @@ pub enum Disabled {
     VersionMismatch,
     Unsupported { code: ReasonCode, raw: String },
     NoActiveLayer,
+    UneditableLayer,
     InvalidCanvas,
     InvalidSelection,
 }
@@ -154,6 +155,88 @@ impl Entry<'_> {
             selection: self.host.selection,
             manifest: manifest.to_json()?,
         })
+    }
+}
+
+/// A read-only view of the native pixel editor. Supply the actual host
+/// revision and declaration, not values taken from a document.
+pub struct PixelHost<'a> {
+    pub revision: &'a str,
+    pub declaration: &'a str,
+    pub image: &'a crate::pixel_edit::PixelImage,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum OpenError {
+    Disabled(Disabled),
+    Exchange(crate::exchange_roundtrip::Error),
+}
+
+impl PixelHost<'_> {
+    /// Send only the active layer to the in-memory H05 exchange. The local
+    /// zero-based layer index and mask bounds never enter the PNG manifest.
+    pub fn send(
+        &self,
+        exchange: &mut crate::exchange_roundtrip::MockExchange,
+        action: &str,
+        task: &str,
+        expires_ms: u64,
+        edit: impl FnOnce(&Task, &[u8]) -> Option<Vec<u8>>,
+    ) -> Result<crate::exchange_roundtrip::TemporaryPng, OpenError> {
+        use crate::exchange_manifest::ColorModel;
+        use crate::exchange_roundtrip::Error;
+
+        if self.revision != MOCK_REVISION || env!("CARGO_PKG_VERSION") != MOCK_VERSION {
+            return Err(OpenError::Disabled(Disabled::VersionMismatch));
+        }
+        let image = self.image;
+        let layer = image
+            .layers
+            .get(image.active)
+            .ok_or(OpenError::Disabled(Disabled::NoActiveLayer))?;
+        if !layer.visible || image.active_locked() || layer.text.is_some() || layer.fill.is_some() {
+            return Err(OpenError::Disabled(Disabled::UneditableLayer));
+        }
+        let selection = if let Some(mask) = &image.sel {
+            if mask.dimensions() != image.img.dimensions() {
+                return Err(OpenError::Disabled(Disabled::InvalidSelection));
+            }
+            let [x, y, right, bottom] = image
+                .sel_bounds()
+                .ok_or(OpenError::Disabled(Disabled::InvalidSelection))?;
+            Some(Selection {
+                x,
+                y,
+                width: right - x,
+                height: bottom - y,
+            })
+        } else {
+            None
+        };
+        let host = MockHost {
+            revision: self.revision,
+            declaration: self.declaration,
+            active_layer: Some(image.active as u64),
+            selection,
+            canvas_px: [image.width(), image.height()],
+            color: ColorInfo {
+                model: ColorModel::Rgb,
+                bits: 8,
+                icc_sha256: None,
+            },
+            alpha: Alpha::Straight,
+        };
+        let entry = inspect(Some(&host), action).map_err(OpenError::Disabled)?;
+        let png =
+            crate::bitmap_fx::encode(&image.img).ok_or(OpenError::Exchange(Error::InvalidPng))?;
+        let local = entry
+            .open(task, &png)
+            .map_err(|e| OpenError::Exchange(Error::Manifest(e)))?;
+        exchange
+            .send(&local.manifest, &png, expires_ms, |bytes| {
+                edit(&local, bytes)
+            })
+            .map_err(OpenError::Exchange)
     }
 }
 
@@ -343,5 +426,86 @@ mod tests {
                 Disabled::InvalidSelection
             );
         }
+    }
+
+    #[test]
+    fn active_pixel_layer_and_selection_reach_h05_without_writing_the_source() {
+        use crate::exchange_roundtrip::MockExchange;
+        use crate::pixel_edit::PixelImage;
+        use image::{GrayImage, Luma, Rgba, RgbaImage};
+
+        let mut image = PixelImage::new(RgbaImage::new(3, 2));
+        image.insert_layer("foreground", RgbaImage::from_pixel(3, 2, Rgba([90; 4])));
+        let mut mask = GrayImage::new(3, 2);
+        mask.put_pixel(1, 0, Luma([1]));
+        mask.put_pixel(2, 0, Luma([255]));
+        image.sel = Some(mask);
+        let before = image.clone();
+        let pixel_host = PixelHost {
+            revision: MOCK_REVISION,
+            declaration: DECLARATION,
+            image: &image,
+        };
+        let mut exchange = MockExchange::default();
+        let result = pixel_host
+            .send(&mut exchange, ACTION_CROP, "demo", 200, |task, png| {
+                assert_eq!(task.layer, 1);
+                assert_eq!(task.selection, host().selection);
+                assert_eq!(task.action, ACTION_CROP);
+                assert_eq!(crate::bitmap_fx::decode(png)?, image.img);
+                Some(png.to_vec())
+            })
+            .unwrap();
+        let received = exchange
+            .receive(result, 100, &capability_digest(DECLARATION).unwrap())
+            .unwrap();
+        assert_eq!(crate::bitmap_fx::decode(&received).unwrap(), image.img);
+        assert_eq!(image, before);
+    }
+
+    #[test]
+    fn mismatched_host_empty_mask_or_missing_layer_never_starts_the_edit() {
+        use crate::exchange_roundtrip::MockExchange;
+        use crate::pixel_edit::PixelImage;
+        use image::{GrayImage, RgbaImage};
+
+        let mut image = PixelImage::new(RgbaImage::new(3, 2));
+        let rejected = |image: &PixelImage, revision| {
+            let host = PixelHost {
+                revision,
+                declaration: DECLARATION,
+                image,
+            };
+            host.send(
+                &mut MockExchange::default(),
+                ACTION_CROP,
+                "task",
+                2,
+                |_, _| panic!("must reject before dispatch"),
+            )
+            .unwrap_err()
+        };
+        assert_eq!(
+            rejected(&image, "old"),
+            OpenError::Disabled(Disabled::VersionMismatch)
+        );
+        for size in [(3, 2), (1, 1)] {
+            image.sel = Some(GrayImage::new(size.0, size.1));
+            assert_eq!(
+                rejected(&image, MOCK_REVISION),
+                OpenError::Disabled(Disabled::InvalidSelection)
+            );
+        }
+        image.sel = None;
+        image.layers[0].locked = true;
+        assert_eq!(
+            rejected(&image, MOCK_REVISION),
+            OpenError::Disabled(Disabled::UneditableLayer)
+        );
+        image.layers.clear();
+        assert_eq!(
+            rejected(&image, MOCK_REVISION),
+            OpenError::Disabled(Disabled::NoActiveLayer)
+        );
     }
 }
