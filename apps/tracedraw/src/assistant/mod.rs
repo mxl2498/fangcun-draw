@@ -81,6 +81,7 @@ pub mod provider;
 pub mod request;
 pub(crate) mod scale_recommendation;
 pub mod sequence;
+pub mod smart_select;
 pub mod snapshot;
 pub mod style;
 pub mod teaching;
