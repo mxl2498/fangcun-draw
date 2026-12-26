@@ -65,6 +65,8 @@ pub mod planner;
 pub mod preview;
 pub mod reminder;
 pub mod proof;
+mod protected_qr;
+pub mod protected_regions;
 pub mod protocol;
 pub mod provider;
 pub mod request;
