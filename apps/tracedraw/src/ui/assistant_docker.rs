@@ -58,6 +58,10 @@ pub fn assistant(app: &mut App, ui: &mut Ui) {
     ui.add_space(8.0);
     ui.separator();
     ui.add_space(6.0);
+    preset_section(app, ui);
+    ui.add_space(8.0);
+    ui.separator();
+    ui.add_space(6.0);
     selection_list(app, ui);
     ui.add_space(8.0);
     guard_section(app, ui);
@@ -234,6 +238,264 @@ fn instruction_section(app: &mut App, ui: &mut Ui) {
     }
 
     clarification_ui(app, ui, anchor);
+}
+
+/// Quick instruction presets (E11, #181): the built-in common
+/// instructions, the user's saved presets filtered by category, saving
+/// the instruction box as a preset, deleting, and JSON import and
+/// export. Choosing a preset only fills the instruction box; submitting
+/// it still goes through the preview confirmation.
+fn preset_section(app: &mut App, ui: &mut Ui) {
+    use crate::assistant::presets::{self, Builtin, Preset, PresetNotice, BUILTINS};
+    use crate::ui::btn_icons::Ib;
+
+    ui.label(
+        egui::RichText::new(tr("preset.section"))
+            .color(Tokens::text_dim())
+            .size(11.0),
+    );
+    let box_id = egui::Id::new("assistant_instruction_box");
+
+    // The name and optional category for saving what the instruction box
+    // holds now.
+    ui.horizontal_wrapped(|ui| {
+        ui.add(
+            egui::TextEdit::singleline(&mut app.assistant_panel.preset_name)
+                .id(egui::Id::new("assistant_preset_name"))
+                .desired_width(120.0)
+                .char_limit(presets::MAX_NAME_CHARS + 1)
+                .hint_text(tr("preset.name_hint")),
+        );
+        ui.add(
+            egui::TextEdit::singleline(&mut app.assistant_panel.preset_category)
+                .id(egui::Id::new("assistant_preset_category"))
+                .desired_width(96.0)
+                .char_limit(presets::MAX_CATEGORY_CHARS + 1)
+                .hint_text(tr("preset.category_hint")),
+        );
+    });
+    let save_key = "preset.save";
+    let save_clicked = ui
+        .add(Ib::with_text(save_key, tr(save_key)))
+        .on_hover_text(tr("preset.save_hint"))
+        .clicked();
+
+    // The category chips: All, the built-in categories, then the saved
+    // ones. A chosen category that no longer exists goes back to All.
+    let categories = presets::categories(&app.settings.assistant_presets);
+    if app
+        .assistant_panel
+        .preset_filter
+        .as_deref()
+        .is_some_and(|chosen| !categories.iter().any(|c| c.as_str() == chosen))
+    {
+        app.assistant_panel.preset_filter = None;
+    }
+    let filter = app.assistant_panel.preset_filter.clone();
+    ui.horizontal_wrapped(|ui| {
+        let all_key = "preset.category_all";
+        if ui
+            .add(Ib::selectable_text(filter.is_none(), all_key, tr(all_key)))
+            .clicked()
+        {
+            app.assistant_panel.preset_filter = None;
+        }
+        for category in &categories {
+            let on = filter.as_deref() == Some(category.as_str());
+            if ui
+                .add(Ib::selectable_text(on, "preset.category", category.clone()))
+                .clicked()
+            {
+                app.assistant_panel.preset_filter = Some(category.clone());
+            }
+        }
+    });
+
+    // The presets themselves: the built-ins first, then the saved ones
+    // whose fields are valid, each in its category filter.
+    let mut pending_builtin: Option<Builtin> = None;
+    let mut pending_custom: Option<Preset> = None;
+    let mut pending_delete: Option<String> = None;
+    let filter = app.assistant_panel.preset_filter.clone();
+    for builtin in BUILTINS {
+        if !presets::builtin_matches(&builtin, filter.as_deref()) {
+            continue;
+        }
+        ui.horizontal_wrapped(|ui| {
+            let name = tr(builtin.name_key);
+            if ui
+                .add(Ib::with_text(builtin.name_key, name))
+                .on_hover_text(builtin.instruction)
+                .clicked()
+            {
+                pending_builtin = Some(builtin);
+            }
+            ui.label(
+                egui::RichText::new(builtin.instruction)
+                    .color(Tokens::text_dim())
+                    .size(11.0),
+            );
+        });
+    }
+    let saved: Vec<Preset> = app
+        .settings
+        .assistant_presets
+        .iter()
+        .filter(|preset| preset.validate().is_ok())
+        .cloned()
+        .collect();
+    let shown: Vec<Preset> = saved
+        .iter()
+        .filter(|preset| presets::matches_filter(preset, filter.as_deref()))
+        .cloned()
+        .collect();
+    if shown.is_empty() {
+        ui.label(
+            egui::RichText::new(tr("preset.empty"))
+                .color(Tokens::text_dim())
+                .size(11.0),
+        );
+    }
+    for preset in &shown {
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add(Ib::with_text("preset.item", preset.name.clone()))
+                .on_hover_text(preset.instruction.clone())
+                .clicked()
+            {
+                pending_custom = Some(preset.clone());
+            }
+            ui.label(
+                egui::RichText::new(preset.instruction.clone())
+                    .color(Tokens::text_dim())
+                    .size(11.0),
+            );
+            let delete_key = "preset.delete";
+            if ui
+                .add(Ib::with_text(delete_key, tr(delete_key)).small())
+                .clicked()
+            {
+                pending_delete = Some(preset.name.clone());
+            }
+        });
+    }
+
+    let import_key = "preset.import";
+    let export_key = "preset.export";
+    let mut import_clicked = false;
+    let mut export_clicked = false;
+    ui.horizontal_wrapped(|ui| {
+        if ui
+            .add(Ib::with_text(import_key, tr(import_key)))
+            .on_hover_text(tr("preset.import_hint"))
+            .clicked()
+        {
+            import_clicked = true;
+        }
+        if ui
+            .add_enabled(!saved.is_empty(), Ib::with_text(export_key, tr(export_key)))
+            .on_hover_text(tr("preset.export_hint"))
+            .clicked()
+        {
+            export_clicked = true;
+        }
+    });
+
+    if let Some(builtin) = pending_builtin {
+        presets::use_builtin(&builtin, &mut app.assistant_panel);
+        ui.memory_mut(|memory| memory.request_focus(box_id));
+    }
+    if let Some(preset) = pending_custom {
+        presets::use_preset(&preset, &mut app.assistant_panel);
+        ui.memory_mut(|memory| memory.request_focus(box_id));
+    }
+    if let Some(name) = pending_delete {
+        if let Some(removed) = presets::remove_custom(&mut app.settings.assistant_presets, &name) {
+            app.assistant_panel.preset_notice = Some(PresetNotice::Deleted { name: removed });
+            app.save_settings();
+        }
+    }
+    if save_clicked {
+        let name = app.assistant_panel.preset_name.clone();
+        let category = app.assistant_panel.preset_category.clone();
+        let instruction = app.assistant_panel.input.clone();
+        match presets::save_custom(
+            &mut app.settings.assistant_presets,
+            &name,
+            &category,
+            &instruction,
+        ) {
+            Ok(notice) => {
+                app.assistant_panel.preset_notice = Some(notice);
+                app.save_settings();
+            }
+            Err(error) => app.assistant_panel.preset_notice = Some(PresetNotice::Error(error)),
+        }
+    }
+    if import_clicked {
+        let filter_name = format!(
+            "{} (*.{})",
+            tr("preset.json_filter"),
+            presets::FILE_EXTENSION
+        );
+        crate::files::Dialog::new()
+            .add_filter(filter_name, &[presets::FILE_EXTENSION])
+            .pick_file(app, |app, path| {
+                let incoming = match crate::files::read_to_string(&path) {
+                    Ok(text) => match presets::parse_import(text.as_bytes()) {
+                        Ok(incoming) => incoming,
+                        Err(error) => {
+                            app.assistant_panel.preset_notice =
+                                Some(PresetNotice::Error(error));
+                            return;
+                        }
+                    },
+                    Err(_) => {
+                        app.assistant_panel.preset_notice = Some(PresetNotice::ReadFailed);
+                        return;
+                    }
+                };
+                match presets::merge_import(&mut app.settings.assistant_presets, &incoming) {
+                    Ok((added, replaced)) => {
+                        app.assistant_panel.preset_notice =
+                            Some(PresetNotice::Imported { added, replaced });
+                        app.save_settings();
+                    }
+                    Err(error) => {
+                        app.assistant_panel.preset_notice = Some(PresetNotice::Error(error));
+                    }
+                }
+            });
+    }
+    if export_clicked {
+        match presets::export_json(&saved) {
+            Ok(text) => {
+                let filter_name = format!(
+                    "{} (*.{})",
+                    tr("preset.json_filter"),
+                    presets::FILE_EXTENSION
+                );
+                crate::files::Dialog::new()
+                    .add_filter(filter_name, &[presets::FILE_EXTENSION])
+                    .set_file_name(presets::DEFAULT_FILE_NAME)
+                    .save_file(app, move |app, path| {
+                        let notice = match crate::files::write(&path, text.as_bytes()) {
+                            Ok(()) => PresetNotice::Exported,
+                            Err(_) => PresetNotice::WriteFailed,
+                        };
+                        app.assistant_panel.preset_notice = Some(notice);
+                    });
+            }
+            Err(error) => app.assistant_panel.preset_notice = Some(PresetNotice::Error(error)),
+        }
+    }
+    if let Some(notice) = &app.assistant_panel.preset_notice {
+        ui.label(
+            egui::RichText::new(notice.text())
+                .color(Tokens::text_dim())
+                .size(11.0),
+        );
+    }
 }
 
 /// Render only local data. A literal or malformed template stays editable,
@@ -1935,5 +2197,154 @@ mod render_tests {
             Err(crate::assistant::request::RejectReason::Cancelled)
         );
         assert!(!ctx.egui_wants_keyboard_input(), "back to the drawing");
+    }
+
+    /// E11: the preset section lists the built-in instructions, saves the
+    /// instruction box under a name and category, filters by category and
+    /// deletes a saved preset.
+    #[test]
+    fn the_preset_section_lists_saves_filters_and_deletes_presets() {
+        use crate::assistant::presets::{self, BUILTINS};
+
+        let mut app = App::headless();
+        let drawn = texts(&mut app, 320.0);
+        for key in [
+            "preset.section",
+            "preset.save",
+            "preset.import",
+            "preset.export",
+            "preset.category_all",
+            "preset.empty",
+        ] {
+            assert!(
+                drawn.iter().any(|t| *t == tr(key)),
+                "missing {key} in {drawn:?}"
+            );
+        }
+        for builtin in BUILTINS {
+            assert!(
+                drawn.iter().any(|t| *t == tr(builtin.name_key)),
+                "missing {} in {drawn:?}",
+                builtin.name_key
+            );
+            assert!(
+                drawn.iter().any(|t| *t == builtin.instruction),
+                "missing {} in {drawn:?}",
+                builtin.instruction
+            );
+        }
+
+        // Saving the instruction box as a preset under a name and category.
+        app.assistant_panel.input = "右移 5 毫米".into();
+        app.assistant_panel.preset_name = "Shift".into();
+        app.assistant_panel.preset_category = "Move".into();
+        let name = app.assistant_panel.preset_name.clone();
+        let category = app.assistant_panel.preset_category.clone();
+        let instruction = app.assistant_panel.input.clone();
+        let saved = presets::save_custom(
+            &mut app.settings.assistant_presets,
+            &name,
+            &category,
+            &instruction,
+        );
+        assert!(saved.is_ok(), "{saved:?}");
+        if let Ok(notice) = saved {
+            app.assistant_panel.preset_notice = Some(notice);
+        }
+        let drawn = texts(&mut app, 320.0);
+        assert!(drawn.iter().any(|t| *t == "Shift"), "{drawn:?}");
+        assert!(drawn.iter().any(|t| *t == "右移 5 毫米"), "{drawn:?}");
+        assert!(
+            drawn.iter().any(|t| *t == tr("preset.notice_saved")),
+            "{drawn:?}"
+        );
+
+        // Filtering by the Font size category hides the saved Move preset
+        // and the Move built-ins, and keeps the font-size built-ins.
+        app.assistant_panel.preset_filter = Some(tr("preset.category_text"));
+        let drawn = texts(&mut app, 320.0);
+        assert!(!drawn.iter().any(|t| *t == "Shift"), "{drawn:?}");
+        assert!(
+            !drawn
+                .iter()
+                .any(|t| *t == tr("preset.builtin_move_up_3_mm")),
+            "{drawn:?}"
+        );
+        assert!(
+            drawn
+                .iter()
+                .any(|t| *t == tr("preset.builtin_font_up_20")),
+            "{drawn:?}"
+        );
+
+        // Back to All: the saved preset is listed again; deleting removes it.
+        app.assistant_panel.preset_filter = None;
+        assert!(texts(&mut app, 320.0).iter().any(|t| *t == "Shift"));
+        let removed = presets::remove_custom(&mut app.settings.assistant_presets, "Shift");
+        assert_eq!(removed.as_deref(), Some("Shift"));
+        if let Some(name) = removed {
+            app.assistant_panel.preset_notice = Some(presets::PresetNotice::Deleted { name });
+        }
+        let drawn = texts(&mut app, 320.0);
+        assert!(!drawn.iter().any(|t| *t == "Shift"), "{drawn:?}");
+        assert!(
+            drawn
+                .iter()
+                .any(|t| *t == crate::i18n::trf("preset.notice_deleted", &[("name", "Shift")])),
+            "{drawn:?}"
+        );
+        assert!(
+            drawn.iter().any(|t| *t == tr("preset.empty")),
+            "{drawn:?}"
+        );
+    }
+
+    /// E11: choosing a preset only fills the instruction box; submitting
+    /// it still builds a preview and the drawing waits for the user.
+    #[test]
+    fn choosing_a_preset_fills_the_box_and_keeps_the_preview_confirmation() {
+        use crate::assistant::presets::{self, Preset, BUILTINS};
+
+        let mut app = App::headless();
+        let id = app
+            .new_shape(ShapeKind::Rect {
+                rect: Rect::new(10.0, 10.0, 40.0, 30.0),
+                radius: 0.0,
+                corners: None,
+            })
+            .expect("a shape");
+        app.select(vec![id]);
+        let revision = app.engine.revision();
+        let saved = Preset {
+            name: "Shift".into(),
+            category: "Move".into(),
+            instruction: "右移 5 毫米".into(),
+        };
+        presets::use_preset(&saved, &mut app.assistant_panel);
+        assert_eq!(app.assistant_panel.input, "右移 5 毫米");
+        assert!(app.assistant_sequence.is_none());
+        assert!(app.assistant_preview.is_none());
+        assert_eq!(app.engine.revision(), revision, "nothing is applied yet");
+
+        presets::use_builtin(&BUILTINS[0], &mut app.assistant_panel);
+        assert_eq!(app.assistant_panel.input, "上移 3 毫米");
+        assert!(app.assistant_sequence.is_none());
+        assert_eq!(app.engine.revision(), revision, "nothing is applied yet");
+
+        // Submitting the filled instruction builds a preview only; the
+        // original stays as it was until Apply is confirmed.
+        let enter = key_event(egui::Key::Enter, egui::Modifiers::NONE);
+        let _ctx = panel_frame(&mut app, 320.0, vec![enter]);
+        assert!(app.assistant_sequence.is_some());
+        assert_eq!(
+            app.engine.revision(),
+            revision,
+            "the preview leaves the drawing untouched"
+        );
+        let b = app.doc().find_shape(id).expect("shape").bounds();
+        assert!(
+            (b.y0 - 10.0).abs() < 0.01 && (b.y1 - 30.0).abs() < 0.01,
+            "{b:?}"
+        );
     }
 }
