@@ -17,8 +17,8 @@
   <link rel="icon" type="image/png" href="icon-256.png">
   <!-- The script and the module start downloading together, not the module
        after the script has run. -->
-  <link rel="modulepreload" href="./tracedraw.js">
-  <link rel="preload" href="./tracedraw_bg.wasm" as="fetch" type="application/wasm" crossorigin>
+  <link rel="modulepreload" href="./tracedraw.js" fetchpriority="high">
+  <link rel="preload" href="./tracedraw_bg.wasm" as="fetch" type="application/wasm" crossorigin fetchpriority="high">
   <style>
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #d4d4d4; }
     /* A drag with the button held, or a finger held down, is the editor's
@@ -62,8 +62,9 @@
     #loading p { margin: 0; max-width: 640px; text-wrap: pretty; overflow-wrap: anywhere; }
     #loading .links { display: flex; justify-content: center; gap: 6px 20px; flex-wrap: wrap; }
     #loading .links a { font-size: 14px; text-underline-offset: 4px; }
+    #loading-status, #loading-size, #loading-elapsed { font-variant-numeric: tabular-nums; }
     @media (max-width: 480px) {
-      #loading-status { font-size: 24px; }
+      #loading-status, #loading-size, #loading-elapsed { font-size: 19px; }
       #loading .links { gap: 4px 12px; }
     }
     #loading .alpha {
@@ -120,7 +121,9 @@
         <text x="166" y="149" font-size="17" fill="#c9d7ec">矢量绘图编辑器</text>
         <rect y="286" width="640" height="94" fill="#0a1222" fill-opacity="0.88"/>
         <line x1="0" y1="286" x2="640" y2="286" stroke="#fff" stroke-opacity="0.086"/>
-        <text id="loading-status" x="44" y="315" font-size="13" fill="#c9d7ec">正在加载方寸 Draw…</text>
+        <text id="loading-status" x="44" y="315" font-size="15" fill="#c9d7ec">正在加载方寸 Draw…</text>
+        <text id="loading-size" x="358" y="315" text-anchor="middle" font-size="14" fill="#c9d7ec"></text>
+        <text id="loading-elapsed" x="596" y="315" text-anchor="end" font-size="14" fill="#c9d7ec"></text>
         <rect x="44" y="326" width="552" height="3" rx="1.5" fill="#fff" fill-opacity="0.12"/>
         <rect id="loading-bar" x="44" y="326" width="0" height="3" rx="1.5" fill="#5caeff"/>
         <text x="44" y="357" font-size="11.5" fill="#8fa3c0">&#169; 2026 TraceDraw 贡献者与方寸 Draw 成员</text>
@@ -166,7 +169,28 @@
     const status = document.getElementById("loading-status");
     const bar = document.getElementById("loading-bar");
     const error = document.getElementById("loading-error");
-    const total = Number(document.body.dataset.wasmSize) || 0;
+    const size = document.getElementById("loading-size");
+    const elapsed = document.getElementById("loading-elapsed");
+    const total = Number(document.body.dataset.wasmSize);
+    // init() can finish before web.rs has created the editor. The splash
+    // is removed only on success. A failed start leaves the error visible.
+    const editorStarted = new Promise((resolve) => {
+      const splash = document.getElementById("loading");
+      const tick = () => {
+        elapsed.textContent = "已用 " + (performance.now() / 1000).toFixed(1) + " 秒";
+      };
+      tick();
+      const timer = setInterval(tick, 200);
+      const observer = new MutationObserver(() => {
+        if (splash.isConnected && error.hidden) return;
+        observer.disconnect();
+        clearInterval(timer);
+        tick();
+        resolve(!splash.isConnected);
+      });
+      observer.observe(document.body, { childList: true });
+      observer.observe(error, { attributes: true, attributeFilter: ["hidden"] });
+    });
     // The bar's length at 100 %, in the splash's units.
     const FULL = 552;
     const mb = (n) => (n / 1048576).toFixed(1);
@@ -175,11 +199,8 @@
       bar.setAttribute("width", (FULL * Math.max(0, Math.min(1, fraction))).toFixed(1));
     };
 
-    // The module, fetched here rather than by init() so the splash can
-    // show how far along it is. The download fills the bar to 90 %; the
-    // start fills the rest. The bytes go on to the browser as they come, in
-    // a response of their own, so that it compiles the module while it
-    // downloads instead of after (init() takes a response and streams it).
+    // Count decoded bytes against the built module. Compression changes
+    // the transfer size, but not the bytes the compiler consumes.
     async function download() {
       const res = await fetch(new URL("tracedraw_bg.wasm", import.meta.url));
       if (!res.ok) {
@@ -190,27 +211,35 @@
       }
       const reader = res.body.getReader();
       let got = 0;
+      let nextUpdate = 0;
       const counted = new ReadableStream({
         async pull(controller) {
           const { done, value } = await reader.read();
           if (done) {
             say("正在准备工作区…");
-            fill(0.95);
+            size.textContent = mb(got) + " MiB";
+            fill(1);
             controller.close();
             return;
           }
-          got += value.length;
-          if (total) {
-            const pct = Math.min(100, Math.floor((got * 100) / total));
-            fill(0.9 * got / total);
-            say("正在加载方寸 Draw：" + mb(got) + " / " + mb(total) + " MB（" + pct + "%）");
-          } else {
-            // Without the size, the bar creeps towards 90 % as the
-            // megabytes come in.
-            fill(0.9 * (1 - Math.exp(-got / 20971520)));
-            say("正在加载方寸 Draw：" + mb(got) + " MB");
-          }
+          got += value.byteLength;
+          // Stream every chunk straight through. Repaint the numbers at
+          // most ten times a second, including when reading from cache.
           controller.enqueue(value);
+          const now = performance.now();
+          if (now >= nextUpdate) {
+            nextUpdate = now + 100;
+            if (Number.isSafeInteger(total) && got <= total && total > 0) {
+              const percent = Math.min(99, Math.floor((got * 100) / total));
+              fill(percent / 100);
+              say("正在加载方寸 Draw：" + percent + "%");
+              size.textContent = mb(got) + " / " + mb(total) + " MiB";
+            } else {
+              fill(0);
+              say("正在加载方寸 Draw…");
+              size.textContent = mb(got) + " MiB";
+            }
+          }
         },
         cancel(reason) {
           return reader.cancel(reason);
@@ -233,14 +262,11 @@
 
     start();
 
-    // The service worker (sw.js) keeps this deploy's page, script and
-    // module, so the editor starts without a network once it has been
-    // opened once and the page can be installed as an app. Registered once
-    // the page has loaded, so it does not compete with the module's
-    // download; a page served from disk, or over plain http away from
-    // localhost, gets none and works as before.
+    // On a first visit the worker fetches its own offline copy. The load
+    // event can precede the end of streaming, so wait for the editor too.
     if ("serviceWorker" in navigator) {
-      window.addEventListener("load", () => {
+      window.addEventListener("load", async () => {
+        if (!(await editorStarted)) return;
         navigator.serviceWorker.register("sw.js").catch((e) => {
           console.warn("方寸 Draw：没有 service worker：" + e);
         });
