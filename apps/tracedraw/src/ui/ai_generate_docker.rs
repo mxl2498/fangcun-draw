@@ -410,20 +410,16 @@ fn create_body(app: &mut App, ui: &mut Ui) {
 /// remove cross each, and the buttons that add from the selection or a
 /// file while there is room.
 fn reference_materials(app: &mut App, ui: &mut Ui) {
-    ui.add_space(6.0);
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(tr("aigen.reference_materials")).strong());
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(
-                RichText::new(trf(
-                    "aigen.reference_count",
-                    &[("n", &app.ai_image.references.len().to_string())],
-                ))
-                .size(11.0)
-                .color(Tokens::text_dim()),
-            );
-        });
-    });
+    ui.add_space(8.0);
+    let title = format!(
+        "{} · {}",
+        tr("aigen.reference_materials"),
+        trf(
+            "aigen.reference_count",
+            &[("n", &app.ai_image.references.len().to_string())],
+        )
+    );
+    ui.add(egui::Label::new(RichText::new(title).strong()).wrap());
     let refs = app.ai_image.references.clone();
     let mut remove = None;
     if !refs.is_empty() {
@@ -451,21 +447,21 @@ fn reference_materials(app: &mut App, ui: &mut Ui) {
         app.ai_remove_reference(i);
     }
     if app.ai_image.references.len() < MAX_REFERENCES {
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .button(format!("\u{FF0B} {}", tr("aigen.add_reference")))
-                .rich_tip(tr("aigen.add_reference_tip"))
-                .clicked()
-            {
-                app.ai_reference_from_selection();
-            }
-            if ui
-                .button(format!("\u{1F4C2} {}", tr("aigen.import_reference")))
-                .clicked()
-            {
-                app.ai_reference_from_file();
-            }
-        });
+        if ui
+            .add(
+                egui::Button::new(format!("\u{FF0B} {}", tr("aigen.add_reference"))).wrap(),
+            )
+            .rich_tip(tr("aigen.add_reference_tip"))
+            .clicked()
+        {
+            app.ai_reference_from_selection();
+        }
+        if ui
+            .add(egui::Button::new(format!("\u{1F4C2} {}", tr("aigen.import_reference"))).wrap())
+            .clicked()
+        {
+            app.ai_reference_from_file();
+        }
     } else {
         ui.add(
             egui::Label::new(
@@ -481,98 +477,99 @@ fn reference_materials(app: &mut App, ui: &mut Ui) {
 /// The image service of the panel: switching moves the shared AI
 /// endpoint and its picture model to that provider.
 fn provider_row(app: &mut App, ui: &mut Ui) {
-    ui.add_space(4.0);
-    ui.horizontal(|ui| {
-        ui.label(tr("aigen.provider"));
-        let current = app
-            .ai_image_prefs()
-            .map(|p| p.provider)
-            .unwrap_or(ImageProvider::Gemini);
-        crate::ui::keynav::ComboBox::from_id_salt("aigen_provider")
-            .width((ui.available_width() - 8.0).max(44.0))
-            .truncate()
-            .selected_text(tr(current.key()))
-            .show_ui(ui, |ui| {
-                for p in [
-                    ImageProvider::Gemini,
-                    ImageProvider::OpenAi,
-                    ImageProvider::OpenRouter,
-                ] {
-                    if ui
-                        .selectable_label(current == p, tr(p.key()))
-                        .clicked()
-                    {
-                        app.ai_image_set_provider(p);
-                    }
+    ui.add_space(6.0);
+    ui.add(egui::Label::new(RichText::new(tr("aigen.provider")).strong()).wrap());
+    let current = app
+        .ai_image_prefs()
+        .map(|p| p.provider)
+        .unwrap_or(ImageProvider::Gemini);
+    let width = (ui.available_width() - 2.0).max(40.0);
+    crate::ui::keynav::ComboBox::from_id_salt("aigen_provider")
+        .width(width)
+        .truncate()
+        .selected_text(tr(current.key()))
+        .show_ui(ui, |ui| {
+            for p in [
+                ImageProvider::Gemini,
+                ImageProvider::OpenAi,
+                ImageProvider::OpenRouter,
+            ] {
+                if ui
+                    .selectable_label(current == p, tr(p.key()))
+                    .clicked()
+                {
+                    app.ai_image_set_provider(p);
                 }
-            });
-    });
+            }
+        });
 }
 
-/// Aspect ratio and resolution of Create image.
+/// Aspect ratio and resolution of Create image, one under the other so
+/// both fit a narrow panel in every language.
 fn size_row(app: &mut App, ui: &mut Ui) {
-    ui.add_space(2.0);
-    ui.horizontal(|ui| {
-        ui.label(tr("aigen.size"));
-        let current = app.ai_image.aspect;
-        crate::ui::keynav::ComboBox::from_id_salt("aigen_aspect")
-            .width((ui.available_width() * 0.55).clamp(48.0, 108.0))
-            .truncate()
-            .selected_text(tr(current.key()))
-            .show_ui(ui, |ui| {
-                if app.ai_image.source.is_some() {
-                    ui.selectable_value(
-                        &mut app.ai_image.aspect,
-                        Aspect::MatchSource,
-                        tr(Aspect::MatchSource.key()),
-                    );
-                }
-                for a in Aspect::ALL {
-                    ui.selectable_value(&mut app.ai_image.aspect, a, tr(a.key()));
-                }
-            });
-        let resolution = app.ai_image.resolution;
-        crate::ui::keynav::ComboBox::from_id_salt("aigen_resolution")
-            .width((ui.available_width() - 4.0).clamp(40.0, 72.0))
-            .truncate()
-            .selected_text(tr(resolution.key()))
-            .show_ui(ui, |ui| {
-                for r in ImageResolution::ALL {
-                    ui.selectable_value(&mut app.ai_image.resolution, r, tr(r.key()));
-                }
-            });
-    });
+    ui.add_space(6.0);
+    ui.add(egui::Label::new(RichText::new(tr("aigen.size")).strong()).wrap());
+    let current = app.ai_image.aspect;
+    let width = (ui.available_width() - 2.0).max(40.0);
+    crate::ui::keynav::ComboBox::from_id_salt("aigen_aspect")
+        .width(width)
+        .truncate()
+        .selected_text(tr(current.key()))
+        .show_ui(ui, |ui| {
+            if app.ai_image.source.is_some() {
+                ui.selectable_value(
+                    &mut app.ai_image.aspect,
+                    Aspect::MatchSource,
+                    tr(Aspect::MatchSource.key()),
+                );
+            }
+            for a in Aspect::ALL {
+                ui.selectable_value(&mut app.ai_image.aspect, a, tr(a.key()));
+            }
+        });
+    let resolution = app.ai_image.resolution;
+    crate::ui::keynav::ComboBox::from_id_salt("aigen_resolution")
+        .width(width)
+        .truncate()
+        .selected_text(tr(resolution.key()))
+        .show_ui(ui, |ui| {
+            for r in ImageResolution::ALL {
+                ui.selectable_value(&mut app.ai_image.resolution, r, tr(r.key()));
+            }
+        });
 }
 
 /// Generation mode, how many pictures and how many in each round.
 fn generation_row(app: &mut App, ui: &mut Ui) {
-    ui.add_space(2.0);
-    ui.horizontal_wrapped(|ui| {
-        ui.label(tr("aigen.gen_mode"));
-        let current = app.ai_image.gen_mode;
-        crate::ui::keynav::ComboBox::from_id_salt("aigen_gen_mode")
-            .width(72.0)
-            .truncate()
-            .selected_text(tr(current.key()))
-            .show_ui(ui, |ui| {
-                for m in ImageGenMode::ALL {
-                    ui.selectable_value(&mut app.ai_image.gen_mode, m, tr(m.key()));
-                }
-            });
-        ui.add_space(4.0);
-        ui.label(tr("aigen.images"));
-        ui.add(crate::ui::field::NumField::new(&mut app.ai_image.count).range(1..=MAX_COUNT));
-        ui.add_space(4.0);
-        ui.label(tr("aigen.per_round"));
-        ui.add(crate::ui::field::NumField::new(&mut app.ai_image.per_round).range(1..=MAX_COUNT));
-    });
+    ui.add_space(6.0);
+    ui.add(egui::Label::new(RichText::new(tr("aigen.gen_mode")).strong()).wrap());
+    let current = app.ai_image.gen_mode;
+    let width = (ui.available_width() - 2.0).max(40.0);
+    crate::ui::keynav::ComboBox::from_id_salt("aigen_gen_mode")
+        .width(width)
+        .truncate()
+        .selected_text(tr(current.key()))
+        .show_ui(ui, |ui| {
+            for m in ImageGenMode::ALL {
+                ui.selectable_value(&mut app.ai_image.gen_mode, m, tr(m.key()));
+            }
+        });
+    ui.add_space(4.0);
+    ui.add(egui::Label::new(tr("aigen.images")).wrap());
+    ui.add(crate::ui::field::NumField::new(&mut app.ai_image.count).range(1..=MAX_COUNT));
+    ui.add_space(4.0);
+    ui.add(egui::Label::new(tr("aigen.per_round")).wrap());
+    ui.add(crate::ui::field::NumField::new(&mut app.ai_image.per_round).range(1..=MAX_COUNT));
     ui.checkbox(&mut app.ai_image.auto_place, tr("aigen.auto_place"))
         .rich_tip(tr("aigen.auto_place_tip"));
     if app.settings.ai.mock {
-        ui.label(
-            RichText::new(tr("aigen.mock_tip"))
-                .color(Tokens::text_dim())
-                .size(11.0),
+        ui.add(
+            egui::Label::new(
+                RichText::new(tr("aigen.mock_tip"))
+                    .color(Tokens::text_dim())
+                    .size(11.0),
+            )
+            .wrap(),
         );
     }
 }
@@ -1347,14 +1344,24 @@ mod tests {
         });
         out.textures_delta.clear();
         if let Some(update) = out.platform_output.accesskit_update {
+            let mut widest = (f32::MIN, String::new());
             for (_, node) in &update.nodes {
                 if let Some(b) = node.bounds() {
-                    if b.x1 as f32 - w > over.0 {
-                        over.0 = b.x1 as f32 - w;
-                        over.2 =
-                            format!("{:?} {:?}", node.role(), node.label().unwrap_or_default());
+                    let x1 = b.x1 as f32;
+                    if x1 > widest.0 {
+                        widest = (
+                            x1,
+                            format!("{:?} {:?}", node.role(), node.label().unwrap_or_default()),
+                        );
+                    }
+                    if x1 - w > over.0 {
+                        over.0 = x1 - w;
+                        over.2 = widest.1.clone();
                     }
                 }
+            }
+            if over.0 > 0.0 && over.2 == "the layout" && !widest.1.is_empty() {
+                over.2 = format!("the layout; widest {} at {:.0}", widest.1, widest.0);
             }
         }
         over
