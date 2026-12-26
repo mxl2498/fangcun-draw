@@ -71,6 +71,7 @@ pub mod upscale_cache;
 pub mod panel;
 pub mod panel_input;
 pub mod planner;
+pub mod plugin_audit;
 pub mod plugin_manifest;
 pub mod plugin_sandbox;
 pub mod preview;
