@@ -46,6 +46,9 @@
 //! are kept locally without the key, a repeated request is refused with
 //! no second POST, and after a restart active jobs can be queried and
 //! resumed while stale or foreign task answers are refused.
+//! `plugin_manifest` is the plugin manifest (E23): the schema 1 fields,
+//! the permission names mapped onto the tool contract's grants, and the
+//! offline digest check that refuses a changed manifest.
 
 pub mod batch;
 pub mod bitmap_return_guard;
@@ -63,6 +66,7 @@ pub mod upscale_cache;
 pub mod panel;
 pub mod panel_input;
 pub mod planner;
+pub mod plugin_manifest;
 pub mod preview;
 pub mod upscale_compare;
 pub mod reminder;
