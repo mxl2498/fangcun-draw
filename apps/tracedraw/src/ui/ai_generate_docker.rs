@@ -110,8 +110,10 @@ pub fn ai_generate(app: &mut App, ui: &mut Ui) {
         return;
     }
     let svg = mode == Mode::Vector && app.ai_image.vector_engine == VectorEngine::Svg;
-    let need = if svg { Need::Drawing } else { Need::Images };
-    let ready = if svg {
+    let mock = app.settings.ai.mock;
+    // Offline mock: no drawing or image service needed, only AI features on.
+    let need = if svg && !mock { Need::Drawing } else { Need::Images };
+    let ready = if svg && !mock {
         app.ai_drawing_ready()
     } else {
         app.ai_image_ready()
@@ -143,6 +145,17 @@ pub fn ai_generate(app: &mut App, ui: &mut Ui) {
     };
     scroll.show(ui, |ui| {
         ui.set_width(ui.available_width() - 10.0);
+        // Offline mock: outside the ready-gated body, so it can be turned on
+        // before any service is set up.
+        ui.checkbox(&mut app.settings.ai.mock, tr("aigen.mock"))
+            .rich_tip(tr("aigen.mock_tip"));
+        if app.settings.ai.mock {
+            ui.label(
+                RichText::new(tr("aigen.mock_tip"))
+                    .color(Tokens::text_dim())
+                    .size(11.0),
+            );
+        }
         banner(app, ui, need);
         ui.label(RichText::new(tr(title)).strong());
         ui.label(
@@ -153,11 +166,13 @@ pub fn ai_generate(app: &mut App, ui: &mut Ui) {
         ui.add_enabled_ui(ready && !app.ai_image.busy(), |ui| body(app, ui, mode, svg));
         results(app, ui);
         ui.add_space(6.0);
-        ui.label(
-            RichText::new(tr("aigen.privacy"))
-                .color(Tokens::text_dim())
-                .size(11.0),
-        );
+        if !app.settings.ai.mock {
+            ui.label(
+                RichText::new(tr("aigen.privacy"))
+                    .color(Tokens::text_dim())
+                    .size(11.0),
+            );
+        }
         if together {
             measured = footer(app, ui, mode, ready);
         }
@@ -217,6 +232,10 @@ fn body(app: &mut App, ui: &mut Ui, mode: Mode, svg: bool) {
         ui.label(tr("ai.model"));
         // A name too long for a narrow panel is cut short with an
         // ellipsis, here and in the list's button.
+        if app.settings.ai.mock {
+            ui.add(egui::Label::new(RichText::new(tr("aigen.mock")).strong()).truncate());
+            return;
+        }
         if svg {
             ui.add(egui::Label::new(RichText::new(app.settings.ai.model()).strong()).truncate());
             return;
@@ -488,6 +507,13 @@ fn results(app: &mut App, ui: &mut Ui) {
         .id_salt("aigen_results")
         .default_open(true)
         .show(ui, |ui| {
+            if app.settings.ai.mock {
+                ui.label(
+                    RichText::new(tr("aigen.mock_tip"))
+                        .color(Tokens::text_dim())
+                        .size(11.0),
+                );
+            }
             ui.horizontal_wrapped(|ui| {
                 let n = app.ai_image.results.len();
                 let side = if n == 1 {
@@ -569,23 +595,32 @@ fn footer(app: &mut App, ui: &mut Ui, mode: Mode, ready: bool) -> f32 {
                 .rich_tip(tr("aigen.auto_place_tip"));
         });
     });
-    let service = match app.ai_image_prefs() {
-        Some(p) if !svg => tr(p.provider.key()),
-        _ => tr(app.settings.ai.provider.key()),
-    };
-    let requests = if svg {
-        1
+    if app.settings.ai.mock {
+        // Offline mock: nothing is sent and nothing is billed.
+        ui.label(
+            RichText::new(tr("aigen.mock_tip"))
+                .color(Tokens::text_dim())
+                .size(11.0),
+        );
     } else {
-        app.ai_image.count.clamp(1, MAX_COUNT) as usize
-    };
-    ui.label(
-        RichText::new(trf(
-            "aigen.requests",
-            &[("n", &requests.to_string()), ("service", &service)],
-        ))
-        .color(Tokens::text_dim())
-        .size(11.0),
-    );
+        let service = match app.ai_image_prefs() {
+            Some(p) if !svg => tr(p.provider.key()),
+            _ => tr(app.settings.ai.provider.key()),
+        };
+        let requests = if svg {
+            1
+        } else {
+            app.ai_image.count.clamp(1, MAX_COUNT) as usize
+        };
+        ui.label(
+            RichText::new(trf(
+                "aigen.requests",
+                &[("n", &requests.to_string()), ("service", &service)],
+            ))
+            .color(Tokens::text_dim())
+            .size(11.0),
+        );
+    }
     if app.ai_image.busy() {
         // The button says it is working, with the progress and Cancel.
         let label = match app.ai_image.status {
