@@ -385,6 +385,9 @@ const CUTOUT_PROMPT: &str = "Remove the background completely and keep only the 
 /// Remove Background, for services that cannot: a flat key colour is
 /// asked for and keyed out here.
 const CHROMA_PROMPT: &str = "Keep the main subject exactly as it is, at the same size and position, and replace everything else with a flat, even, pure green background (#00FF00) with no shadows or gradients.";
+/// Offline mock: the fixed sample drawing for a vector request. Its shapes
+/// and colours are original and its output never varies.
+const MOCK_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240"><rect x="20" y="20" width="280" height="200" fill="#2f6fd0"/><circle cx="120" cy="110" r="55" fill="#f2b632"/><rect x="170" y="120" width="110" height="70" fill="#48a86b"/></svg>"##;
 
 /// The longest prompt sent, in characters.
 pub const MAX_PROMPT: usize = 4000;
@@ -1191,8 +1194,12 @@ impl App {
     }
 
     /// The AI service makes pictures (it can, has a model and its key
-    /// where one is needed) and AI features are on.
+    /// where one is needed) and AI features are on. The offline mock needs
+    /// no service, model or key; AI features being on is enough.
     pub fn ai_image_ready(&self) -> bool {
+        if self.settings.ai.mock {
+            return self.ai_features_on();
+        }
         let Some(p) = self.ai_image_prefs() else {
             return false;
         };
@@ -1207,6 +1214,8 @@ impl App {
     pub fn ai_image_tip(&self) -> Option<String> {
         if !self.ai_features_on() {
             Some(tr("aiimg.off"))
+        } else if self.settings.ai.mock {
+            None
         } else if !self.settings.ai.can_make_pictures() {
             Some(tr("aiui.drawings_only_tip"))
         } else if !self.ai_image_ready() {
@@ -1236,6 +1245,13 @@ impl App {
     pub(crate) fn ai_image_problem(&self) -> Option<String> {
         if !self.ai_features_on() {
             Some(tr("aiimg.off"))
+        } else if self.settings.ai.mock {
+            // Offline mock: no service, key or model needed; a document is.
+            if self.has_document() {
+                None
+            } else {
+                Some(tr("ai.need_document"))
+            }
         } else if !self.settings.ai.can_make_pictures() {
             Some(tr("aiui.drawings_only_tip"))
         } else if !self.ai_image_ready() {
@@ -1254,9 +1270,106 @@ impl App {
             self.ai_image.status = ImageStatus::Failed(tr("aiimg.off"));
             return;
         }
+        // Offline mock: fixed-seed sample pictures, no network, no key, nothing sent.
+        if self.settings.ai.mock {
+            self.ai_image_mock(job);
+            return;
+        }
         self.ai_image.remember_sent(http.clone());
         let call = crate::ai_retry::Call::start(http, MAX_REPLY, self.ai_image.fake);
         self.ai_image.pending.push(Pending { call, job });
+    }
+
+    /// A request nothing is sent for: the offline mock reads only the job.
+    fn mock_request() -> HttpRequest {
+        HttpRequest {
+            method: "POST",
+            url: String::new(),
+            headers: Vec::new(),
+            body: String::new(),
+            bytes: Vec::new(),
+        }
+    }
+
+    /// Offline mock: fixed-seed sample pictures, no network, no key, nothing
+    /// sent. Generate and Remix make a deterministic sample PNG; vector
+    /// drawings a fixed sample SVG; every other job fails with a message
+    /// saying the mock cannot do it.
+    fn ai_image_mock(&mut self, job: Job) {
+        match job {
+            Job::Generate { vector } => {
+                let Some(img) = self.mock_picture(0xF00D_CAFE) else {
+                    return;
+                };
+                if self.ai_image.auto_place || vector {
+                    self.ai_place_image(&img, None, vector);
+                } else {
+                    self.ai_image.made += 1;
+                }
+                self.ai_keep_result(img);
+            }
+            Job::Remix { source } => {
+                let Some(img) = self.mock_picture(0xC0FF_EE) else {
+                    return;
+                };
+                if self.ai_image.auto_place {
+                    self.ai_place_image(&img, source, false);
+                } else {
+                    self.ai_image.made += 1;
+                }
+                self.ai_keep_result(img);
+            }
+            Job::Svg => {
+                self.ai_place_svg(MOCK_SVG);
+            }
+            _ => {
+                self.ai_image.errors.push(tr("aigen.mock_unsupported"));
+                self.ai_image.status = ImageStatus::Failed(tr("aigen.mock_unsupported"));
+                return;
+            }
+        }
+        // A placement that failed made nothing and left its reason in `errors`.
+        if self.ai_image.made == 0 {
+            if let Some(e) = self.ai_image.errors.first().cloned() {
+                self.ai_image.status = ImageStatus::Failed(e);
+                return;
+            }
+        }
+        self.ai_image.status = ImageStatus::Done(self.ai_image.made);
+    }
+
+    /// The sample picture for `seed`, or records why none was made.
+    fn mock_picture(&mut self, seed: u64) -> Option<GenImage> {
+        match Self::mock_png(seed) {
+            Some(img) => Some(img),
+            None => {
+                self.ai_image.errors.push(tr("aiimg.no_image"));
+                self.ai_image.status = ImageStatus::Failed(tr("aiimg.no_image"));
+                None
+            }
+        }
+    }
+
+    /// A fixed-seed sample PNG: a coloured grid whose pixels depend only on
+    /// `seed` and the coordinates, so every run gives the same bytes.
+    fn mock_png(seed: u64) -> Option<GenImage> {
+        let width = 512u32;
+        let height = 384u32;
+        let mut px = Vec::with_capacity((width * height * 4) as usize);
+        let mut s = seed;
+        for y in 0..height {
+            for x in 0..width {
+                s = s.wrapping_mul(6364136223846793005).wrapping_add(1);
+                let v = (s >> 33) as u8;
+                let r = v.wrapping_add(x as u8).wrapping_mul(3);
+                let g = v.wrapping_add(y as u8).wrapping_mul(5);
+                let b = v.wrapping_mul(7);
+                px.extend_from_slice(&[r, g, b, 255]);
+            }
+        }
+        let img = image::RgbaImage::from_raw(width, height, px)?;
+        let png = crate::bitmap_fx::encode(&img)?;
+        Some(GenImage { png, width, height })
     }
 
     pub(crate) fn ai_image_begin(&mut self, total: usize) {
@@ -1382,6 +1495,17 @@ impl App {
             prompt = format!("Use the attached picture as the reference.\n\n{prompt}");
         }
         let count = s.count.clamp(1, MAX_COUNT);
+        if self.settings.ai.mock {
+            // Offline mock: sample pictures need no service, key or model.
+            let requests = count as usize;
+            self.ai_image_begin(requests);
+            self.ai_image.results.clear();
+            for _ in 0..requests {
+                self.ai_image_send(Self::mock_request(), Job::Generate { vector });
+            }
+            self.poll_ai_image();
+            return;
+        }
         let Some(prefs) = self.ai_image_prefs() else {
             return;
         };
@@ -1409,6 +1533,26 @@ impl App {
     /// Create vectors with the drawing service: an SVG drawing imported
     /// as editable shapes.
     fn ai_create_svg(&mut self, words: String) {
+        if self.settings.ai.mock {
+            // Offline mock: a fixed sample drawing, no service, key or model.
+            if !self.ai_features_on() {
+                self.ai_image.status = ImageStatus::Failed(tr("aiimg.off"));
+                return;
+            }
+            if !self.has_document() {
+                self.ai_image.status = ImageStatus::Failed(tr("ai.need_document"));
+                return;
+            }
+            if words.trim().is_empty() {
+                self.ai_image.status = ImageStatus::Failed(tr("aiimg.need_prompt"));
+                return;
+            }
+            self.ai_image_begin(1);
+            self.ai_image.results.clear();
+            self.ai_image_send(Self::mock_request(), Job::Svg);
+            self.poll_ai_image();
+            return;
+        }
         let problem = if !self.ai_features_on() {
             Some(tr("aiimg.off"))
         } else if !self.ai_drawing_ready() {
@@ -1478,6 +1622,16 @@ impl App {
         }
         let prompt = compose_prompt(&words, self.ai_image.style, self.ai_image.palette, false);
         let count = self.ai_image.count.clamp(1, MAX_COUNT) as usize;
+        if self.settings.ai.mock {
+            // Offline mock: sample pictures need no service, key or model.
+            self.ai_image_begin(count);
+            self.ai_image.results.clear();
+            for _ in 0..count {
+                self.ai_image_send(Self::mock_request(), Job::Remix { source: src.shape });
+            }
+            self.poll_ai_image();
+            return;
+        }
         let Some(prefs) = self.ai_image_prefs() else {
             return;
         };
@@ -1522,6 +1676,11 @@ impl App {
             self.status = tr("aiimg.need_bitmap");
             return;
         };
+        if self.settings.ai.mock {
+            self.ai_image_begin(1);
+            self.ai_image_send(Self::mock_request(), Job::Cutout { shape, chroma: false });
+            return;
+        }
         let Some(prefs) = self.ai_image_prefs() else {
             return;
         };
@@ -1542,6 +1701,11 @@ impl App {
             return;
         }
         if self.ai_image.busy() {
+            return;
+        }
+        if self.settings.ai.mock {
+            self.ai_image_begin(1);
+            self.ai_image_send(Self::mock_request(), Job::Models);
             return;
         }
         let Some(prefs) = self.ai_image_prefs() else {
@@ -2908,5 +3072,119 @@ mod tests {
         );
         app.undo();
         assert!(app.doc().all_layers().all(|l| l.shapes.is_empty()));
+    }
+
+    #[test]
+    fn mock_generate_needs_no_key_and_repeats_exactly() {
+        // The default service makes no pictures and no key is set: the
+        // mock still runs generate, result and placement.
+        let mut app = App::headless();
+        app.settings.ai_enabled = true;
+        app.settings.ai.mock = true;
+        app.ai.key.clear();
+        assert!(app.ai_image_ready());
+        assert!(app.ai_image_tip().is_none());
+        assert!(app.ai_image_problem().is_none());
+        app.ai_image.prompt = "a cat".into();
+        app.ai_create(false);
+        assert_eq!(app.ai_image.status, ImageStatus::Done(1));
+        assert_eq!(count_bitmaps(&app), 1, "auto-place puts it on the page");
+        assert!(app.ai_image.sent.is_empty(), "nothing was sent");
+        let first = app.ai_image.results[0].clone();
+        assert_eq!((first.width, first.height), (512, 384));
+        assert!(!first.png.is_empty());
+        // A second run with the same seed gives the very same bytes.
+        let mut again = App::headless();
+        again.settings.ai_enabled = true;
+        again.settings.ai.mock = true;
+        again.ai_image.prompt = "a cat".into();
+        again.ai_create(false);
+        assert_eq!(again.ai_image.results[0].png, first.png);
+        // One undo step takes the placed sample back off.
+        app.undo();
+        assert_eq!(count_bitmaps(&app), 0);
+    }
+
+    #[test]
+    fn mock_remix_makes_its_own_fixed_sample() {
+        let mut app = App::headless();
+        app.settings.ai_enabled = true;
+        app.settings.ai.mock = true;
+        app.ai_image.source = Some(SourceImage {
+            png: png(16, 16, |_, _| [10, 20, 30, 255]),
+            width: 16,
+            height: 16,
+            shape: None,
+        });
+        app.ai_image.remix_prompt = "make it brighter".into();
+        app.ai_remix();
+        assert_eq!(app.ai_image.status, ImageStatus::Done(1));
+        assert_eq!(app.ai_image.results.len(), 1);
+        assert_eq!(count_bitmaps(&app), 1);
+        assert!(app.ai_image.sent.is_empty(), "nothing was sent");
+        // Remix has its own seed, unlike Generate's sample.
+        let mut gen = App::headless();
+        gen.settings.ai_enabled = true;
+        gen.settings.ai.mock = true;
+        gen.ai_image.prompt = "a cat".into();
+        gen.ai_create(false);
+        assert_ne!(gen.ai_image.results[0].png, app.ai_image.results[0].png);
+    }
+
+    #[test]
+    fn mock_svg_vector_draws_a_fixed_sample_group() {
+        let mut app = App::headless();
+        app.settings.ai_enabled = true;
+        app.settings.ai.mock = true;
+        app.ai_image.mode = Mode::Vector;
+        app.ai_image.vector_engine = VectorEngine::Svg;
+        app.ai_image.prompt = "a poster".into();
+        app.ai_generate();
+        assert_eq!(app.ai_image.status, ImageStatus::Done(1));
+        assert!(app.ai_image.sent.is_empty(), "nothing was sent");
+        assert_eq!(count_bitmaps(&app), 0);
+        let g = app.selected_shapes().pop().expect("group");
+        assert!(matches!(&g.kind, ShapeKind::Group { .. }));
+        assert_eq!(g.name.as_deref(), Some(tr("aiimg.vector_name").as_str()));
+        app.undo();
+        assert!(app.doc().all_layers().all(|l| l.shapes.is_empty()));
+    }
+
+    #[test]
+    fn mock_off_by_default_uses_the_normal_path() {
+        let mut app = ready_app(ImageProvider::Gemini);
+        assert!(!app.settings.ai.mock, "real mode is the default");
+        assert!(!crate::ai::AiPrefs::default().mock);
+        app.ai_image.fake =
+            Some(|_| gemini_reply(&png(8, 8, |x, y| [x as u8, y as u8, 0, 255])));
+        app.ai_image.prompt = "a cat".into();
+        app.ai_create(false);
+        // The real send path ran: a request was made and its reply read.
+        assert!(!app.ai_image.sent.is_empty());
+        assert_eq!(app.ai_image.results.len(), 1);
+        assert_eq!(
+            (app.ai_image.results[0].width, app.ai_image.results[0].height),
+            (8, 8)
+        );
+    }
+
+    #[test]
+    fn mock_unsupported_job_fails_without_network() {
+        let mut app = App::headless();
+        app.settings.ai_enabled = true;
+        app.settings.ai.mock = true;
+        app.ai_image_send(App::mock_request(), Job::Models);
+        assert_eq!(
+            app.ai_image.status,
+            ImageStatus::Failed(tr("aigen.mock_unsupported"))
+        );
+        assert!(app.ai_image.sent.is_empty(), "nothing was sent");
+        // The same failure through the panel's own entry point.
+        app.ai_image_fetch_models();
+        assert_eq!(
+            app.ai_image.status,
+            ImageStatus::Failed(tr("aigen.mock_unsupported"))
+        );
+        assert!(app.ai_image.sent.is_empty(), "nothing was sent");
     }
 }
