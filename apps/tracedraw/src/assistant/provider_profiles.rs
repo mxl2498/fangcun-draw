@@ -2101,7 +2101,7 @@ mod tests {
     #[test]
     fn export_and_redaction_never_contain_plaintext_secrets() {
         let fake_session = "fake-session-secret-ABC123";
-        let fake_env = "fake-env-secret-DEF456";
+        let fake_env_value = "fake-env-secret-DEF456";
         let mut store = SessionSecrets::new();
         store
             .set("main", Secret::new(fake_session))
@@ -2126,7 +2126,7 @@ mod tests {
             .resolve_secret(Capability::Text, "text-env", fake_env, &store)
             .expect("resolve env secret");
         assert_eq!(resolved_session.expose(), fake_session);
-        assert_eq!(resolved_env.expose(), fake_env);
+        assert_eq!(resolved_env.expose(), fake_env_value);
 
         let exported = registry.to_json().expect("export");
         assert!(exported.contains("\"key_ref\":\"session:main\""));
@@ -2168,7 +2168,7 @@ mod tests {
                 "session secret leaked in: {}",
                 text
             );
-            assert!(!text.contains(fake_env), "env secret leaked in: {}", text);
+            assert!(!text.contains(fake_env_value), "env secret leaked in: {}", text);
         }
         assert_eq!(format!("{:?}", resolved_session), "Secret(***)");
         assert_eq!(format!("{}", resolved_session), "***");
