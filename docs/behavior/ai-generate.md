@@ -21,6 +21,26 @@ the user asks. The work is in `apps/tracedraw/src/ai_image.rs`.
   greyed commands' hover tip and the docker's banner say which, and the
   banner's Set Up AI button opens the right options page.
 
+## Image size
+
+The Create panel sends the selected aspect and resolution through the
+provider's size parameters. Gemini image models with tier support receive
+`imageConfig.imageSize`; OpenRouter receives the tier in
+`image_config.resolution`. OpenAI receives pixel dimensions in `size`.
+The same mapping is used when a reference is attached.
+
+The initial preset is 1K. Fixed-size models offer only that preset, and
+OpenAI models may use the closest supported aspect. Models without a known
+size capability show a warning and offer only 1K. A selection that is
+unsupported after switching models must be changed before a request can
+be sent. These checks use a local capability list and do not query a
+provider or guarantee the dimensions of a returned image.
+
+Provider references are the
+[Gemini image guide](https://ai.google.dev/gemini-api/docs/image-generation),
+[OpenAI image guide](https://developers.openai.com/api/docs/guides/image-generation)
+and [OpenRouter image guide](https://openrouter.ai/docs/guides/overview/multimodal/image-generation).
+
 ## Choosing and replacing a candidate
 
 Results can be previewed by selecting a thumbnail. Previewing does not edit

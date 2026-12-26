@@ -21,6 +21,8 @@ use crate::net::{HttpRequest, HttpResponse, HttpResult};
 use tracedraw_core::document::{Shape, ShapeKind};
 use tracedraw_core::{Command, Rect, ShapeId};
 
+pub(crate) mod sizing;
+
 /// The kinds of image service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -502,6 +504,7 @@ fn b64(bytes: &[u8]) -> String {
 
 /// The request for a new picture (Gemini makes one per request; the
 /// OpenAI API `count`).
+#[cfg(test)]
 pub fn build_generate(
     prefs: &ImagePrefs,
     key: &str,
@@ -509,16 +512,27 @@ pub fn build_generate(
     aspect: Aspect,
     count: u8,
 ) -> HttpRequest {
+    build_generate_sized(prefs, key, prompt, aspect, count, None)
+}
+
+fn build_generate_sized(
+    prefs: &ImagePrefs,
+    key: &str,
+    prompt: &str,
+    aspect: Aspect,
+    count: u8,
+    size: Option<&sizing::SizePlan>,
+) -> HttpRequest {
     match prefs.provider {
-        ImageProvider::Gemini => gemini_request(prefs, key, prompt, None, Some(aspect)),
-        ImageProvider::OpenRouter => openrouter_request(prefs, key, prompt, None, Some(aspect)),
+        ImageProvider::Gemini => gemini_request(prefs, key, prompt, None, Some(aspect), size),
+        ImageProvider::OpenRouter => openrouter_request(prefs, key, prompt, None, Some(aspect), size),
         ImageProvider::OpenAi => {
             let model = prefs.model();
             let mut body = json!({
                 "model": model,
                 "prompt": prompt,
                 "n": count.clamp(1, MAX_COUNT),
-                "size": aspect.openai_size(&model),
+                "size": size.and_then(|s| s.pixels.as_deref()).unwrap_or_else(|| aspect.openai_size(&model)),
             });
             if model.starts_with("dall-e") {
                 body["response_format"] = json!("b64_json");
@@ -543,9 +557,20 @@ pub fn build_edit(
     png: &[u8],
     cutout: bool,
 ) -> HttpRequest {
+    build_edit_sized(prefs, key, prompt, png, cutout, None)
+}
+
+fn build_edit_sized(
+    prefs: &ImagePrefs,
+    key: &str,
+    prompt: &str,
+    png: &[u8],
+    cutout: bool,
+    size: Option<&str>,
+) -> HttpRequest {
     match prefs.provider {
-        ImageProvider::Gemini => gemini_request(prefs, key, prompt, Some(png), None),
-        ImageProvider::OpenRouter => openrouter_request(prefs, key, prompt, Some(png), None),
+        ImageProvider::Gemini => gemini_request(prefs, key, prompt, Some(png), None, None),
+        ImageProvider::OpenRouter => openrouter_request(prefs, key, prompt, Some(png), None, None),
         ImageProvider::OpenAi => {
             let boundary = "tracedraw-ai-image-boundary-7f3a9c";
             let mut fields = vec![
@@ -553,6 +578,9 @@ pub fn build_edit(
                 ("prompt", prompt.to_string()),
                 ("n", "1".to_string()),
             ];
+            if let Some(size) = size {
+                fields.push(("size", size.to_string()));
+            }
             if cutout {
                 fields.push(("background", "transparent".to_string()));
                 fields.push(("output_format", "png".to_string()));
@@ -598,6 +626,7 @@ fn openrouter_request(
     prompt: &str,
     png: Option<&[u8]>,
     aspect: Option<Aspect>,
+    size: Option<&sizing::SizePlan>,
 ) -> HttpRequest {
     let mut content = vec![json!({"type": "text", "text": prompt})];
     if let Some(png) = png {
@@ -613,6 +642,9 @@ fn openrouter_request(
     });
     if let Some(a) = aspect {
         body["image_config"] = json!({"aspect_ratio": a.ratio()});
+        if let Some(tier) = size.and_then(|s| s.tier) {
+            body["image_config"]["resolution"] = json!(tier);
+        }
     }
     HttpRequest {
         method: "POST",
@@ -629,6 +661,7 @@ fn gemini_request(
     prompt: &str,
     png: Option<&[u8]>,
     aspect: Option<Aspect>,
+    size: Option<&sizing::SizePlan>,
 ) -> HttpRequest {
     let mut parts = Vec::new();
     if let Some(png) = png {
@@ -638,6 +671,9 @@ fn gemini_request(
     let mut config = json!({"responseModalities": ["TEXT", "IMAGE"]});
     if let Some(a) = aspect {
         config["imageConfig"] = json!({"aspectRatio": a.ratio()});
+        if let Some(tier) = size.and_then(|s| s.tier) {
+            config["imageConfig"]["imageSize"] = json!(tier);
+        }
     }
     let body = json!({
         "contents": [{"role": "user", "parts": parts}],
@@ -656,19 +692,19 @@ fn gemini_request(
     }
 }
 
-/// The request for new pictures that follow a reference picture: Gemini
-/// takes it with the prompt; the OpenAI API edits it.
-pub fn build_reference(
+/// The request for new pictures that follow a reference picture.
+fn build_reference_sized(
     prefs: &ImagePrefs,
     key: &str,
     prompt: &str,
     png: &[u8],
     aspect: Aspect,
+    size: Option<&sizing::SizePlan>,
 ) -> HttpRequest {
     match prefs.provider {
-        ImageProvider::Gemini => gemini_request(prefs, key, prompt, Some(png), Some(aspect)),
-        ImageProvider::OpenRouter => openrouter_request(prefs, key, prompt, Some(png), Some(aspect)),
-        ImageProvider::OpenAi => build_edit(prefs, key, prompt, png, false),
+        ImageProvider::Gemini => gemini_request(prefs, key, prompt, Some(png), Some(aspect), size),
+        ImageProvider::OpenRouter => openrouter_request(prefs, key, prompt, Some(png), Some(aspect), size),
+        ImageProvider::OpenAi => build_edit_sized(prefs, key, prompt, png, false, size.and_then(|s| s.pixels.as_deref())),
     }
 }
 
@@ -1073,9 +1109,9 @@ pub const MAX_REFERENCES: usize = 4;
 /// take one; the classic providers size by aspect alone).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ImageResolution {
+    #[default]
     K1,
     K2,
-    #[default]
     K4,
 }
 
@@ -1685,6 +1721,13 @@ impl App {
         };
         let key = self.ai.key.clone();
         let aspect = self.ai_aspect();
+        let size = match sizing::plan(prefs.provider, &prefs.model(), aspect, self.ai_image.resolution) {
+            Ok(size) => size,
+            Err(message) => {
+                self.ai_image.status = ImageStatus::Failed(tr(message));
+                return;
+            }
+        };
         let reference = self.ai_image.source.as_ref().map(|s| s.png.clone());
         // Gemini and OpenRouter answer one picture a request, and so do
         // edits.
@@ -1696,8 +1739,8 @@ impl App {
         self.ai_image.results.clear();
         for _ in 0..requests {
             let http = match &reference {
-                Some(png) => build_reference(&prefs, &key, &prompt, png, aspect),
-                None => build_generate(&prefs, &key, &prompt, aspect, count),
+                Some(png) => build_reference_sized(&prefs, &key, &prompt, png, aspect, Some(&size)),
+                None => build_generate_sized(&prefs, &key, &prompt, aspect, count, Some(&size)),
             };
             self.ai_image_send(http, Job::Generate { vector });
         }
@@ -2351,6 +2394,52 @@ impl App {
 mod tests {
     use super::*;
     use image::{Rgba, RgbaImage};
+
+    #[test]
+    fn selected_sizes_reach_each_provider_request() {
+        let cases = [
+            (ImageProvider::Gemini, "gemini-3-pro-image-preview"),
+            (ImageProvider::OpenRouter, "google/gemini-3-pro-image"),
+            (ImageProvider::OpenAi, "gpt-image-2"),
+        ];
+        for (provider, model) in cases {
+            let prefs = ImagePrefs {
+                provider,
+                model: model.to_string(),
+                ..ImagePrefs::default()
+            };
+            let plan = sizing::plan(provider, model, Aspect::Wide169, ImageResolution::K2)
+                .expect("supported size");
+            let request = build_generate_sized(&prefs, "", "test", Aspect::Wide169, 1, Some(&plan));
+            let body: Value = serde_json::from_str(&request.body).expect("request JSON");
+            match provider {
+                ImageProvider::Gemini => {
+                    assert_eq!(body.pointer("/generationConfig/imageConfig/aspectRatio"), Some(&json!("16:9")));
+                    assert_eq!(body.pointer("/generationConfig/imageConfig/imageSize"), Some(&json!("2K")));
+                }
+                ImageProvider::OpenRouter => {
+                    assert_eq!(body.pointer("/image_config/aspect_ratio"), Some(&json!("16:9")));
+                    assert_eq!(body.pointer("/image_config/resolution"), Some(&json!("2K")));
+                }
+                ImageProvider::OpenAi => {
+                    assert_eq!(body.get("size").and_then(Value::as_str), plan.pixels.as_deref());
+                    let edit = build_reference_sized(&prefs, "", "test", b"PNG", Aspect::Wide169, Some(&plan));
+                    let multipart = String::from_utf8_lossy(&edit.bytes);
+                    assert!(multipart.contains(&format!("name=\"size\"\r\n\r\n{}", plan.pixels.as_deref().unwrap_or(""))));
+                }
+            }
+            let reference = build_reference_sized(&prefs, "", "test", b"PNG", Aspect::Wide169, Some(&plan));
+            if provider != ImageProvider::OpenAi {
+                let ref_body: Value = serde_json::from_str(&reference.body).expect("reference JSON");
+                let path = if provider == ImageProvider::Gemini {
+                    "/generationConfig/imageConfig/imageSize"
+                } else {
+                    "/image_config/resolution"
+                };
+                assert_eq!(ref_body.pointer(path), Some(&json!("2K")));
+            }
+        }
+    }
 
     fn png(w: u32, h: u32, f: impl Fn(u32, u32) -> [u8; 4]) -> Vec<u8> {
         let img = RgbaImage::from_fn(w, h, |x, y| Rgba(f(x, y)));
