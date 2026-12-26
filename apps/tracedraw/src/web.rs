@@ -624,7 +624,7 @@ fn guard_shortcuts() {
             // While an input method composes text, every key belongs to it
             // (candidates, commit, cancel, layout switching): the page keeps
             // none from the browser and the editor takes none as a command.
-            if crate::web_page::composing_key(e.is_composing(), e.key_code()) {
+            if crate::web_page::composing_key(e.is_composing(), e.key_code() as i32) {
                 return;
             }
             let alt_graph = e.get_modifier_state("AltGraph");
